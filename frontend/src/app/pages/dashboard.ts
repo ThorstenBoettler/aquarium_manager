@@ -1,6 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
-import { Dashboard as DashboardData, fmt } from '../core/api';
-import { ApiService } from '../core/api';
+import { ApiService, Dashboard as DashboardData, PowerOverview, fmt, fmtEur } from '../core/api';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
 import { DeviceList } from '../ui/device-list';
@@ -58,6 +57,15 @@ import { TempChart } from '../ui/temp-chart';
           </article>
         }
 
+        @if (power(); as p) {
+          <article class="card power">
+            <h2>Strom</h2>
+            <div class="pw"><span class="num">{{ p.total_w === null ? '–' : fmtN(p.total_w, 0) }}</span><span class="muted"> W aktuell</span></div>
+            <p class="muted small">Heute {{ fmtN(p.periods.today.kwh, 2) }} kWh · {{ eur(p.periods.today.cost) }}
+              · <a routerLink="/strom">Details</a></p>
+          </article>
+        }
+
         @if (controls.data(); as c) {
           <article class="card devices">
             <h2>Geräte</h2>
@@ -77,11 +85,14 @@ import { TempChart } from '../ui/temp-chart';
     .alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: var(--card);
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank chart' 'tank devices'; align-items: start; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank chart' 'tank devices' 'tank power'; align-items: start; }
     .tank { grid-area: tank; text-align: center; }
     .stats { grid-area: stats; }
     .chart { grid-area: chart; }
     .devices { grid-area: devices; }
+    .power { grid-area: power; }
+    .pw .num { font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: -0.02em; color: var(--accent); }
+    .power a { color: var(--accent); }
     .feeding { margin: 8px 0 0; color: var(--accent); font-weight: 500; }
     .feeding a { color: inherit; }
     .state { margin: 18px 0 4px; font-weight: 700; font-size: 1.1rem; }
@@ -95,7 +106,7 @@ import { TempChart } from '../ui/temp-chart';
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'chart' 'devices'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'chart' 'devices' 'power'; }
       dd { font-size: 1.25rem; }
     }
   `,
@@ -107,6 +118,8 @@ export class Dashboard implements OnInit {
   data = signal<DashboardData | null>(null);
   failed = signal(false);
   fmtN = fmt;
+  eur = fmtEur;
+  power = signal<PowerOverview | null>(null);
 
   ngOnInit() {
     this.controls.watch(this.destroyRef);
@@ -116,6 +129,7 @@ export class Dashboard implements OnInit {
   }
 
   private load() {
+    this.api.powerOverview().subscribe({ next: (o) => this.power.set(o.configured ? o : null), error: () => this.power.set(null) });
     this.api.dashboard().subscribe({
       next: (d) => { this.data.set(d); this.failed.set(false); },
       error: () => this.failed.set(true),

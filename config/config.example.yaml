@@ -45,17 +45,25 @@ devices:
   heater:
     name: Heizstab
     switch_id: shelly.0.shellyplug-s#AAAAAA#1.Relay0.Switch     # ANPASSEN
+    power:  { measurement: "shelly.0.shellyplug-s#AAAAAA#1.Relay0.Power" }
+    energy: { measurement: "shelly.0.shellyplug-s#AAAAAA#1.Relay0.Energy", unit: Wh }      # Wh oder kWh, je nach Adapter
   filter:
     name: Filter
     switch_id: shelly.0.shellyplug-s#BBBBBB#1.Relay0.Switch     # ANPASSEN
+    power:  { measurement: "shelly.0.shellyplug-s#BBBBBB#1.Relay0.Power" }
+    energy: { measurement: "shelly.0.shellyplug-s#BBBBBB#1.Relay0.Energy", unit: Wh }      # Wh oder kWh, je nach Adapter
     confirm_off: true                                           # Rückfrage beim Ausschalten
   light:
     name: Licht
     switch_id: shelly.0.shellyplug-s#CCCCCC#1.Relay0.Switch     # ANPASSEN
+    power:  { measurement: "shelly.0.shellyplug-s#CCCCCC#1.Relay0.Power" }
+    energy: { measurement: "shelly.0.shellyplug-s#CCCCCC#1.Relay0.Energy", unit: Wh }      # Wh oder kWh, je nach Adapter
     schedulable: true                                           # für Zeitpläne (Phase 4)
   uvc:
     name: UV-C Klärer
     switch_id: shelly.0.shellyplug-s#DDDDDD#1.Relay0.Switch     # ANPASSEN
+    power:  { measurement: "shelly.0.shellyplug-s#DDDDDD#1.Relay0.Power" }
+    energy: { measurement: "shelly.0.shellyplug-s#DDDDDD#1.Relay0.Energy", unit: Wh }      # Wh oder kWh, je nach Adapter
     confirm_off: true
 
 pump:
@@ -75,3 +83,10 @@ scheduler:
   # true:  Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt
   # false: nur Schalten in dieser App übersteuert; alles andere setzt der Zeitplan zurück
   external_overrides: true
+
+# ---------------------------------------------------------------- Phase 5
+# Strom: Leistung (Power) und Zähler (Energy) werden aus der InfluxDB gelesen (von ioBroker geloggt).
+# Je Gerät unter "power:" und "energy:" das Measurement eintragen (meist die State-ID). Optional:
+#   bucket (Standard: Bucket der Temperatur), field (Standard: value), filter_tags, unit (Wh | kWh).
+# Auch die Strömungspumpe kann power/energy bekommen, falls sie einen eigenen Zähler hat.
+electricity_price_eur_kwh: 0.35

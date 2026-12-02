@@ -53,11 +53,22 @@ class IoBrokerCfg(BaseModel):
     timeout_s: float = 5.0
 
 
+class MeterCfg(BaseModel):
+    """Leistungs-/Zählerreihe in der InfluxDB (so wie ioBroker sie loggt)."""
+    measurement: str
+    bucket: str | None = None  # leer = Bucket der Temperatur (ioBroker-Bucket)
+    field: str = "value"
+    filter_tags: dict[str, str] = Field(default_factory=dict)
+    unit: str = "Wh"  # nur für Energiezähler: Wh | kWh
+
+
 class DeviceCfg(BaseModel):
     name: str
     switch_id: str
     confirm_off: bool = False  # Sicherheitsabfrage beim Ausschalten
     schedulable: bool = False  # Zeitpläne möglich (Phase 4)
+    power: MeterCfg | None = None   # aktuelle Leistung in W (Phase 5)
+    energy: MeterCfg | None = None  # Energiezähler (Phase 5)
 
 
 class PumpCfg(BaseModel):
@@ -65,6 +76,8 @@ class PumpCfg(BaseModel):
     speed_id: str
     speed_min: int = 0
     speed_max: int = 100
+    power: MeterCfg | None = None
+    energy: MeterCfg | None = None
 
 
 class FeedingCfg(BaseModel):
@@ -88,15 +101,16 @@ class Config(BaseModel):
     pump: PumpCfg | None = None
     feeding: FeedingCfg | None = None
     scheduler: SchedulerCfg = SchedulerCfg()
+    electricity_price_eur_kwh: float = 0.35
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
 
 
 DEMO_DEVICES = {
-    "heater": DeviceCfg(name="Heizstab", switch_id="demo.heater"),
-    "filter": DeviceCfg(name="Filter", switch_id="demo.filter", confirm_off=True),
-    "light": DeviceCfg(name="Licht", switch_id="demo.light", schedulable=True),
-    "uvc": DeviceCfg(name="UV-C Klärer", switch_id="demo.uvc", confirm_off=True),
+    "heater": DeviceCfg(name="Heizstab", switch_id="demo.heater", power=MeterCfg(measurement="demo")),
+    "filter": DeviceCfg(name="Filter", switch_id="demo.filter", confirm_off=True, power=MeterCfg(measurement="demo")),
+    "light": DeviceCfg(name="Licht", switch_id="demo.light", schedulable=True, power=MeterCfg(measurement="demo")),
+    "uvc": DeviceCfg(name="UV-C Klärer", switch_id="demo.uvc", confirm_off=True, power=MeterCfg(measurement="demo")),
 }
 
 
@@ -120,7 +134,7 @@ def get_config() -> Config:
             cfg.app.db_path = ":memory:"
         if not cfg.devices:
             cfg.devices = dict(DEMO_DEVICES)
-        cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump")
+        cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump", power=MeterCfg(measurement="demo"))
         cfg.feeding = cfg.feeding or FeedingCfg(trigger_id="demo.feed.trigger", active_id="demo.feed.active", remaining_id="demo.feed.remaining")
     return cfg
 

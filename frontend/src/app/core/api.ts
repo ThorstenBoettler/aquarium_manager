@@ -57,9 +57,26 @@ export interface ScheduleDevice {
   next_change: number | null; next_state: boolean | null; today: [number, number][]; now_min: number;
   schedules: Schedule[];
 }
+export interface PowerRow {
+  key: string; name: string; power_w: number | null; today: number; yesterday: number; week: number; month: number;
+  month_cost: number; has_energy: boolean;
+}
+export interface PowerPeriod { kwh: number; cost: number }
+export interface PowerOverview {
+  configured: boolean; price: number; total_w: number | null; demo: boolean;
+  periods: { today: PowerPeriod; yesterday: PowerPeriod; week: PowerPeriod; month: PowerPeriod };
+  projection: PowerPeriod | null;
+  devices: PowerRow[];
+  daily: { date: string; devices: Record<string, number> }[];
+}
+export interface PowerHistory {
+  start: number; end: number; window_s: number;
+  series: { key: string; name: string; points: [number, number][] }[];
+}
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
+export const fmtEur = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 export const fmt = (n: number, digits = 1) =>
   n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
@@ -86,6 +103,8 @@ export class ApiService {
   createSchedule(b: ScheduleDraft): Observable<Schedule> { return this.http.post<Schedule>('/api/schedules', b); }
   updateSchedule(id: number, b: ScheduleDraft): Observable<Schedule> { return this.http.put<Schedule>(`/api/schedules/${id}`, b); }
   deleteSchedule(id: number): Observable<void> { return this.http.delete<void>(`/api/schedules/${id}`); }
+  powerOverview(): Observable<PowerOverview> { return this.http.get<PowerOverview>('/api/power/overview'); }
+  powerHistory(range: string): Observable<PowerHistory> { return this.http.get<PowerHistory>('/api/power/history', { params: { range } }); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },

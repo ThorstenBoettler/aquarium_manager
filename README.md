@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 4**
+**Stand: Phase 1 bis 5**
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -13,7 +13,28 @@ Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, 
 - **Lichtzeitpläne (Phase 4):** mehrere Zeitpläne pro Gerät, je mit Wochentagen und bis zu 6 Zeitfenstern
   (auch über Mitternacht), einzeln aktivierbar. Läuft im Backend (SQLite), Abgleich alle 30 Sekunden:
   nach Neustart, Stromausfall oder Verbindungsproblemen wird der Soll-Zustand wieder hergestellt.
-- Noch offen: Strom (5), Wasserwerte (6), Erinnerungen (7)
+- **Strom (Phase 5):** aktuelle Gesamtleistung, kWh und Kosten für heute/gestern/7 Tage/Monat inklusive
+  Monatsprognose, Leistungsverlauf (gestapelt je Gerät), Verbrauch pro Tag, Anteil je Gerät
+- Noch offen: Wasserwerte (6), Erinnerungen (7)
+
+## Strom
+
+Die App liest die Werte aus der InfluxDB, wo ioBroker sie bereits loggt. Pro Gerät in der `config.yaml`:
+
+```yaml
+devices:
+  heater:
+    switch_id: ...
+    power:  { measurement: "shelly.0.shellyplug-s#AAAA#1.Relay0.Power" }
+    energy: { measurement: "shelly.0.shellyplug-s#AAAA#1.Relay0.Energy", unit: Wh }
+```
+
+- **kWh und Kosten** kommen aus den Energie-Zählern (Differenz je Tag, lokale Zeit), nicht aus der Leistung.
+  Zähler-Resets (z. B. Shelly-Neustart) werden erkannt. Ohne `energy` zeigt die App nur die Leistung.
+- `unit` muss zum Adapter passen (`Wh` oder `kWh`). Stimmt der Tagesverbrauch um Faktor 1000 nicht, ist das die Ursache.
+- Die Measurement-Namen findest du im Influx-Data-Explorer; meist ist es die ioBroker-State-ID.
+- Strompreis: `electricity_price_eur_kwh`.
+- Leistungswerte, die älter als 10 Minuten sind, werden als „keine Daten“ gewertet.
 
 ## Zeitpläne
 
@@ -38,7 +59,7 @@ cat > /tmp/demo.yaml <<'YAML'
 app: { demo: true }
 auth: { mode: none }
 YAML
-AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --port 8080
 ```
 
 Dann `http://localhost:8080` öffnen. Der Ordner `frontend/dist` ist bereits gebaut beigelegt.

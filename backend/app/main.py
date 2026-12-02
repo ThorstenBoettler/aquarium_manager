@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import api_control, api_schedules, auth
+from . import api_control, api_power, api_schedules, auth
 from .db import init_db
 from .schedules import get_scheduler
 from .controls import get_controls
@@ -168,6 +168,7 @@ app.include_router(public)
 app.include_router(private)
 app.include_router(api_control.router)
 app.include_router(api_schedules.router)
+app.include_router(api_power.router)
 
 
 # -------------------------------------------- Frontend (statische Dateien)

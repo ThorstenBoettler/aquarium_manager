@@ -12,6 +12,7 @@ export const routes: Routes = [
       { path: 'verlauf', loadComponent: () => import('./pages/history').then((m) => m.HistoryPage), title: 'Temperaturverlauf' },
       { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'Steuerung' },
       { path: 'zeitplaene', loadComponent: () => import('./pages/schedules').then((m) => m.SchedulesPage), title: 'Zeitpläne' },
+      { path: 'strom', loadComponent: () => import('./pages/power').then((m) => m.PowerPage), title: 'Strom' },
       { path: 'protokoll', loadComponent: () => import('./pages/log').then((m) => m.LogPage), title: 'Schaltprotokoll' },
       {
         path: 'wasser',
