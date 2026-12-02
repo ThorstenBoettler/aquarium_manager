@@ -1,12 +1,15 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { Dashboard as DashboardData, fmt } from '../core/api';
 import { ApiService } from '../core/api';
+import { RouterLink } from '@angular/router';
+import { ControlStore } from '../core/controls';
+import { DeviceList } from '../ui/device-list';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [TankGauge, TempChart],
+  imports: [TankGauge, TempChart, DeviceList, RouterLink],
   template: `
     <h1>Übersicht</h1>
 
@@ -21,8 +24,8 @@ import { TempChart } from '../ui/temp-chart';
     }
 
     @if (data(); as d) {
-      @if (d.temperature; as t) {
-        <section class="grid">
+      <section class="grid">
+        @if (d.temperature; as t) {
           <article class="card tank">
             <app-tank-gauge [value]="t.value" [min]="t.limits.min" [max]="t.limits.max" [state]="t.status" />
             <p class="state" [attr.data-state]="t.status">
@@ -53,8 +56,17 @@ import { TempChart } from '../ui/temp-chart';
             <h2>Temperatur heute</h2>
             <div class="chart-box"><app-temp-chart [points]="d.history_24h" [limits]="t.limits" [compact]="true" /></div>
           </article>
-        </section>
-      }
+        }
+
+        @if (controls.data(); as c) {
+          <article class="card devices">
+            <h2>Geräte</h2>
+            @if (!c.iobroker_ok) { <p class="muted small">ioBroker nicht erreichbar, Zustände evtl. veraltet.</p> }
+            <app-device-list />
+            @if (c.feeding?.active) { <p class="feeding">Fütterung läuft. <a routerLink="/steuerung">Zur Steuerung</a></p> }
+          </article>
+        }
+      </section>
     } @else if (!failed()) {
       <p class="muted">Lade Messwerte …</p>
     }
@@ -65,10 +77,13 @@ import { TempChart } from '../ui/temp-chart';
     .alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: var(--card);
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank chart'; align-items: start; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank chart' 'tank devices'; align-items: start; }
     .tank { grid-area: tank; text-align: center; }
     .stats { grid-area: stats; }
     .chart { grid-area: chart; }
+    .devices { grid-area: devices; }
+    .feeding { margin: 8px 0 0; color: var(--accent); font-weight: 500; }
+    .feeding a { color: inherit; }
     .state { margin: 18px 0 4px; font-weight: 700; font-size: 1.1rem; }
     .state[data-state='ok'] { color: var(--accent); }
     .state[data-state='warn'] { color: var(--warn); }
@@ -80,7 +95,7 @@ import { TempChart } from '../ui/temp-chart';
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'chart'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'chart' 'devices'; }
       dd { font-size: 1.25rem; }
     }
   `,
@@ -88,11 +103,13 @@ import { TempChart } from '../ui/temp-chart';
 export class Dashboard implements OnInit {
   private api = inject(ApiService);
   private destroyRef = inject(DestroyRef);
+  controls = inject(ControlStore);
   data = signal<DashboardData | null>(null);
   failed = signal(false);
   fmtN = fmt;
 
   ngOnInit() {
+    this.controls.watch(this.destroyRef);
     this.load();
     const timer = setInterval(() => this.load(), 30_000);
     this.destroyRef.onDestroy(() => clearInterval(timer));

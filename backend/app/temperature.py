@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Protocol
 
-from .config import SeriesCfg, get_config, get_secrets
+from .config import SeriesCfg, get_config
 
 Point = tuple[int, float]  # (epoch_ms, Wert)
 
@@ -49,13 +49,10 @@ def _ts(dt: datetime) -> str:
 
 class InfluxProvider:
     def __init__(self) -> None:
-        from influxdb_client import InfluxDBClient
+        from .influx import get_client
 
-        cfg = get_config().influx
-        self.cfg: SeriesCfg = cfg.temperature
-        self.client = InfluxDBClient(
-            url=cfg.url, token=get_secrets().influx_token, org=cfg.org, timeout=10_000
-        )
+        self.cfg: SeriesCfg = get_config().influx.temperature
+        self.client = get_client()
         self.query_api = self.client.query_api()
 
     def _base(self, start: datetime, stop: datetime) -> str:

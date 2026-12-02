@@ -40,19 +40,60 @@ class AuthCfg(BaseModel):
 
 
 class AppCfg(BaseModel):
-    demo: bool = False  # Demo-Daten statt echter Influx (zum Ausprobieren)
+    demo: bool = False  # Demo-Daten statt echter Influx/ioBroker (zum Ausprobieren)
+    timezone: str = "Europe/Berlin"  # für Tageswerte im Schaltprotokoll
     frontend_dir: str = "../frontend/dist/aquarium/browser"
     title: str = "Aquarium"
+
+
+class IoBrokerCfg(BaseModel):
+    url: str = "http://localhost:8093"
+    poll_interval_s: int = 5
+    timeout_s: float = 5.0
+
+
+class DeviceCfg(BaseModel):
+    name: str
+    switch_id: str
+    confirm_off: bool = False  # Sicherheitsabfrage beim Ausschalten
+    schedulable: bool = False  # Zeitpläne möglich (Phase 4)
+
+
+class PumpCfg(BaseModel):
+    name: str = "Strömungspumpe"
+    speed_id: str
+    speed_min: int = 0
+    speed_max: int = 100
+
+
+class FeedingCfg(BaseModel):
+    trigger_id: str  # true = starten, false = abbrechen
+    active_id: str
+    remaining_id: str
 
 
 class Config(BaseModel):
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
+    iobroker: IoBrokerCfg = IoBrokerCfg()
+    devices: dict[str, DeviceCfg] = Field(default_factory=dict)
+    pump: PumpCfg | None = None
+    feeding: FeedingCfg | None = None
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
 
 
+DEMO_DEVICES = {
+    "heater": DeviceCfg(name="Heizstab", switch_id="demo.heater"),
+    "filter": DeviceCfg(name="Filter", switch_id="demo.filter", confirm_off=True),
+    "light": DeviceCfg(name="Licht", switch_id="demo.light", schedulable=True),
+    "uvc": DeviceCfg(name="UV-C Klärer", switch_id="demo.uvc", confirm_off=True),
+}
+
+
 class Secrets(BaseModel):
+    iobroker_user: str = ""
+    iobroker_pass: str = ""
     influx_token: str = ""
     pin_hash: str = ""
     secret_key: str = ""
@@ -64,12 +105,20 @@ def get_config() -> Config:
     if not path.exists():
         raise RuntimeError(f"Config nicht gefunden: {path} (Pfad per AQUARIUM_CONFIG setzen)")
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return Config.model_validate(data)
+    cfg = Config.model_validate(data)
+    if cfg.app.demo:  # Demo-Modus funktioniert auch mit minimaler Config
+        if not cfg.devices:
+            cfg.devices = dict(DEMO_DEVICES)
+        cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump")
+        cfg.feeding = cfg.feeding or FeedingCfg(trigger_id="demo.feed.trigger", active_id="demo.feed.active", remaining_id="demo.feed.remaining")
+    return cfg
 
 
 @lru_cache
 def get_secrets() -> Secrets:
     return Secrets(
+        iobroker_user=os.environ.get("IOBROKER_USER", ""),
+        iobroker_pass=os.environ.get("IOBROKER_PASS", ""),
         influx_token=os.environ.get("INFLUX_TOKEN", ""),
         pin_hash=os.environ.get("AQUARIUM_PIN_HASH", ""),
         secret_key=os.environ.get("AQUARIUM_SECRET_KEY", ""),

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,12 +11,20 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth
+from . import api_control, auth
+from .controls import get_controls
 from .config import get_config, get_secrets
 from .temperature import PRESETS, get_provider, window_seconds
 
 log = logging.getLogger("aquarium")
-app = FastAPI(title="Aquarium", docs_url="/api/docs", openapi_url="/api/openapi.json")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(get_controls().poll_loop())  # Status lesen + Schaltprotokoll
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="Aquarium", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 
 public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
@@ -150,6 +160,7 @@ def temperature_history(range: str = "24h", start: datetime | None = None, end: 
 
 app.include_router(public)
 app.include_router(private)
+app.include_router(api_control.router)
 
 
 # -------------------------------------------- Frontend (statische Dateien)

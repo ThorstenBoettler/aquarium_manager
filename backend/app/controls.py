@@ -1,0 +1,238 @@
+"""Gerätesteuerung, Statusabfrage (Polling) und Schaltprotokoll."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .config import get_config
+from .events import (
+    EventStore, InfluxEventStore, MemoryEventStore, build_intervals, range_days, split_by_day,
+)
+from .iobroker import Backend, DemoIoBroker, IoBroker
+
+log = logging.getLogger("aquarium.controls")
+FEEDING = "feeding"
+ACTION_WINDOW_S = 30  # Statuswechsel bis 30 s nach einem App-Befehl gelten als "App"
+
+
+def _bool(val: Any) -> bool | None:
+    if val is None:
+        return None
+    if isinstance(val, str):
+        return val.strip().lower() in ("true", "1", "on")
+    return bool(val)
+
+
+class Controls:
+    def __init__(self) -> None:
+        self.cfg = get_config()
+        demo = self.cfg.app.demo
+        self.io: Backend = DemoIoBroker() if demo else IoBroker()
+        self.store: EventStore = MemoryEventStore() if demo else InfluxEventStore()
+        self.on: dict[str, bool | None] = {}
+        self.changed: dict[str, int | None] = {}
+        self.pump_speed: float | None = None
+        self.feed_active: bool | None = None
+        self.feed_remaining: int | None = None
+        self.io_ok = False
+        self.log_error: str | None = None
+        self.updated = 0.0
+        self._prev: dict[str, bool] = {}
+        self._seeded = False
+        self._actions: dict[str, tuple[float, str, bool]] = {}
+        self._lock = asyncio.Lock()
+
+    # ------------------------------------------------------------ Lesen
+    def _ids(self) -> dict[str, str]:
+        ids = {f"dev:{k}": d.switch_id for k, d in self.cfg.devices.items()}
+        if self.cfg.pump:
+            ids["pump"] = self.cfg.pump.speed_id
+        if self.cfg.feeding:
+            ids["feed_active"] = self.cfg.feeding.active_id
+            ids["feed_remaining"] = self.cfg.feeding.remaining_id
+        return ids
+
+    async def refresh(self) -> None:
+        async with self._lock:
+            ids = self._ids()
+            if not ids:
+                return
+            states, reachable = await self.io.get_many(list(ids.values()))
+            self.io_ok = reachable
+            self.updated = time.time()
+            if not reachable:
+                return
+            get = lambda name: states.get(ids.get(name, ""))  # noqa: E731
+
+            known: dict[str, bool] = {}
+            for key in self.cfg.devices:
+                st = get(f"dev:{key}")
+                self.on[key] = _bool(st["val"]) if st else None
+                self.changed[key] = st.get("lc") if st else None
+                if self.on[key] is not None:
+                    known[key] = self.on[key]  # type: ignore[assignment]
+            if (st := get("pump")) is not None:
+                try:
+                    self.pump_speed = float(st["val"])
+                except (TypeError, ValueError):
+                    self.pump_speed = None
+            if self.cfg.feeding:
+                a, r = get("feed_active"), get("feed_remaining")
+                self.feed_active = _bool(a["val"]) if a else None
+                try:
+                    self.feed_remaining = int(float(r["val"])) if r else None
+                except (TypeError, ValueError):
+                    self.feed_remaining = None
+                if self.feed_active is not None:
+                    known[FEEDING] = self.feed_active
+            await self._detect_changes(known)
+
+    async def _detect_changes(self, known: dict[str, bool]) -> None:
+        if not self._seeded:
+            self._seeded = True
+            try:
+                last = await self.store.states_before(datetime.now(timezone.utc) + timedelta(minutes=1))
+            except Exception as e:  # noqa: BLE001
+                self._log_failed(e)
+                last = dict(known)
+            for key, on in known.items():
+                self._prev[key] = on
+                if last.get(key) != on:
+                    await self._log(key, on, "unbekannt")
+            return
+        for key, on in known.items():
+            if self._prev.get(key) != on:
+                self._prev[key] = on
+                await self._log(key, on, self._pop_action(key, on) or "extern")
+
+    def _pop_action(self, key: str, on: bool) -> str | None:
+        act = self._actions.get(key)
+        if act and time.time() - act[0] < ACTION_WINDOW_S and act[2] == on:
+            del self._actions[key]
+            return act[1]
+        return None
+
+    def _log_failed(self, e: Exception) -> None:
+        log.warning("Schaltprotokoll nicht erreichbar: %s", e)
+        self.log_error = (
+            f"Das Schaltprotokoll kann nicht gespeichert werden (Bucket „{self.cfg.influx.app_bucket}“ "
+            "fehlt oder der Influx-Token hat keine Schreibrechte)."
+        )
+
+    async def _log(self, key: str, on: bool, source: str) -> None:
+        try:
+            await self.store.write({"t": int(time.time() * 1000), "device": key, "on": on, "source": source})
+            self.log_error = None
+        except Exception as e:  # noqa: BLE001
+            self._log_failed(e)
+
+    async def ensure_fresh(self, max_age: float = 3.0) -> None:
+        if time.time() - self.updated > max_age:
+            try:
+                await self.refresh()
+            except Exception:  # noqa: BLE001
+                log.exception("Status konnte nicht gelesen werden")
+                self.io_ok = False
+
+    async def poll_loop(self) -> None:
+        while True:
+            try:
+                await self.refresh()
+            except Exception:  # noqa: BLE001
+                log.exception("Polling fehlgeschlagen")
+                self.io_ok = False
+            await asyncio.sleep(max(2, self.cfg.iobroker.poll_interval_s))
+
+    # --------------------------------------------------------- Schreiben
+    async def set_device(self, key: str, on: bool, source: str = "app") -> None:
+        dev = self.cfg.devices[key]
+        self._actions[key] = (time.time(), source, on)
+        await self.io.set(dev.switch_id, on)
+        await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
+        await self.refresh()
+
+    async def set_speed(self, percent: float) -> int:
+        pump = self.cfg.pump
+        assert pump
+        value = int(round(min(pump.speed_max, max(pump.speed_min, percent))))
+        await self.io.set(pump.speed_id, value)
+        self.pump_speed = value
+        return value
+
+    async def feeding(self, start: bool) -> bool:
+        """Gibt False zurück, wenn nichts zu tun war (läuft bereits / läuft nicht)."""
+        fd = self.cfg.feeding
+        assert fd
+        await self.refresh()
+        if self.feed_active is not None and self.feed_active == start:
+            return False
+        self._actions[FEEDING] = (time.time(), "app", start)
+        await self.io.set(fd.trigger_id, start)
+        await asyncio.sleep(0.8)
+        await self.refresh()
+        return True
+
+    # ----------------------------------------------------------- Ansicht
+    def snapshot(self) -> dict:
+        cfg = self.cfg
+        return {
+            "devices": [
+                {"key": k, "name": d.name, "on": self.on.get(k), "confirm_off": d.confirm_off,
+                 "schedulable": d.schedulable, "changed": self.changed.get(k)}
+                for k, d in cfg.devices.items()
+            ],
+            "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
+            if cfg.pump else None,
+            "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
+            "iobroker_ok": self.io_ok,
+            "log_error": self.log_error,
+            "demo": cfg.app.demo,
+            "server_time": int(time.time() * 1000),
+        }
+
+    def names(self) -> dict[str, str]:
+        n = {k: d.name for k, d in self.cfg.devices.items()}
+        if self.cfg.feeding:
+            n[FEEDING] = "Fütterung"
+        return n
+
+    async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:
+        evs = await self.store.query(start, stop, device)
+        names = self.names()
+        out = [{**e, "name": names.get(e["device"], e["device"])} for e in reversed(evs)]
+        return out[:limit]
+
+    async def timeline(self, start: datetime, stop: datetime) -> dict:
+        tz = ZoneInfo(self.cfg.app.timezone)
+        now = datetime.now(timezone.utc)
+        stop = min(stop, now)
+        before = await self.store.states_before(start)
+        evs = await self.store.query(start, stop)
+        s_ms, e_ms = int(start.timestamp() * 1000), int(stop.timestamp() * 1000)
+        days = range_days(start, stop)
+        rows = []
+        for key, name in self.names().items():
+            mine = [e for e in evs if e["device"] == key]
+            ivs = build_intervals(mine, before.get(key, False), s_ms, e_ms)
+            rows.append({
+                "key": key, "name": name,
+                "intervals": [[max(a, s_ms), b] for a, b in ivs],
+                "on_s": int(sum(b - max(a, s_ms) for a, b in ivs) / 1000),
+                "cycles": sum(1 for e in mine if e["on"]),
+                "daily": split_by_day(ivs, tz, days, now) if 3 <= days <= 31 else [],
+            })
+        return {"start": s_ms, "end": e_ms, "devices": rows}
+
+
+_controls: Controls | None = None
+
+
+def get_controls() -> Controls:
+    global _controls
+    if _controls is None:
+        _controls = Controls()
+    return _controls

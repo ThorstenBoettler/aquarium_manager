@@ -3,6 +3,7 @@
 
 app:
   title: Aquarium
+  timezone: Europe/Berlin   # für Tageswerte im Schaltprotokoll
   demo: false            # true = simulierte Daten, zum Ausprobieren ohne InfluxDB
   # Ordner mit dem gebauten Frontend (relativ zum Ordner backend/)
   frontend_dir: ../frontend/dist/aquarium/browser
@@ -14,12 +15,12 @@ auth:
   lockout_min: 5
 
 influx:
-  url: http://192.168.1.10:8086
-  org: home
+  url: http://172.15.0.38:8086
+  org: iobroker
   # Bestehende Temperaturdaten (nur lesen). Werte wie im Data Explorer von InfluxDB.
   temperature:
     bucket: iobroker
-    measurement: "°C"
+    measurement: "shelly.0.SHSW-1#E8DB84D70427#1.ext.temperatureC1"   # Platzhalter: später durch den Aquarium-Sensor ersetzen
     field: value
     filter_tags: {}      # optional, z. B. { sensor: aquarium }
   # Eigener Bucket für Wasserwerte, Strom und Schaltprotokoll (folgt in späteren Phasen)
@@ -30,3 +31,39 @@ temperature_limits:
   max: 27.0
   warn_margin: 0.5       # bis zu 0,5 °C außerhalb = Warnung, darüber = Alarm
   stale_after_min: 15    # Messwert älter als 15 Min. = "veraltet"
+
+# ---------------------------------------------------------------- Phase 3
+iobroker:
+  url: http://192.168.1.20:8093      # REST-API-Adapter (IP des ioBroker eintragen)
+  poll_interval_s: 5
+  # Falls im Adapter eine Authentifizierung aktiv ist: IOBROKER_USER / IOBROKER_PASS in aquarium.env
+
+# Schaltbare Steckdosen. Der Schlüssel (heater, filter ...) ist frei wählbar, weitere Geräte
+# lassen sich einfach ergänzen. State-ID = ioBroker-Datenpunkt zum Schalten (Boolean).
+devices:
+  heater:
+    name: Heizstab
+    switch_id: shelly.0.shellyplug-s#AAAAAA#1.Relay0.Switch     # ANPASSEN
+  filter:
+    name: Filter
+    switch_id: shelly.0.shellyplug-s#BBBBBB#1.Relay0.Switch     # ANPASSEN
+    confirm_off: true                                           # Rückfrage beim Ausschalten
+  light:
+    name: Licht
+    switch_id: shelly.0.shellyplug-s#CCCCCC#1.Relay0.Switch     # ANPASSEN
+    schedulable: true                                           # für Zeitpläne (Phase 4)
+  uvc:
+    name: UV-C Klärer
+    switch_id: shelly.0.shellyplug-s#DDDDDD#1.Relay0.Switch     # ANPASSEN
+    confirm_off: true
+
+pump:
+  name: Strömungspumpe
+  speed_id: shelly.0.shelly0-10v#EEEEEE#1.Light0.Brightness     # ANPASSEN (Wertebereich 0-100)
+  speed_min: 0                       # z. B. 20, falls die Pumpe nie darunter laufen soll
+  speed_max: 100
+
+feeding:
+  trigger_id:   0_userdata.0.Aquarium.tunze.feed_trigger        # true = starten, false = abbrechen
+  active_id:    0_userdata.0.Aquarium.tunze.feed_active
+  remaining_id: 0_userdata.0.Aquarium.tunze.feed_remaining_sec

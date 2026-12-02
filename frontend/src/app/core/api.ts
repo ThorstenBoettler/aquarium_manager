@@ -33,6 +33,21 @@ export interface History {
   stats: Stats | null;
   points: Point[];
 }
+export interface DeviceInfo {
+  key: string; name: string; on: boolean | null; confirm_off: boolean; schedulable: boolean; changed: number | null;
+}
+export interface PumpInfo { name: string; speed: number | null; min: number; max: number }
+export interface FeedingInfo { active: boolean | null; remaining_s: number | null }
+export interface Controls {
+  devices: DeviceInfo[]; pump: PumpInfo | null; feeding: FeedingInfo | null;
+  iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
+}
+export interface TimelineRow {
+  key: string; name: string; intervals: [number, number][]; on_s: number; cycles: number;
+  daily: { date: string; hours: number }[];
+}
+export interface Timeline { start: number; end: number; devices: TimelineRow[] }
+export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
@@ -48,6 +63,16 @@ export class ApiService {
   login(pin: string): Observable<{ token: string }> { return this.http.post<{ token: string }>('/api/auth/login', { pin }); }
   dashboard(): Observable<Dashboard> { return this.http.get<Dashboard>('/api/dashboard'); }
   history(range: string): Observable<History> { return this.http.get<History>('/api/temperature/history', { params: { range } }); }
+  controls(): Observable<Controls> { return this.http.get<Controls>('/api/controls'); }
+  setDevice(key: string, on: boolean): Observable<Controls> { return this.http.post<Controls>(`/api/devices/${key}/state`, { on }); }
+  setPump(percent: number): Observable<Controls> { return this.http.post<Controls>('/api/pump/speed', { percent }); }
+  feeding(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/feeding', { start }); }
+  timeline(range: string): Observable<Timeline> { return this.http.get<Timeline>('/api/log/timeline', { params: { range } }); }
+  events(range: string, device: string): Observable<LogEvent[]> {
+    const params: Record<string, string> = { range, limit: '100' };
+    if (device) params['device'] = device;
+    return this.http.get<LogEvent[]>('/api/log/events', { params });
+  }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },

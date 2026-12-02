@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta, timezone
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from . import auth
+from .controls import get_controls
+from .temperature import PRESETS
+
+log = logging.getLogger("aquarium.api")
+router = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
+
+LOG_RANGES = {k: v for k, v in PRESETS.items() if k in ("24h", "7d", "30d")}
+
+
+class DeviceBody(BaseModel):
+    on: bool
+
+
+class PumpBody(BaseModel):
+    percent: float = Field(ge=0, le=100)
+
+
+class FeedBody(BaseModel):
+    start: bool
+
+
+def _io_error(e: Exception) -> HTTPException:
+    log.warning("ioBroker-Befehl fehlgeschlagen: %s", e)
+    return HTTPException(502, "ioBroker ist nicht erreichbar oder hat den Befehl abgelehnt.")
+
+
+@router.get("/controls")
+async def controls():
+    c = get_controls()
+    await c.ensure_fresh(max_age=c.cfg.iobroker.poll_interval_s)
+    return c.snapshot()
+
+
+@router.post("/devices/{key}/state")
+async def set_device(key: str, body: DeviceBody):
+    c = get_controls()
+    if key not in c.cfg.devices:
+        raise HTTPException(404, "Unbekanntes Gerät")
+    try:
+        await c.set_device(key, body.on)
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+@router.post("/pump/speed")
+async def set_speed(body: PumpBody):
+    c = get_controls()
+    if not c.cfg.pump:
+        raise HTTPException(404, "Keine Pumpe konfiguriert")
+    try:
+        await c.set_speed(body.percent)
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+@router.post("/feeding")
+async def feeding(body: FeedBody):
+    c = get_controls()
+    if not c.cfg.feeding:
+        raise HTTPException(404, "Keine Fütterung konfiguriert")
+    try:
+        await c.feeding(body.start)
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+def _range(key: str) -> tuple[datetime, datetime]:
+    if key not in LOG_RANGES:
+        raise HTTPException(400, f"Unbekannter Bereich. Erlaubt: {', '.join(LOG_RANGES)}")
+    now = datetime.now(timezone.utc)
+    return now - LOG_RANGES[key], now
+
+
+@router.get("/log/timeline")
+async def log_timeline(range: str = "24h"):
+    start, stop = _range(range)
+    try:
+        return await get_controls().timeline(start, stop)
+    except Exception:  # noqa: BLE001
+        log.exception("Zeitleiste fehlgeschlagen")
+        raise HTTPException(502, "Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden.")
+
+
+@router.get("/log/events")
+async def log_events(range: str = "7d", device: str | None = None, limit: int = Query(200, ge=1, le=1000)):
+    start, stop = _range(range)
+    try:
+        return await get_controls().events(start, stop, device, limit)
+    except Exception:  # noqa: BLE001
+        log.exception("Ereignisliste fehlgeschlagen")
+        raise HTTPException(502, "Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden.")

@@ -10,12 +10,8 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./pages/dashboard').then((m) => m.Dashboard), title: 'Übersicht' },
       { path: 'verlauf', loadComponent: () => import('./pages/history').then((m) => m.HistoryPage), title: 'Temperaturverlauf' },
-      {
-        path: 'steuerung',
-        loadComponent: () => import('./pages/soon').then((m) => m.Soon),
-        title: 'Steuerung',
-        data: { heading: 'Steuerung', text: 'Heizstab, Filter, Licht, UV-C, Strömungspumpe und Fütterung folgen in Phase 3.' },
-      },
+      { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'Steuerung' },
+      { path: 'protokoll', loadComponent: () => import('./pages/log').then((m) => m.LogPage), title: 'Schaltprotokoll' },
       {
         path: 'wasser',
         loadComponent: () => import('./pages/soon').then((m) => m.Soon),

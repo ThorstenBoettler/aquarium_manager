@@ -79,6 +79,7 @@ export class Shell {
     { path: '/', label: 'Übersicht', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
     { path: '/verlauf', label: 'Verlauf', icon: 'M3 17l5-6 4 4 8-9' },
     { path: '/steuerung', label: 'Steuerung', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
+    { path: '/protokoll', label: 'Protokoll', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3' },
     { path: '/wasser', label: 'Wasser', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
   ];
 
