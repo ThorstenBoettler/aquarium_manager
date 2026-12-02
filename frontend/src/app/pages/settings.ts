@@ -115,10 +115,12 @@ const meter = (orig: any, measurement: string, unit?: string) => {
               </div>
               <div class="grid">
                 <label class="wide">Leistung in W (Measurement in der InfluxDB, optional)<input [name]="'p' + i" [(ngModel)]="r.power" /></label>
-                <label class="wide">Energiezähler (Measurement, optional)<input [name]="'e' + i" [(ngModel)]="r.energy" /></label>
-                <label>Einheit des Zählers
-                  <select [name]="'u' + i" [(ngModel)]="r.energy_unit"><option value="Wh">Wh</option><option value="kWh">kWh</option></select>
-                </label>
+                <div class="wide meter">
+                  <label>Energiezähler (Measurement, optional)<input [name]="'e' + i" [(ngModel)]="r.energy" /></label>
+                  <label>Einheit
+                    <select [name]="'u' + i" [(ngModel)]="r.energy_unit"><option value="Wh">Wh</option><option value="kWh">kWh</option></select>
+                  </label>
+                </div>
                 <label class="wide">Schaltzustand im ioBroker-Log (Measurement, füllt Lücken im Protokoll, optional)<input [name]="'l' + i" [(ngModel)]="r.state" /></label>
               </div>
               <div class="testrow"><button type="button" class="link" (click)="testSeries('dp' + i, r.power, null, 'value')" [disabled]="!r.power.trim()">Leistung testen</button><span class="res" [attr.data-ok]="ok('dp' + i)">{{ tests()['dp' + i] }}</span></div>
@@ -142,8 +144,10 @@ const meter = (orig: any, measurement: string, unit?: string) => {
               <label>Minimum (%) <input type="number" name="pmin" [(ngModel)]="pump.speed_min" /></label>
               <label>Maximum (%) <input type="number" name="pmax" [(ngModel)]="pump.speed_max" /></label>
               <label class="wide">Leistung (Measurement, optional)<input name="pp" [(ngModel)]="pumpPower" /></label>
-              <label class="wide">Energiezähler (Measurement, optional)<input name="pen" [(ngModel)]="pumpEnergy" /></label>
-              <label>Einheit <select name="pu" [(ngModel)]="pumpUnit"><option value="Wh">Wh</option><option value="kWh">kWh</option></select></label>
+              <div class="wide meter">
+                <label>Energiezähler (Measurement, optional)<input name="pen" [(ngModel)]="pumpEnergy" /></label>
+                <label>Einheit <select name="pu" [(ngModel)]="pumpUnit"><option value="Wh">Wh</option><option value="kWh">kWh</option></select></label>
+              </div>
             </div>
             <div class="testrow"><button type="button" class="link" (click)="testState('pump', pump.speed_id)">Datenpunkt testen</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
           }
@@ -258,7 +262,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           </dl>
           <p class="muted hint">Verbindungsdaten (URLs, Org, Anmeldung) und Zugangsdaten (Tokens, PIN) stehen bewusst nur in <code>config.yaml</code> und <code>aquarium.env</code> und werden dort geändert.</p>
           @if (!d.info.supervised && !d.info.demo) { <p class="warnbox">Die App läuft nicht unter systemd. Ein Neustart über diese Seite beendet sie nur; dann muss sie von Hand wieder gestartet werden.</p> }
-          <button type="button" class="btn ghost" (click)="confirmRestart.set(true)">App neu starten</button>
+          <button type="button" class="btn ghost restart" (click)="confirmRestart.set(true)">App neu starten</button>
         }
       </section>
     }
@@ -281,8 +285,12 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .card { margin-bottom: 14px; max-width: 820px; }
     .head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
     .head .sub { color: var(--muted); font-size: 0.88rem; }
-    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); margin-top: 6px; }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: start; margin-top: 6px; }
     .grid .wide { grid-column: 1 / -1; }
+    .meter { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; align-items: start; }
+    .meter label { min-width: 0; }
+    @media (max-width: 520px) { .meter { grid-template-columns: minmax(0, 1fr); } }
+    .restart { margin-top: 20px; }
     label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--muted); }
     label.check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 0.95rem; margin: 8px 0; }
     input, select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); width: 100%; }

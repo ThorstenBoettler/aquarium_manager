@@ -110,7 +110,8 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
     .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 8px 0 10px; }
     .small { font-size: 0.82rem; margin: 12px 0 0; }
     .chart-box { height: 280px; }
-    .custom { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .custom { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+    .custom .btn { height: 46px; min-height: 46px; padding-top: 0; padding-bottom: 0; }
     .custom label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--muted); }
     .custom input { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
     .custom-res { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 16px; }

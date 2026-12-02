@@ -99,7 +99,7 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
       <section class="card">
         <h2>Erinnerung</h2>
         <div class="interval">
-          <label>Wasserwechsel alle <input inputmode="numeric" name="iv" [(ngModel)]="interval" /> Tage</label>
+          <label>Wasserwechsel alle (Tage) <input inputmode="numeric" name="iv" [(ngModel)]="interval" /></label>
           <button class="btn ghost" type="button" (click)="saveInterval()">Übernehmen</button>
         </div>
       </section>
@@ -157,7 +157,8 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
     .when { max-width: 260px; }
     .err { margin: 0; color: var(--alarm); }
     .small { margin: 0; font-size: 0.85rem; }
-    .interval { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .interval { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+    .interval .btn { height: 46px; min-height: 46px; padding-top: 0; padding-bottom: 0; }
     .interval input { width: 90px; text-align: center; }
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     ul { list-style: none; margin: 0; padding: 0; }

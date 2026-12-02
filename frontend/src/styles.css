@@ -102,3 +102,23 @@ body { padding-top: env(safe-area-inset-top); }
   body { font-size: 15px; }
   .card { padding: 16px; border-radius: 18px; }
 }
+
+/* ---- Einheitliche Formularelemente (Eingabefelder, Zeitfelder, Auswahllisten) ---- */
+/* Feste Höhe: Felder werden nicht mehr in die Höhe gezogen, wenn eine Nachbar-Beschriftung zweizeilig ist. */
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']), select:not([multiple])) {
+  box-sizing: border-box; min-width: 0; max-width: 100%; height: 46px; margin: 0;
+  font: inherit; font-size: 1rem; line-height: 1.25; border-radius: 12px;
+  -webkit-appearance: none; appearance: none;
+}
+:where(input[type='date'], input[type='time'], input[type='datetime-local'], input[type='number']) { display: block; }
+input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
+input[type='time']::-webkit-date-and-time-value, input[type='date']::-webkit-date-and-time-value,
+input[type='datetime-local']::-webkit-date-and-time-value { text-align: left; min-height: 1.25em; margin: 0; }
+/* Auswahllisten: eigener Pfeil, damit sie auf allen Geräten gleich aussehen */
+select:not([multiple]):not([hidden]) {
+  padding-right: 36px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9' fill='none' stroke='%238db3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 14px 9px;
+}
+select option { background: var(--deep); color: var(--text); }
+label { align-content: start; }
