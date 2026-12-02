@@ -63,32 +63,19 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
 
       <section class="card salt">
         <h2>Mineralsalz berechnen</h2>
-        <p class="muted small">Wie viel Salz nach dem Wasserwechsel nötig ist, damit die Härte wieder auf dem Zielwert liegt.</p>
-        <div class="fields">
-          <label class="wide">Wechselmenge (Liter)
-            <input type="number" step="any" inputmode="decimal" name="sl" placeholder="z. B. 100" [ngModel]="saltLiters()" (ngModelChange)="saltLiters.set($event); calcSoon()" />
-          </label>
-        </div>
-        @if (d.volume_l) {
-          <div class="quick" role="group" aria-label="Schnellwahl in Prozent">
-            @for (pc of [10, 20, 25, 30, 50]; track pc) {
-              <button type="button" (click)="setPercent(pc, d.volume_l)">{{ pc }} % ({{ fmtN(d.volume_l * pc / 100, 0) }} l)</button>
-            }
-          </div>
-        }
+        <p class="muted small">Berechnet, wie viel Salz nach dem Wasserwechsel nötig ist, damit die Härte wieder auf dem Zielwert liegt. Menge oben eingeben.</p>
         <div class="fields">
           <label>KH vor dem Wechsel <input type="number" step="any" inputmode="decimal" name="khb" [ngModel]="khBefore()" (ngModelChange)="khBefore.set($event); calcSoon()" /></label>
           <label>Ziel-KH <input type="number" step="any" inputmode="decimal" name="kht" placeholder="wie vorher" [ngModel]="khTarget()" (ngModelChange)="khTarget.set($event); calcSoon()" /></label>
           <label>GH vor dem Wechsel <input type="number" step="any" inputmode="decimal" name="ghb" [ngModel]="ghBefore()" (ngModelChange)="ghBefore.set($event); calcSoon()" /></label>
           <label>Ziel-GH <input type="number" step="any" inputmode="decimal" name="ght" placeholder="wie vorher" [ngModel]="ghTarget()" (ngModelChange)="ghTarget.set($event); calcSoon()" /></label>
         </div>
-        <div class="buttons"><button type="button" class="btn" [disabled]="calculating()" (click)="calc()">Berechnen</button></div>
         @if (saltError()) { <p class="err" role="alert">{{ saltError() }}</p> }
         @if (plan(); as p) {
           @if (!p.ready) {
-            <p class="miss">Zum Berechnen fehlt noch: {{ p.missing.join(', ') }}. <a routerLink="/einstellungen">Zu den Einstellungen</a></p>
+            <p class="miss">Zum Berechnen fehlt noch: {{ p.missing.join(', ') }}. <a routerLink="/einstellungen">Einstellungen</a></p>
           } @else {
-            <div class="results" role="status">
+            <div class="results">
               @if (p.kh; as k) {
                 <div class="res main">
                   <span class="muted">Für das KH-Ziel ({{ fmtN(k.target, 1) }} °dH)</span>
@@ -104,10 +91,8 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
                 </div>
               }
             </div>
-            <p class="muted small foot">{{ p.product }} · Becken {{ fmtN(p.volume_l ?? 0, 0) }} l, Wechsel {{ fmtN(p.change_l ?? 0, 0) }} l. Das Salz erhöht KH und GH zugleich, richte dich nach dem Wert, der dir wichtiger ist. Nach dem Auffüllen messen und nachjustieren.</p>
+            <p class="muted small">{{ p.product }} · Becken {{ fmtN(p.volume_l ?? 0, 0) }} l, Wechsel {{ fmtN(p.change_l ?? 0, 0) }} l. Das Salz erhöht KH und GH zugleich, richte dich nach dem Wert, der dir wichtiger ist. Nach dem Auffüllen messen und nachjustieren.</p>
           }
-        } @else if (!saltError()) {
-          <p class="muted small foot">Wechselmenge eingeben oder oben wählen und auf „Berechnen“ tippen.</p>
         }
       </section>
 
@@ -150,12 +135,6 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
     .running { font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; color: var(--accent); }
     .btn.stop { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     .salt .small { margin: 0 0 12px; }
-    .salt .small.foot { margin: 12px 0 0; }
-    .salt .buttons { margin-top: 14px; }
-    .quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-    .quick button { background: transparent; border: 1px solid var(--card-edge); border-radius: 999px; padding: 8px 14px; min-height: 40px; color: var(--muted); }
-    .quick button:hover { color: var(--text); border-color: var(--accent); }
-    .fields .wide { grid-column: 1 / -1; }
     .cost { margin: 0; font-size: 0.92rem; color: var(--accent); }
     .salt .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
     .miss { margin: 12px 0 0; color: var(--warn); }
@@ -206,8 +185,6 @@ export class WaterChangesPage implements OnInit {
   fmtN = fmt;
   eur = fmtEur;
   plan = signal<SaltPlan | null>(null);
-  saltLiters = signal<number | null>(null);
-  calculating = signal(false);
   saltError = signal('');
   khBefore = signal<number | null>(null);
   khTarget = signal<number | null>(null);
@@ -234,12 +211,6 @@ export class WaterChangesPage implements OnInit {
     });
   }
 
-  /** Menge aus dem Formular in den Salzrechner übernehmen. */
-  private syncSalt() {
-    const n = parseNum(this.liters());
-    if (n !== null && n > 0) { this.saltLiters.set(n); this.calcSoon(); }
-  }
-
   /** Wechselmenge im Formular in Litern (aus Liter oder Prozent). */
   formLiters(vol: number | null): number | null {
     const l = parseNum(this.liters()), p = parseNum(this.percent());
@@ -248,24 +219,19 @@ export class WaterChangesPage implements OnInit {
 
   calcSoon() {
     clearTimeout(this.calcTimer);
-    this.calcTimer = setTimeout(() => { if ((this.saltLiters() ?? 0) > 0) this.calc(); }, 350);
+    this.calcTimer = setTimeout(() => this.calc(), 350);
   }
 
-  setPercent(pc: number, vol: number) { this.saltLiters.set(Math.round(vol * pc) / 100); this.calc(); }
-
-  calc() {
-    clearTimeout(this.calcTimer);
-    const liters = this.saltLiters();
-    if (liters === null || !(liters > 0)) { this.plan.set(null); this.saltError.set('Bitte die Wechselmenge in Litern eingeben.'); return; }
-    this.calculating.set(true);
+  private calc() {
+    const liters = this.formLiters(this.data()?.volume_l ?? null);
+    if (liters === null) { this.plan.set(null); this.saltError.set(''); return; }
     this.api.saltCalc({ liters, kh_before: this.khBefore(), gh_before: this.ghBefore(), kh_target: this.khTarget(), gh_target: this.ghTarget() }).subscribe({
       next: (p) => {
-        this.calculating.set(false);
         this.plan.set(p); this.saltError.set('');
         if (this.khBefore() === null && p.inputs?.kh_before != null) this.khBefore.set(p.inputs.kh_before);  // zuletzt gemessener Wert
         if (this.ghBefore() === null && p.inputs?.gh_before != null) this.ghBefore.set(p.inputs.gh_before);
       },
-      error: (e) => { this.calculating.set(false); this.plan.set(null); this.saltError.set(e.error?.detail ?? 'Berechnung fehlgeschlagen.'); },
+      error: (e) => { this.plan.set(null); this.saltError.set(e.error?.detail ?? 'Berechnung fehlgeschlagen.'); },
     });
   }
 
@@ -278,7 +244,7 @@ export class WaterChangesPage implements OnInit {
 
   onLiters(v: string, vol: number | null) {
     this.liters.set(v);
-    this.syncSalt();
+    this.calcSoon();
     const n = parseNum(v);
     if (vol && n !== null) this.percent.set(fmt(Math.round((n / vol) * 1000) / 10, 1));
   }
@@ -287,7 +253,7 @@ export class WaterChangesPage implements OnInit {
     this.percent.set(v);
     const n = parseNum(v);
     if (vol && n !== null) this.liters.set(fmt(Math.round(vol * n * 10 / 100) / 10, 1));
-    this.syncSalt();
+    this.calcSoon();
   }
 
   save() {

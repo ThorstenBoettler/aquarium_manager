@@ -91,10 +91,10 @@ cat > /tmp/demo.yaml <<'YAML'
 app: { demo: true }
 auth: { mode: none }
 YAML
-AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
 ```
 
-Dann `http://localhost:8080` öffnen. Der Ordner `frontend/dist` ist bereits gebaut beigelegt.
+Dann `http://localhost:8081` bzw. von einem anderen Gerät `http://<IP-des-Rechners>:8081` öffnen (`--host 0.0.0.0` macht die App im Netzwerk erreichbar). Der Ordner `frontend/dist` ist bereits gebaut beigelegt.
 
 ## Installation im Debian-LXC
 
@@ -108,7 +108,7 @@ Dann `http://localhost:8080` öffnen. Der Ordner `frontend/dist` ist bereits geb
    ```
 3. Influx-Token in `/etc/aquarium/aquarium.env`, Influx-URL, Bucket, Measurement und Field in
    `/etc/aquarium/config.yaml` anpassen.
-4. `systemctl restart aquarium` – erreichbar unter `http://<LXC-IP>:8080`.
+4. `systemctl restart aquarium` – erreichbar unter `http://<LXC-IP>:8081`.
 
 PIN abschalten: in der `config.yaml` `auth.mode: none` setzen.
 
@@ -147,7 +147,7 @@ Daraus kommen `bucket`, `_measurement` (`measurement`), `_field` (`field`) und e
 | „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
 | „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten; Log: `journalctl -u aquarium -f` |
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder Token ohne Schreibrecht |
-| API-Doku | `http://<LXC-IP>:8080/api/docs` |
+| API-Doku | `http://<LXC-IP>:8081/api/docs` |
 
 ## Struktur
 
@@ -173,7 +173,7 @@ scripts/    hash_pin.py, build_frontend.sh
 - **iPhone/iPad (Safari):** Teilen > „Zum Home-Bildschirm“. **Android (Chrome):** Menü > „Zum Startbildschirm“ bzw. „App installieren“.
   Die App öffnet danach ohne Browserleiste.
 - Der Service Worker (App-Hülle offline, nie die API) funktioniert nur über **HTTPS** oder `localhost`. Im Heimnetz über
-  reines `http://<LXC-IP>:8080` funktioniert das Hinzufügen zum Home-Bildschirm, aber ohne Offline-Hülle.
+  reines `http://<LXC-IP>:8081` funktioniert das Hinzufügen zum Home-Bildschirm, aber ohne Offline-Hülle.
   Wer HTTPS möchte, setzt einen Reverse Proxy davor (z. B. Caddy oder Nginx Proxy Manager mit lokalem Zertifikat).
 - Änderungen am Frontend erscheinen nach dem Neuladen automatisch; `index.html` und der Service Worker werden nie dauerhaft zwischengespeichert.
 
@@ -256,7 +256,7 @@ Teste den Failsafe einmal gezielt, indem du `max_temp` kurz knapp unter die aktu
   was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben,
   Wasserwechsel-Modus vergessen, ioBroker/InfluxDB nicht erreichbar. Dort auch eine Testnachricht senden.
 - Eine Störung wird einmal gemeldet, bei Fortbestehen nach `repeat_hours` erneut, nach Behebung beim nächsten Auftreten wieder neu.
-- **Voraussetzung HTTPS:** Browser erlauben Push nur über HTTPS (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8080` ist
+- **Voraussetzung HTTPS:** Browser erlauben Push nur über HTTPS (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` ist
   Push nicht möglich. Die Seite zeigt das mit einem Hinweis an.
 - **iPhone/iPad:** iOS 16.4 oder neuer, App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
 - Trage unter „Absender“ deine E-Mail-Adresse ein; manche Push-Dienste (z. B. Apple) verlangen sie.
@@ -270,7 +270,7 @@ Am einfachsten mit einem Reverse Proxy vor der App, z. B. Caddy im selben LXC:
 ```
 aquarium.heim.lan {
     tls internal
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:8081
 }
 ```
 
@@ -302,5 +302,5 @@ aquarium.heim.lan {
 
 - Die Zeitfelder im Zeitplan-Editor stehen in zwei gleich breiten Spalten und überlappen auf schmalen Displays nicht mehr.
   Die Auswahl „Uhrzeit / Sonnenaufgang / Sonnenuntergang“ erscheint nur, wenn ein Standort eingetragen ist.
-- Der Salzrechner hat ein eigenes Feld für die Wechselmenge, Schnellwahl in Prozent vom Beckeninhalt und einen Knopf „Berechnen“.
-  Fehlen Angaben (Leitungswasser, Salz-Dosierung, KH/GH-Messung), nennt er genau, was fehlt.
+- Der Salzrechner rechnet automatisch, sobald oben die Wechselmenge eingegeben ist (Liter oder Prozent). Fehlen Angaben
+  (Leitungswasser, Salz-Dosierung, KH/GH-Messung), nennt er genau, was fehlt.

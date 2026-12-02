@@ -40,5 +40,5 @@ Installation fertig. Noch zu tun:
   3. Anpassen:            nano /etc/aquarium/config.yaml    (Influx-URL, Bucket, Measurement ...)
   4. Starten:             systemctl restart aquarium
   5. Log ansehen:         journalctl -u aquarium -f
-Danach erreichbar unter  http://<LXC-IP>:8080
+Danach erreichbar unter  http://<LXC-IP>:8081
 MSG
