@@ -1,0 +1,236 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ApiService, Schedule, ScheduleDevice, ScheduleDraft } from '../core/api';
+
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+interface Draft extends ScheduleDraft { id?: number }
+
+@Component({
+  selector: 'app-schedules',
+  imports: [FormsModule, NgTemplateOutlet],
+  template: `
+    <h1>Zeitpläne</h1>
+    @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+
+    @for (dev of devices(); track dev.key) {
+      <section class="card">
+        <div class="head">
+          <h2>{{ dev.name }}</h2>
+          <span class="status" [class.on]="dev.on">{{ dev.on === null ? 'unbekannt' : dev.on ? 'An' : 'Aus' }}</span>
+        </div>
+
+        <div class="band" role="img" [attr.aria-label]="'Heute: ' + todayText(dev)">
+          @for (iv of dev.today; track iv[0]) {
+            <i [style.left.%]="iv[0] / 14.4" [style.width.%]="(iv[1] - iv[0]) / 14.4"></i>
+          }
+          <b class="now" [style.left.%]="dev.now_min / 14.4"></b>
+        </div>
+        <div class="ticks"><span>0</span><span>6</span><span>12</span><span>18</span><span>24 Uhr</span></div>
+
+        <p class="muted info">
+          @if (!dev.has_active) { Kein aktiver Zeitplan. Das Gerät wird nur von Hand geschaltet. }
+          @else {
+            Heute: {{ todayText(dev) }}.
+            @if (dev.next_change) { Nächster Schaltpunkt: {{ dev.next_state ? 'ein' : 'aus' }} {{ when(dev.next_change) }}. }
+            @if (dev.override) { <b>Manuell übersteuert</b> bis zum nächsten Schaltpunkt. }
+          }
+        </p>
+
+        <ul>
+          @for (s of dev.schedules; track s.id) {
+            <li [class.off]="!s.enabled">
+              @if (draft()?.id === s.id) {
+                <ng-container *ngTemplateOutlet="editor" />
+              } @else {
+                <div class="line">
+                  <div class="txt">
+                    <strong>{{ s.name }}</strong>
+                    <span class="muted">{{ daysText(s.days) }} · {{ slotsText(s) }}</span>
+                  </div>
+                  <button type="button" role="switch" class="switch" [attr.aria-checked]="s.enabled" [attr.aria-label]="s.name + ' aktiv'"
+                          (click)="toggle(s)"><span class="knob"></span></button>
+                </div>
+                <div class="actions">
+                  <button type="button" class="link" (click)="edit(s)">Bearbeiten</button>
+                  @if (deleting() === s.id) {
+                    <button type="button" class="link danger" (click)="remove(s)">Wirklich löschen</button>
+                    <button type="button" class="link" (click)="deleting.set(null)">Abbrechen</button>
+                  } @else {
+                    <button type="button" class="link" (click)="deleting.set(s.id)">Löschen</button>
+                  }
+                </div>
+              }
+            </li>
+          }
+        </ul>
+
+        @if (!draft()) {
+          <button type="button" class="btn add" (click)="create(dev.key)">Zeitplan hinzufügen</button>
+        } @else if (draft()?.id === undefined && draft()?.device === dev.key) {
+          <ng-container *ngTemplateOutlet="editor" />
+        }
+      </section>
+    } @empty {
+      @if (loaded()) { <p class="card muted">Kein Gerät ist für Zeitpläne vorgesehen. In der config.yaml bei dem Gerät <code>schedulable: true</code> setzen.</p> }
+    }
+
+    <ng-template #editor>
+      @if (draft(); as d) {
+        <form class="editor" (ngSubmit)="save()">
+          <label>Name <input name="name" [(ngModel)]="d.name" maxlength="80" required /></label>
+
+          <div class="days" role="group" aria-label="Wochentage">
+            @for (n of dayNames; track n; let i = $index) {
+              <button type="button" [class.on]="d.days.includes(i)" (click)="toggleDay(d, i)">{{ n }}</button>
+            }
+          </div>
+          <div class="presets">
+            <button type="button" class="link" (click)="d.days = [0,1,2,3,4,5,6]">Täglich</button>
+            <button type="button" class="link" (click)="d.days = [0,1,2,3,4]">Mo–Fr</button>
+            <button type="button" class="link" (click)="d.days = [5,6]">Wochenende</button>
+          </div>
+
+          @for (sl of d.slots; track $index; let i = $index) {
+            <div class="slot">
+              <label>Ein <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
+              <label>Aus <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
+              @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" aria-label="Zeitfenster entfernen">Entfernen</button> }
+              @if (sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
+            </div>
+          }
+          @if (d.slots.length < 6) {
+            <button type="button" class="link" (click)="d.slots.push({ start: '16:00', end: '21:00' })">+ Zeitfenster hinzufügen</button>
+          }
+
+          @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
+          <div class="buttons">
+            <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
+            <button class="btn ghost" type="button" (click)="draft.set(null)">Abbrechen</button>
+          </div>
+        </form>
+      }
+    </ng-template>
+  `,
+  styles: `
+    h1 { font-size: 1.9rem; margin-bottom: 18px; }
+    h2 { font-size: 1.15rem; }
+    .card { margin-bottom: 18px; max-width: 760px; }
+    .alert { padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .status { font-size: 0.85rem; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--card-edge); color: var(--muted); }
+    .status.on { color: var(--accent); border-color: var(--accent); }
+    .band { position: relative; height: 26px; border-radius: 9px; background: rgba(127, 160, 170, 0.16); overflow: hidden; }
+    .band i { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: 0.85; }
+    .band .now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
+    .ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
+    .info { margin: 12px 0 8px; font-size: 0.92rem; }
+    ul { list-style: none; margin: 0 0 12px; padding: 0; }
+    li { padding: 12px 0; border-top: 1px solid var(--card-edge); }
+    li.off .txt { opacity: 0.55; }
+    .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .txt { display: grid; line-height: 1.3; }
+    .txt .muted { font-size: 0.9rem; }
+    .actions { display: flex; gap: 16px; margin-top: 4px; }
+    .link { background: none; border: 0; padding: 8px 0; color: var(--accent); min-height: 40px; }
+    .link.danger { color: var(--alarm); }
+    .switch { position: relative; width: 62px; height: 36px; border-radius: 999px; border: 1px solid var(--card-edge); background: rgba(127, 160, 170, 0.25); flex: none; padding: 0; transition: background .2s; }
+    .knob { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+    .switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
+    .switch[aria-checked='true'] .knob { transform: translateX(26px); }
+    .editor { display: grid; gap: 12px; padding: 4px 0; }
+    label { display: grid; gap: 4px; font-size: 0.9rem; color: var(--muted); }
+    input { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
+    .days { display: flex; gap: 6px; flex-wrap: wrap; }
+    .days button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--card-edge); background: transparent; color: var(--muted); }
+    .days button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+    .presets { display: flex; gap: 16px; }
+    .slot { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .tiny { font-size: 0.8rem; padding-bottom: 12px; }
+    .err { margin: 0; color: var(--alarm); }
+    .buttons { display: flex; gap: 10px; }
+    .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
+    .add { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    code { font-size: 0.9em; }
+  `,
+})
+export class SchedulesPage implements OnInit {
+  private api = inject(ApiService);
+  devices = signal<ScheduleDevice[]>([]);
+  loaded = signal(false);
+  error = signal('');
+  formError = signal('');
+  saving = signal(false);
+  draft = signal<Draft | null>(null);
+  deleting = signal<number | null>(null);
+  dayNames = DAYS;
+
+  ngOnInit() { this.load(); }
+
+  load() {
+    this.api.schedules().subscribe({
+      next: (r) => { this.devices.set(r.devices); this.loaded.set(true); this.error.set(''); },
+      error: () => this.error.set('Die Zeitpläne konnten nicht geladen werden.'),
+    });
+  }
+
+  create(device: string) {
+    this.formError.set('');
+    this.draft.set({ device, name: 'Neuer Zeitplan', enabled: true, days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: '08:00', end: '12:00' }] });
+  }
+
+  edit(s: Schedule) {
+    this.formError.set('');
+    this.draft.set({ ...s, days: [...s.days], slots: s.slots.map((x) => ({ ...x })) });
+  }
+
+  toggleDay(d: Draft, i: number) {
+    d.days = d.days.includes(i) ? d.days.filter((x) => x !== i) : [...d.days, i];
+  }
+
+  save() {
+    const d = this.draft();
+    if (!d) return;
+    if (!d.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
+    if (!d.days.length) { this.formError.set('Bitte mindestens einen Wochentag wählen.'); return; }
+    if (d.slots.some((s) => !s.start || !s.end || s.start === s.end)) { this.formError.set('Jedes Zeitfenster braucht verschiedene Ein- und Aus-Zeiten.'); return; }
+    const { id, ...body } = d;
+    this.saving.set(true);
+    const req = id === undefined ? this.api.createSchedule(body) : this.api.updateSchedule(id, body);
+    req.subscribe({
+      next: () => { this.saving.set(false); this.draft.set(null); this.load(); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+    });
+  }
+
+  toggle(s: Schedule) {
+    const { id, ...body } = s;
+    this.api.updateSchedule(id, { ...body, enabled: !s.enabled }).subscribe({ next: () => this.load(), error: () => this.error.set('Änderung fehlgeschlagen.') });
+  }
+
+  remove(s: Schedule) {
+    this.deleting.set(null);
+    this.api.deleteSchedule(s.id).subscribe({ next: () => this.load(), error: () => this.error.set('Löschen fehlgeschlagen.') });
+  }
+
+  daysText(days: number[]) {
+    const d = [...days].sort();
+    if (d.length === 7) return 'Täglich';
+    if (d.join() === '0,1,2,3,4') return 'Mo–Fr';
+    if (d.join() === '5,6') return 'Wochenende';
+    return d.map((i) => DAYS[i]).join(', ');
+  }
+  slotsText(s: Schedule) { return s.slots.map((x) => `${x.start}–${x.end}`).join(' · '); }
+  todayText(dev: ScheduleDevice) {
+    return dev.today.length ? dev.today.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ') : 'nicht eingeschaltet';
+  }
+  when(ms: number) {
+    const t = new Date(ms);
+    return t.toDateString() === new Date().toDateString()
+      ? `um ${tm.format(t)}`
+      : `am ${t.toLocaleDateString('de-DE', { weekday: 'long' })} um ${tm.format(t)}`;
+  }
+}

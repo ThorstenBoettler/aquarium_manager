@@ -5,3 +5,4 @@ pyyaml>=6,<7
 influxdb-client>=1.44,<2
 httpx>=0.27,<1
 tzdata
+sqlalchemy>=2.0,<3

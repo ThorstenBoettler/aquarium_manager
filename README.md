@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 3**
+**Stand: Phase 1 bis 4**
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -10,7 +10,24 @@ Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, 
   Strömungspumpe 0-100 %, Fütterung mit Countdown und Abbrechen
 - **Schaltprotokoll:** Zeitleiste, Laufzeiten, Einschaltzyklen und Ereignisliste mit Quelle
   (App, Extern, Unbekannt; Zeitplan und Sicherheit folgen mit Phase 4)
-- Noch offen: Lichtzeitpläne (4), Strom (5), Wasserwerte (6), Erinnerungen (7)
+- **Lichtzeitpläne (Phase 4):** mehrere Zeitpläne pro Gerät, je mit Wochentagen und bis zu 6 Zeitfenstern
+  (auch über Mitternacht), einzeln aktivierbar. Läuft im Backend (SQLite), Abgleich alle 30 Sekunden:
+  nach Neustart, Stromausfall oder Verbindungsproblemen wird der Soll-Zustand wieder hergestellt.
+- Noch offen: Strom (5), Wasserwerte (6), Erinnerungen (7)
+
+## Zeitpläne
+
+- Ein Gerät bekommt Zeitpläne, wenn in der `config.yaml` `schedulable: true` gesetzt ist.
+- Gibt es für ein Gerät keinen aktiven Zeitplan, schaltet die App es nie von selbst.
+  Zeitplan **deaktivieren** = Gerät wieder rein manuell (z. B. für einen Urlaubsmodus).
+- Mehrere aktive Zeitpläne eines Geräts werden vereinigt: An ist, wenn irgendein Fenster passt.
+- **Manuell übersteuern:** Schaltest du das Gerät von Hand, bleibt das bis zum nächsten Schaltpunkt des Zeitplans
+  so. Mit `scheduler.external_overrides: false` zählt nur das Schalten in dieser App; ein Shelly,
+  der nach einem Stromausfall im falschen Zustand startet, wird dann sofort korrigiert, ein Schalten per
+  Taster oder Shelly-App aber auch zurückgesetzt.
+- Die Zeitplan-Schaltungen stehen im Schaltprotokoll mit der Quelle „Zeitplan“.
+- Datenbank: `/var/lib/aquarium/aquarium.db` (`app.db_path`).
+- Zeiten bezogen auf Sonnenauf-/untergang sind bewusst noch nicht enthalten.
 
 ## Schnell ausprobieren (Demo, ohne InfluxDB)
 
@@ -21,7 +38,7 @@ cat > /tmp/demo.yaml <<'YAML'
 app: { demo: true }
 auth: { mode: none }
 YAML
-AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --port 8080
+AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
 Dann `http://localhost:8080` öffnen. Der Ordner `frontend/dist` ist bereits gebaut beigelegt.

@@ -45,6 +45,7 @@ class Controls:
         self._seeded = False
         self._actions: dict[str, tuple[float, str, bool]] = {}
         self._lock = asyncio.Lock()
+        self.on_change = None  # Hook (key, on, source), vom Zeitplan gesetzt
 
     # ------------------------------------------------------------ Lesen
     def _ids(self) -> dict[str, str]:
@@ -107,7 +108,10 @@ class Controls:
         for key, on in known.items():
             if self._prev.get(key) != on:
                 self._prev[key] = on
-                await self._log(key, on, self._pop_action(key, on) or "extern")
+                source = self._pop_action(key, on) or "extern"
+                await self._log(key, on, source)
+                if self.on_change:
+                    self.on_change(key, on, source)
 
     def _pop_action(self, key: str, on: bool) -> str | None:
         act = self._actions.get(key)
@@ -182,7 +186,7 @@ class Controls:
         return {
             "devices": [
                 {"key": k, "name": d.name, "on": self.on.get(k), "confirm_off": d.confirm_off,
-                 "schedulable": d.schedulable, "changed": self.changed.get(k)}
+                 "schedulable": d.schedulable, "changed": self.changed.get(k), "schedule": self._sched(k)}
                 for k, d in cfg.devices.items()
             ],
             "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
@@ -193,6 +197,13 @@ class Controls:
             "demo": cfg.app.demo,
             "server_time": int(time.time() * 1000),
         }
+
+    @staticmethod
+    def _sched(key: str) -> dict | None:
+        from .schedules import get_scheduler
+
+        st = get_scheduler().status.get(key)
+        return {"override": st["override"], "next_change": st["next_change"], "next_state": st["next_state"]} if st else None
 
     def names(self) -> dict[str, str]:
         n = {k: d.name for k, d in self.cfg.devices.items()}

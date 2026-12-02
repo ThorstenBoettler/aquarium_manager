@@ -35,6 +35,7 @@ export interface History {
 }
 export interface DeviceInfo {
   key: string; name: string; on: boolean | null; confirm_off: boolean; schedulable: boolean; changed: number | null;
+  schedule: { override: boolean; next_change: number | null; next_state: boolean | null } | null;
 }
 export interface PumpInfo { name: string; speed: number | null; min: number; max: number }
 export interface FeedingInfo { active: boolean | null; remaining_s: number | null }
@@ -48,6 +49,14 @@ export interface TimelineRow {
 }
 export interface Timeline { start: number; end: number; devices: TimelineRow[] }
 export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string }
+export interface Slot { start: string; end: string }
+export interface ScheduleDraft { device: string; name: string; enabled: boolean; days: number[]; slots: Slot[] }
+export interface Schedule extends ScheduleDraft { id: number }
+export interface ScheduleDevice {
+  key: string; name: string; on: boolean | null; has_active: boolean; override: boolean;
+  next_change: number | null; next_state: boolean | null; today: [number, number][]; now_min: number;
+  schedules: Schedule[];
+}
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
@@ -73,6 +82,10 @@ export class ApiService {
     if (device) params['device'] = device;
     return this.http.get<LogEvent[]>('/api/log/events', { params });
   }
+  schedules(): Observable<{ devices: ScheduleDevice[] }> { return this.http.get<{ devices: ScheduleDevice[] }>('/api/schedules'); }
+  createSchedule(b: ScheduleDraft): Observable<Schedule> { return this.http.post<Schedule>('/api/schedules', b); }
+  updateSchedule(id: number, b: ScheduleDraft): Observable<Schedule> { return this.http.put<Schedule>(`/api/schedules/${id}`, b); }
+  deleteSchedule(id: number): Observable<void> { return this.http.delete<void>(`/api/schedules/${id}`); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },

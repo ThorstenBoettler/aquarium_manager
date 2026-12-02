@@ -41,7 +41,8 @@ class AuthCfg(BaseModel):
 
 class AppCfg(BaseModel):
     demo: bool = False  # Demo-Daten statt echter Influx/ioBroker (zum Ausprobieren)
-    timezone: str = "Europe/Berlin"  # für Tageswerte im Schaltprotokoll
+    timezone: str = "Europe/Berlin"  # für Zeitpläne und Tageswerte
+    db_path: str = "/var/lib/aquarium/aquarium.db"  # SQLite (Zeitpläne, später Wasserwechsel usw.)
     frontend_dir: str = "../frontend/dist/aquarium/browser"
     title: str = "Aquarium"
 
@@ -72,6 +73,13 @@ class FeedingCfg(BaseModel):
     remaining_id: str
 
 
+class SchedulerCfg(BaseModel):
+    interval_s: int = 30  # so oft wird Soll- mit Ist-Zustand abgeglichen
+    # true: Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt.
+    # false: nur Schalten in dieser App übersteuert; alles andere wird vom Zeitplan zurückgesetzt.
+    external_overrides: bool = True
+
+
 class Config(BaseModel):
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
@@ -79,6 +87,7 @@ class Config(BaseModel):
     devices: dict[str, DeviceCfg] = Field(default_factory=dict)
     pump: PumpCfg | None = None
     feeding: FeedingCfg | None = None
+    scheduler: SchedulerCfg = SchedulerCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
 
@@ -107,6 +116,8 @@ def get_config() -> Config:
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     cfg = Config.model_validate(data)
     if cfg.app.demo:  # Demo-Modus funktioniert auch mit minimaler Config
+        if "db_path" not in (data.get("app") or {}):
+            cfg.app.db_path = ":memory:"
         if not cfg.devices:
             cfg.devices = dict(DEMO_DEVICES)
         cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump")

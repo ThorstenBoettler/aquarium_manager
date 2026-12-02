@@ -1,5 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
+import { DeviceInfo } from '../core/api';
 import { ControlStore } from '../core/controls';
+
+const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
 
 @Component({
   selector: 'app-device-list',
@@ -11,6 +14,7 @@ import { ControlStore } from '../core/controls';
             <div class="info">
               <strong>{{ d.name }}</strong>
               <span class="muted" [class.on]="d.on">{{ d.on === null ? 'Status unbekannt' : d.on ? 'An' : 'Aus' }}{{ since(d.changed) }}</span>
+              @if (hint(d); as h) { <span class="hint">{{ h }}</span> }
             </div>
 
             @if (confirming() === d.key) {
@@ -39,6 +43,7 @@ import { ControlStore } from '../core/controls';
     .info { display: grid; line-height: 1.3; }
     .info .muted { font-size: 0.9rem; }
     .info .on { color: var(--accent); }
+    .hint { font-size: 0.82rem; color: var(--muted); opacity: 0.9; }
     .switch { position: relative; width: 62px; height: 36px; border-radius: 999px; border: 1px solid var(--card-edge);
       background: rgba(127, 160, 170, 0.25); flex: none; padding: 0; transition: background .2s; }
     .switch .knob { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: #fff;
@@ -66,6 +71,16 @@ export class DeviceList {
   confirm(key: string) {
     this.confirming.set(null);
     this.store.toggle(key, false);
+  }
+
+  hint(d: DeviceInfo) {
+    const sc = d.schedule;
+    if (!sc?.next_change) return sc ? 'Zeitplan aktiv' : '';
+    const t = new Date(sc.next_change);
+    const when = t.toDateString() === new Date().toDateString()
+      ? `um ${tm.format(t)}`
+      : `am ${t.toLocaleDateString('de-DE', { weekday: 'short' })} ${tm.format(t)}`;
+    return `Zeitplan: ${sc.next_state ? 'ein' : 'aus'} ${when}${sc.override ? ' · manuell übersteuert' : ''}`;
   }
 
   since(changed: number | null) {

@@ -56,7 +56,7 @@ import { RouterLink } from '@angular/router';
           </section>
         }
       </div>
-      <p class="muted"><a routerLink="/protokoll">Schaltprotokoll ansehen</a></p>
+      <p class="muted"><a routerLink="/zeitplaene">Zeitpläne</a> · <a routerLink="/protokoll">Schaltprotokoll</a></p>
     } @else if (!store.failed()) {
       <p class="muted">Lade Geräte …</p>
     }

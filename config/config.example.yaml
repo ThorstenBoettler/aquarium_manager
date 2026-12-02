@@ -3,7 +3,8 @@
 
 app:
   title: Aquarium
-  timezone: Europe/Berlin   # für Tageswerte im Schaltprotokoll
+  timezone: Europe/Berlin   # für Zeitpläne und Tageswerte
+  db_path: /var/lib/aquarium/aquarium.db   # SQLite: Zeitpläne (später Wasserwechsel usw.), im Proxmox-Backup enthalten
   demo: false            # true = simulierte Daten, zum Ausprobieren ohne InfluxDB
   # Ordner mit dem gebauten Frontend (relativ zum Ordner backend/)
   frontend_dir: ../frontend/dist/aquarium/browser
@@ -67,3 +68,10 @@ feeding:
   trigger_id:   0_userdata.0.Aquarium.tunze.feed_trigger        # true = starten, false = abbrechen
   active_id:    0_userdata.0.Aquarium.tunze.feed_active
   remaining_id: 0_userdata.0.Aquarium.tunze.feed_remaining_sec
+
+# ---------------------------------------------------------------- Phase 4
+scheduler:
+  interval_s: 30            # so oft wird Soll- mit Ist-Zustand abgeglichen
+  # true:  Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt
+  # false: nur Schalten in dieser App übersteuert; alles andere setzt der Zeitplan zurück
+  external_overrides: true
