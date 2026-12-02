@@ -1,17 +1,18 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, ParamDraft, WaterParam, fmt } from '../core/api';
-import { parseNum } from '../core/format';
+import { ApiService, ParamDraft, WaterParam } from '../core/api';
+import { parseNum, targetText } from '../core/format';
+import { ReminderStore } from '../core/reminders';
 
-interface Form { key?: string; name: string; unit: string; decimals: string; min: string; max: string; interval: string; enabled: boolean }
+interface Form { key?: string; name: string; unit: string; decimals: string; target: string; min: string; max: string; interval: string; enabled: boolean }
 const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ','));
 
 @Component({
   selector: 'app-water-params',
   imports: [FormsModule, NgTemplateOutlet],
   template: `
-    <p class="muted intro">Sollbereiche färben die Werte ein (grün im Bereich, gelb knapp daneben, rot weiter weg). Das Intervall steuert die Erinnerung an die nächste Messung.</p>
+    <p class="muted intro">Der akzeptable Bereich färbt die Werte ein (grün im Bereich, gelb knapp daneben, rot weiter weg). Der Zielwert erscheint als gestrichelte Linie im Diagramm. Das Intervall steuert die Erinnerung an die nächste Messung.</p>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     <ul class="card list">
@@ -43,8 +44,9 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
           <div class="grid">
             <label>Einheit <input name="unit" [(ngModel)]="f.unit" maxlength="20" placeholder="z. B. mg/l" /></label>
             <label>Nachkommastellen <input name="dec" inputmode="numeric" [(ngModel)]="f.decimals" /></label>
-            <label>Soll von <input name="min" inputmode="decimal" [(ngModel)]="f.min" /></label>
-            <label>Soll bis <input name="max" inputmode="decimal" [(ngModel)]="f.max" /></label>
+            <label>Zielwert <input name="target" inputmode="decimal" [(ngModel)]="f.target" placeholder="optional" /></label>
+            <label>Akzeptabel von <input name="min" inputmode="decimal" [(ngModel)]="f.min" /></label>
+            <label>Akzeptabel bis <input name="max" inputmode="decimal" [(ngModel)]="f.max" /></label>
             <label>Messen alle (Tage) <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" placeholder="leer = keine Erinnerung" /></label>
           </div>
           <label class="check"><input type="checkbox" name="en" [(ngModel)]="f.enabled" /> Aktiv (in der Übersicht und beim Eintragen anzeigen)</label>
@@ -92,6 +94,7 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
 })
 export class WaterParams implements OnInit {
   private api = inject(ApiService);
+  private reminderStore = inject(ReminderStore);
   params = signal<WaterParam[]>([]);
   form = signal<Form | null>(null);
   error = signal('');
@@ -102,37 +105,37 @@ export class WaterParams implements OnInit {
   ngOnInit() { this.load(); }
 
   private load() {
+    this.reminderStore.load();
     this.api.waterParams().subscribe({ next: (p) => this.params.set(p), error: () => this.error.set('Die Parameter konnten nicht geladen werden.') });
   }
 
   summary(p: WaterParam) {
-    const f = (n: number) => fmt(n, p.decimals);
-    const t = p.target_min !== null && p.target_max !== null ? `Soll ${f(p.target_min)}–${f(p.target_max)}`
-      : p.target_max !== null ? `Soll bis ${f(p.target_max)}` : p.target_min !== null ? `Soll ab ${f(p.target_min)}` : 'kein Sollbereich';
+    const t = targetText(p) || 'kein Sollbereich';
     return `${t} · ${p.interval_days ? `messen alle ${p.interval_days} Tage` : 'keine Erinnerung'}${p.enabled ? '' : ' · ausgeblendet'}`;
   }
 
   create() {
     this.formError.set(''); this.confirmDelete.set(false);
-    this.form.set({ name: '', unit: '', decimals: '1', min: '', max: '', interval: '14', enabled: true });
+    this.form.set({ name: '', unit: '', decimals: '1', target: '', min: '', max: '', interval: '14', enabled: true });
   }
 
   edit(p: WaterParam) {
     this.formError.set(''); this.confirmDelete.set(false);
-    this.form.set({ key: p.key, name: p.name, unit: p.unit, decimals: String(p.decimals), min: str(p.target_min), max: str(p.target_max),
+    this.form.set({ key: p.key, name: p.name, unit: p.unit, decimals: String(p.decimals), target: str(p.target_value), min: str(p.target_min), max: str(p.target_max),
       interval: p.interval_days ? String(p.interval_days) : '', enabled: p.enabled });
   }
 
   save() {
     const f = this.form();
     if (!f) return;
-    const dec = parseNum(f.decimals), lo = parseNum(f.min), hi = parseNum(f.max), iv = parseNum(f.interval);
+    const tv = parseNum(f.target), dec = parseNum(f.decimals), lo = parseNum(f.min), hi = parseNum(f.max), iv = parseNum(f.interval);
     if (!f.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
     if (dec === null || !Number.isInteger(dec) || dec < 0 || dec > 4) { this.formError.set('Nachkommastellen: ganze Zahl von 0 bis 4.'); return; }
+    if (f.target.trim() && tv === null) { this.formError.set('Der Zielwert muss eine Zahl sein.'); return; }
     if (f.min.trim() && lo === null || f.max.trim() && hi === null) { this.formError.set('Der Sollbereich muss aus Zahlen bestehen.'); return; }
     if (lo !== null && hi !== null && hi < lo) { this.formError.set('„Soll bis“ darf nicht kleiner sein als „Soll von“.'); return; }
     if (f.interval.trim() && (iv === null || !Number.isInteger(iv) || iv < 1 || iv > 365)) { this.formError.set('Intervall: ganze Zahl von 1 bis 365 Tagen oder leer.'); return; }
-    const body: ParamDraft = { name: f.name.trim(), unit: f.unit.trim(), decimals: dec, target_min: lo, target_max: hi, interval_days: iv, enabled: f.enabled };
+    const body: ParamDraft = { name: f.name.trim(), unit: f.unit.trim(), decimals: dec, target_value: tv, target_min: lo, target_max: hi, interval_days: iv, enabled: f.enabled };
     this.saving.set(true);
     const req = f.key ? this.api.updateParam(f.key, body) : this.api.createParam(body);
     req.subscribe({

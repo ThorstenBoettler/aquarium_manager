@@ -43,6 +43,7 @@ class ParamIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     unit: str = Field("", max_length=20)
     decimals: int = Field(1, ge=0, le=4)
+    target_value: float | None = None
     target_min: float | None = None
     target_max: float | None = None
     interval_days: int | None = Field(None, ge=1, le=365)
@@ -64,7 +65,7 @@ def _slug(name: str) -> str:
 
 def _param_out(p: WaterParameter, last: tuple[int, float] | None) -> dict:
     return {
-        "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals,
+        "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value,
         "target_min": p.target_min, "target_max": p.target_max, "interval_days": p.interval_days, "enabled": p.enabled,
         "last": {"t": last[0], "value": last[1]} if last else None,
         "status": value_status(last[1], p.target_min, p.target_max) if last else "none",
@@ -184,8 +185,8 @@ async def values(key: str, range: str = "90d"):
     vals = [v for _, v in pts]
     p = params[key]
     return {
-        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals,
-        "target_min": p.target_min, "target_max": p.target_max,
+        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value,
+        "target_value": p.target_value, "target_min": p.target_min, "target_max": p.target_max,
         "points": [[t, v] for t, v in pts],
         "stats": {"min": min(vals), "max": max(vals), "avg": sum(vals) / len(vals)} if vals else None,
     }
@@ -257,3 +258,52 @@ def delete_change(cid: int):
 def put_settings(body: SettingsIn):
     set_setting("water_change_interval_days", str(body.water_change_interval_days))
     return {"water_change_interval_days": body.water_change_interval_days}
+
+
+# ----------------------------------------------------------- Erinnerungen
+ORDER = {"overdue": 0, "soon": 1, "ok": 2}
+
+
+def _fmt(v: float, d: int) -> str:
+    return f"{v:.{d}f}".replace(".", ",")
+
+
+@router.get("/reminders")
+async def reminders():
+    """Fälligkeiten (Messungen, Wasserwechsel) und Hinweise zu Werten außerhalb des Sollbereichs."""
+    params = await asyncio.to_thread(_load_params)
+    try:
+        latest = await asyncio.to_thread(get_store().latest)
+    except Exception:  # noqa: BLE001
+        log.exception("Letzte Wasserwerte nicht lesbar")
+        latest = {}
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    items: list[dict] = []
+    alerts: list[dict] = []
+
+    for p in params:
+        if not p.enabled:
+            continue
+        last = latest.get(p.key)
+        r = reminder(last[0] if last else None, p.interval_days, now_ms)
+        if r:
+            items.append({"kind": "measure", "key": p.key, "name": p.name, "last": last[0] if last else None,
+                          "interval_days": p.interval_days, **r})
+        if last and now_ms - last[0] <= 14 * 86_400_000:  # nur aktuelle Werte (sonst meldet die Fälligkeit sich)
+            st = value_status(last[1], p.target_min, p.target_max)
+            if st in ("warn", "alarm"):
+                lo, hi, d = p.target_min, p.target_max, p.decimals
+                rng = (f"{_fmt(lo, d)}–{_fmt(hi, d)}" if lo is not None and hi is not None and hi > lo
+                       else f"bis {_fmt(hi, d)}" if hi is not None else f"ab {_fmt(lo, d)}")  # type: ignore[arg-type]
+                alerts.append({"level": st, "text": f"{p.name} {_fmt(last[1], d)} {p.unit}".strip() + f" liegt außerhalb des Sollbereichs ({rng})."})
+
+    with session() as s:
+        row = s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(1)).first()
+    interval = int(get_setting("water_change_interval_days"))
+    r = reminder(_ms(row.time) if row else None, interval, now_ms)
+    if r:
+        items.append({"kind": "water_change", "key": "water_change", "name": "Wasserwechsel",
+                      "last": _ms(row.time) if row else None, "interval_days": interval, **r})
+
+    items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))
+    return {"items": items, "alerts": alerts}

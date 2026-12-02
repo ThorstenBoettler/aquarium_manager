@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 6**
+**Stand: Phase 1 bis 7**
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -18,20 +18,34 @@ Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, 
 - **Wasser (Phase 6):** Wasserwerte eintragen (mehrere gleichzeitig, auch nachträglich), aktueller Wert mit
   Ampelfarbe, Verlauf je Parameter, Einträge korrigieren/löschen, Wasserwechsel mit Menge und Notiz,
   Parameter und Sollbereiche in der App verwalten
-- Noch offen: Erinnerungen als Übersicht auf dem Dashboard (7), Feinschliff/PWA (8)
+- **Erinnerungen (Phase 7):** Karte „Fälligkeiten“ auf dem Dashboard (Messungen und Wasserwechsel),
+  Warnbanner bei Wasserwerten außerhalb des Bereichs, rotes Badge am Menüpunkt „Wasser“ bei überfälligen Aufgaben
+- Noch offen: Feinschliff, PWA/Installierbarkeit, Animationen (8)
+
+## Erinnerungen
+
+- Jede Aufgabe hat ein eigenes Intervall: pro Messwert (Tab „Parameter“) und für den Wasserwechsel (Tab „Wasserwechsel“).
+- Fällig = letzter Eintrag + Intervall. Es gibt kein „Abhaken“: Ein neuer Messwert oder Wasserwechsel setzt die Erinnerung zurück.
+- Stufen: in Ordnung, bald fällig (letzte 15 % des Intervalls, mindestens 1 Tag), überfällig.
+- Das Dashboard zeigt nur offene Aufgaben; sind alle erledigt, steht dort die nächste Fälligkeit.
+- Banner „außerhalb des Sollbereichs“ erscheinen für Messwerte der letzten 14 Tage. Ältere Werte meldet die Fälligkeit.
+- Benachrichtigungen aufs Handy (Telegram über ioBroker, Web-Push) gibt es bewusst noch nicht, nur die Anzeige in der App.
 
 ## Wasserwerte und Wasserwechsel
 
-- Startparameter: KH, GH, pH, Leitwert, Nitrat, Nitrit, Phosphat (Süßwasser, tropisch). Die Sollbereiche
-  und Intervalle sind nur Startwerte: Tab „Parameter“ in der App, dort lassen sich auch eigene Werte
-  (z. B. Eisen, Kalium) anlegen.
+- Startparameter mit Zielwert und akzeptablem Bereich: pH 8,2 (7,8–8,6), GH 12 °dH (8–15), KH 10 °dH (8–12),
+  Ammonium/Ammoniak 0 mg/l, Nitrit 0 mg/l, Nitrat unter 20 mg/l. Zusätzlich Leitwert und Phosphat ohne
+  Sollbereich. Alles änderbar im Tab „Parameter“, dort lassen sich auch eigene Werte anlegen.
+- Bestehende Datenbanken werden beim Start angepasst: Startwerte aus Phase 6 werden durch die neuen ersetzt,
+  sofern du sie nicht selbst verändert hast. Selbst geänderte oder gelöschte Parameter bleiben unangetastet.
+- Temperatur: Bereich 24–27 °C, Zielwert 25,5 °C (`temperature_limits` in der `config.yaml`).
 - **Ampel:** grün = im Sollbereich, gelb = knapp daneben (bis 25 % der Bereichsbreite), rot = weiter weg.
 - Messwerte stehen in der InfluxDB (Bucket `aquarium`, Measurement `water_values`, Tag `parameter`).
   Parameter-Definitionen und Wasserwechsel stehen in SQLite.
 - Das Korrigieren und Löschen einzelner Messwerte nutzt die Delete-API der InfluxDB; der Token braucht dafür
   Schreibrecht auf den Bucket `aquarium`.
 - Erinnerung = letzter Eintrag + Intervall. „Bald fällig“ gilt in den letzten 15 % (mindestens 1 Tag) vor Fälligkeit.
-- Beckeninhalt optional: `tank.volume_l` in der `config.yaml`, dann rechnet die App Liter und Prozent um.
+- Beckeninhalt: `tank.volume_l` in der `config.yaml` (Standard 450 l), die App rechnet Liter und Prozent um.
 
 ## Strom
 

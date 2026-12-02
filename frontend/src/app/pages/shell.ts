@@ -1,6 +1,7 @@
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api';
+import { ReminderStore } from '../core/reminders';
 import { Session, ThemeService } from '../core/session';
 
 @Component({
@@ -19,6 +20,7 @@ import { Session, ThemeService } from '../core/session';
               <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.path === '/' }">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
                 <span>{{ item.label }}</span>
+                @if (item.path === '/wasser' && reminders.overdue() > 0) { <b class="badge" [attr.title]="reminders.overdue() + ' überfällig'">{{ reminders.overdue() }}</b> }
               </a>
             </li>
           }
@@ -45,7 +47,9 @@ import { Session, ThemeService } from '../core/session';
       font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; padding: 0 10px; }
     .brand svg { width: 30px; color: var(--accent); }
     ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-    li a { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; color: var(--muted);
+    .badge { position: absolute; top: 6px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alarm);
+      color: #1a0705; font-size: 0.7rem; font-weight: 700; display: grid; place-items: center; }
+    li a { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; color: var(--muted);
       text-decoration: none; font-weight: 500; }
     li a svg, .tools svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
     li a:hover { color: var(--text); }
@@ -74,6 +78,8 @@ export class Shell {
   api = inject(ApiService);
   theme = inject(ThemeService);
   session = inject(Session);
+  reminders = inject(ReminderStore);
+  private destroyRef = inject(DestroyRef);
   private router = inject(Router);
 
   items: { path: string; label: string; icon: string; desktopOnly?: boolean }[] = [
@@ -85,6 +91,8 @@ export class Shell {
     { path: '/protokoll', label: 'Protokoll', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
     { path: '/wasser', label: 'Wasser', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
   ];
+
+  constructor() { this.reminders.watch(this.destroyRef); }
 
   logout() {
     this.session.setToken(null);

@@ -26,6 +26,7 @@ class InfluxCfg(BaseModel):
 class TemperatureLimits(BaseModel):
     min: float = 24.0
     max: float = 27.0
+    target: float | None = 25.5  # Zielwert (gestrichelte Linie im Diagramm)
     # Außerhalb min/max, aber innerhalb dieser Toleranz = "Warnung", darüber "Alarm"
     warn_margin: float = 0.5
     # Messwert älter als X Minuten gilt als veraltet
@@ -94,7 +95,7 @@ class SchedulerCfg(BaseModel):
 
 
 class TankCfg(BaseModel):
-    volume_l: float | None = None
+    volume_l: float | None = 450.0
 
 
 class Config(BaseModel):

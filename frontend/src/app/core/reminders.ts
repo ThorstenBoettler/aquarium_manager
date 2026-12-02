@@ -1,0 +1,21 @@
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { ApiService, Reminders } from './api';
+
+/** Fälligkeiten (Messungen, Wasserwechsel) und Wasserwert-Hinweise, geteilt von Dashboard und Navigation. */
+@Injectable({ providedIn: 'root' })
+export class ReminderStore {
+  private api = inject(ApiService);
+  data = signal<Reminders | null>(null);
+  open = computed(() => (this.data()?.items ?? []).filter((i) => i.state !== 'ok'));
+  overdue = computed(() => (this.data()?.items ?? []).filter((i) => i.state === 'overdue').length);
+
+  load() {
+    this.api.reminders().subscribe({ next: (d) => this.data.set(d), error: () => undefined });
+  }
+
+  watch(destroyRef: DestroyRef) {
+    this.load();
+    const t = setInterval(() => this.load(), 300_000);
+    destroyRef.onDestroy(() => clearInterval(t));
+  }
+}

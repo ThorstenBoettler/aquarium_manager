@@ -105,6 +105,10 @@ export class TempChart {
                 { offset: 1, color: accent + '00' },
               ]),
             },
+            markLine: lim?.target != null
+              ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: muted }, data: [{ yAxis: lim.target }],
+                  label: { show: !compact, color: muted, formatter: `Ziel ${fmt(lim.target)} °C`, position: 'insideEndTop' } }
+              : undefined,
             markArea: lim
               ? { silent: true, itemStyle: { color: this.css('--band') }, data: [[{ yAxis: lim.min }, { yAxis: lim.max }]] }
               : undefined,

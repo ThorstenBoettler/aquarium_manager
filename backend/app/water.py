@@ -89,11 +89,11 @@ class MemoryWaterStore:
     def __init__(self) -> None:
         self.rows: list[dict] = []
         rnd = random.Random(3)
-        base = {"kh": 6.0, "gh": 9.0, "ph": 7.0, "leitwert": 340.0, "nitrat": 12.0, "nitrit": 0.02, "phosphat": 0.2}
-        spread = {"kh": 0.6, "gh": 0.8, "ph": 0.18, "leitwert": 30.0, "nitrat": 6.0, "nitrit": 0.015, "phosphat": 0.08}
-        ago_days = {"kh": 3, "gh": 3, "ph": 2, "leitwert": 9, "nitrat": 2, "nitrit": 16, "phosphat": 5}
+        base = {"ph": 8.2, "gh": 12.0, "kh": 10.0, "ammonium": 0.0, "nitrit": 0.0, "nitrat": 12.0, "leitwert": 620.0, "phosphat": 0.2}
+        spread = {"ph": 0.2, "gh": 0.9, "kh": 0.8, "ammonium": 0.0, "nitrit": 0.0, "nitrat": 5.0, "leitwert": 40.0, "phosphat": 0.08}
+        ago_days = {"ph": 2, "gh": 3, "kh": 3, "ammonium": 16, "nitrit": 4, "nitrat": 2, "leitwert": 9, "phosphat": 5}
         now = time.time()
-        for key, *_ in DEFAULT_PARAMS:
+        for key, *_ in DEFAULT_PARAMS:  # noqa: B007
             d = ago_days[key]
             while d < 84:
                 v = base[key] + rnd.uniform(-1, 1) * spread[key] + math.sin(d / 9) * spread[key] * 0.5
@@ -138,7 +138,7 @@ def value_status(v: float, lo: float | None, hi: float | None) -> str:
         return "ok"
     off = (lo - v) if lo is not None and v < lo else (v - hi)  # type: ignore[operator]
     if lo is not None and hi is not None:
-        margin = 0.25 * (hi - lo)
+        margin = 0.25 * (hi - lo) if hi > lo else max(0.05, 0.02 * abs(hi))  # Bereich ohne Breite, z. B. 0 mg/l
     else:
         margin = max(0.1 * abs(lo if lo is not None else hi), 0.1)  # type: ignore[arg-type]
     return "warn" if off <= margin else "alarm"

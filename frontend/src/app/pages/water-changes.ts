@@ -2,6 +2,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, WaterChange, WaterChanges, fmt } from '../core/api';
 import { ago, parseNum, remText, toLocalInput } from '../core/format';
+import { ReminderStore } from '../core/reminders';
 
 const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -94,6 +95,7 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
 })
 export class WaterChangesPage implements OnInit {
   private api = inject(ApiService);
+  private reminderStore = inject(ReminderStore);
   data = signal<WaterChanges | null>(null);
   error = signal('');
   formError = signal('');
@@ -112,6 +114,7 @@ export class WaterChangesPage implements OnInit {
   ngOnInit() { this.load(); }
 
   private load() {
+    this.reminderStore.load();
     this.api.waterChanges().subscribe({
       next: (d) => { this.data.set(d); this.interval = String(d.interval_days); this.error.set(''); },
       error: () => this.error.set('Die Wasserwechsel konnten nicht geladen werden.'),

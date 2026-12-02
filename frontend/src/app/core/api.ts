@@ -3,7 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 
 export type Point = [number, number];
-export interface Limits { min: number; max: number }
+export interface Limits { min: number; max: number; target?: number | null }
 export interface Stats { min: number; max: number; avg: number }
 export interface Alert { level: 'warn' | 'alarm'; text: string }
 export type TempState = 'ok' | 'warn' | 'alarm';
@@ -77,20 +77,25 @@ export interface Reminder { due: number | null; state: 'ok' | 'soon' | 'overdue'
 export type WaterStatus = 'ok' | 'warn' | 'alarm' | 'none';
 export interface WaterParam {
   id: number; key: string; name: string; unit: string; decimals: number;
-  target_min: number | null; target_max: number | null; interval_days: number | null; enabled: boolean;
+  target_value: number | null; target_min: number | null; target_max: number | null; interval_days: number | null; enabled: boolean;
   last: { t: number; value: number } | null; status: WaterStatus; reminder: Reminder | null;
 }
 export interface ParamDraft {
-  name: string; unit: string; decimals: number; target_min: number | null; target_max: number | null;
+  name: string; unit: string; decimals: number; target_value: number | null; target_min: number | null; target_max: number | null;
   interval_days: number | null; enabled: boolean;
 }
 export interface WaterSeries {
-  key: string; name: string; unit: string; decimals: number; target_min: number | null; target_max: number | null;
+  key: string; name: string; unit: string; decimals: number; target_value: number | null; target_min: number | null; target_max: number | null;
   points: [number, number][]; stats: Stats | null;
 }
 export interface WaterEntry { key: string; name: string; t: number; value: number }
 export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string }
 export interface WaterChanges { volume_l: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
+export interface ReminderItem {
+  kind: 'measure' | 'water_change'; key: string; name: string; last: number | null; interval_days: number | null;
+  due: number | null; state: 'ok' | 'soon' | 'overdue'; never: boolean;
+}
+export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
@@ -123,6 +128,7 @@ export class ApiService {
   deleteSchedule(id: number): Observable<void> { return this.http.delete<void>(`/api/schedules/${id}`); }
   powerOverview(): Observable<PowerOverview> { return this.http.get<PowerOverview>('/api/power/overview'); }
   powerHistory(range: string): Observable<PowerHistory> { return this.http.get<PowerHistory>('/api/power/history', { params: { range } }); }
+  reminders(): Observable<Reminders> { return this.http.get<Reminders>('/api/water/reminders'); }
   waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }
   createParam(b: ParamDraft): Observable<WaterParam> { return this.http.post<WaterParam>('/api/water/parameters', b); }
   updateParam(key: string, b: ParamDraft): Observable<WaterParam> { return this.http.put<WaterParam>(`/api/water/parameters/${key}`, b); }

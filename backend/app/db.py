@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, String, create_engine, event, select
+from sqlalchemy import ForeignKey, String, create_engine, event, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -49,6 +49,7 @@ class WaterParameter(Base):
     name: Mapped[str] = mapped_column(String(60))
     unit: Mapped[str] = mapped_column(String(20), default="")
     decimals: Mapped[int] = mapped_column(default=1)
+    target_value: Mapped[float | None] = mapped_column(default=None)  # Zielwert
     target_min: Mapped[float | None] = mapped_column(default=None)
     target_max: Mapped[float | None] = mapped_column(default=None)
     interval_days: Mapped[int | None] = mapped_column(default=None)  # Erinnerung, leer = keine
@@ -71,17 +72,25 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(String(200))
 
 
-# Startwerte (Süßwasser, tropisch) – in der App änderbar
+# Startwerte – in der App änderbar
 DEFAULT_PARAMS = [
-    # key, Name, Einheit, Nachkommastellen, min, max, Erinnerung (Tage)
-    ("kh", "KH", "°dH", 1, 4.0, 8.0, 14),
-    ("gh", "GH", "°dH", 1, 6.0, 12.0, 14),
-    ("ph", "pH", "", 2, 6.5, 7.5, 7),
-    ("leitwert", "Leitwert", "µS/cm", 0, 200.0, 500.0, 7),
-    ("nitrat", "Nitrat (NO₃)", "mg/l", 0, 0.0, 25.0, 7),
-    ("nitrit", "Nitrit (NO₂)", "mg/l", 2, 0.0, 0.1, 14),
-    ("phosphat", "Phosphat (PO₄)", "mg/l", 2, 0.0, 0.5, 14),
+    # key, Name, Einheit, Nachkommastellen, Zielwert, Bereich von, Bereich bis, Erinnerung (Tage)
+    ("ph", "pH", "", 2, 8.2, 7.8, 8.6, 7),
+    ("gh", "GH", "°dH", 1, 12.0, 8.0, 15.0, 14),
+    ("kh", "KH", "°dH", 1, 10.0, 8.0, 12.0, 14),
+    ("ammonium", "Ammonium/Ammoniak", "mg/l", 2, 0.0, 0.0, 0.0, 14),
+    ("nitrit", "Nitrit (NO₂)", "mg/l", 2, 0.0, 0.0, 0.0, 14),
+    ("nitrat", "Nitrat (NO₃)", "mg/l", 0, None, None, 20.0, 7),
+    ("leitwert", "Leitwert", "µS/cm", 0, None, None, None, 7),
+    ("phosphat", "Phosphat (PO₄)", "mg/l", 2, None, None, None, 14),
 ]
+# Startwerte aus Phase 6: werden nur ersetzt, wenn sie nicht verändert wurden
+OLD_DEFAULTS = {
+    "kh": ("KH", "°dH", 1, 4.0, 8.0, 14), "gh": ("GH", "°dH", 1, 6.0, 12.0, 14), "ph": ("pH", "", 2, 6.5, 7.5, 7),
+    "leitwert": ("Leitwert", "µS/cm", 0, 200.0, 500.0, 7), "nitrat": ("Nitrat (NO₃)", "mg/l", 0, 0.0, 25.0, 7),
+    "nitrit": ("Nitrit (NO₂)", "mg/l", 2, 0.0, 0.1, 14), "phosphat": ("Phosphat (PO₄)", "mg/l", 2, 0.0, 0.5, 14),
+}
+DEFAULTS_VERSION = "2"
 SETTING_DEFAULTS = {"water_change_interval_days": "7"}
 
 
@@ -100,6 +109,39 @@ def set_setting(key: str, value: str) -> None:
             s.add(Setting(key=key, value=value))
 
 
+def _migrate(engine) -> None:
+    """Einfache Schema-Anpassungen für bestehende Datenbanken."""
+    cols = {c["name"] for c in inspect(engine).get_columns("water_parameters")}
+    if "target_value" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE water_parameters ADD COLUMN target_value FLOAT"))
+
+
+def _apply_defaults(s: Session) -> None:
+    ver = s.get(Setting, "water_defaults_version")
+    if ver and ver.value == DEFAULTS_VERSION:
+        return
+    existing = {p.key: p for p in s.scalars(select(WaterParameter))}
+    fresh = not existing
+    for i, (key, name, unit, dec, target, lo, hi, days) in enumerate(DEFAULT_PARAMS):
+        p = existing.get(key)
+        if p is None:
+            if fresh or key not in OLD_DEFAULTS:  # gelöschte Alt-Parameter nicht zurückholen
+                s.add(WaterParameter(key=key, name=name, unit=unit, decimals=dec, target_value=target, target_min=lo,
+                                     target_max=hi, interval_days=days, sort=i))
+            continue
+        untouched = key in OLD_DEFAULTS and p.target_value is None and (
+            p.name, p.unit, p.decimals, p.target_min, p.target_max, p.interval_days) == OLD_DEFAULTS[key]
+        if untouched:
+            p.name, p.unit, p.decimals, p.target_value = name, unit, dec, target
+            p.target_min, p.target_max, p.interval_days = lo, hi, days
+        p.sort = i
+    if ver:
+        ver.value = DEFAULTS_VERSION
+    else:
+        s.add(Setting(key="water_defaults_version", value=DEFAULTS_VERSION))
+
+
 @lru_cache
 def _factory() -> sessionmaker[Session]:
     path = get_config().app.db_path
@@ -114,6 +156,7 @@ def _factory() -> sessionmaker[Session]:
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(engine)
+    _migrate(engine)
     return sessionmaker(engine, expire_on_commit=False)
 
 
@@ -134,10 +177,7 @@ def init_db() -> None:
     _factory()
     cfg = get_config()
     with session() as s:
-        if not s.scalars(select(WaterParameter)).first():
-            for i, (key, name, unit, dec, lo, hi, days) in enumerate(DEFAULT_PARAMS):
-                s.add(WaterParameter(key=key, name=name, unit=unit, decimals=dec, target_min=lo,
-                                     target_max=hi, interval_days=days, sort=i))
+        _apply_defaults(s)
     if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan anlegen
         with session() as s:
             if not s.scalars(select(Schedule)).first():

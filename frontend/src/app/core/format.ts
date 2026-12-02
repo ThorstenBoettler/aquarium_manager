@@ -1,4 +1,4 @@
-import { Reminder } from './api';
+import { Reminder, WaterParam, fmt } from './api';
 
 export const DAY = 86_400_000;
 
@@ -31,4 +31,14 @@ export function remText(r: Reminder | null): string {
   }
   const n = Math.ceil(d);
   return n <= 1 ? 'Heute oder morgen fällig' : `In ${n} Tagen fällig`;
+}
+
+/** Z. B. "Ziel 8,2 (7,8–8,6)", "Soll bis 20" oder "Ziel 0". */
+export function targetText(p: Pick<WaterParam, 'decimals' | 'target_value' | 'target_min' | 'target_max'>): string {
+  const f = (n: number) => fmt(n, p.decimals);
+  const { target_value: tv, target_min: lo, target_max: hi } = p;
+  const range = lo !== null && hi !== null ? (lo === hi ? f(lo) : `${f(lo)}–${f(hi)}`)
+    : hi !== null ? `bis ${f(hi)}` : lo !== null ? `ab ${f(lo)}` : '';
+  if (tv !== null) return `Ziel ${f(tv)}` + (range && range !== f(tv) ? ` (${range})` : '');
+  return range ? `Soll ${range}` : '';
 }

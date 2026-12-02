@@ -111,7 +111,7 @@ def dashboard():
                 "status": status,
                 "trend": trend,
                 "trend_delta_per_h": delta,
-                "limits": {"min": lim.min, "max": lim.max},
+                "limits": {"min": lim.min, "max": lim.max, "target": lim.target},
                 "stats_24h": prov.stats(now - timedelta(hours=24), now),
             }
             history = prov.series(now - timedelta(hours=24), now, 600)
@@ -158,7 +158,7 @@ def temperature_history(range: str = "24h", start: datetime | None = None, end: 
         "start": int(start.timestamp() * 1000),
         "end": int(stop.timestamp() * 1000),
         "window_s": every,
-        "limits": {"min": lim.min, "max": lim.max},
+        "limits": {"min": lim.min, "max": lim.max, "target": lim.target},
         "stats": stats,
         "points": points,
     }

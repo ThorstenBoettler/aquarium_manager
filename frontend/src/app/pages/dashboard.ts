@@ -2,6 +2,8 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { ApiService, Dashboard as DashboardData, PowerOverview, fmt, fmtEur } from '../core/api';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
+import { remText } from '../core/format';
+import { ReminderStore } from '../core/reminders';
 import { DeviceList } from '../ui/device-list';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
@@ -13,6 +15,9 @@ import { TempChart } from '../ui/temp-chart';
     <h1>Übersicht</h1>
 
     @for (a of data()?.alerts ?? []; track a.text) {
+      <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
+    }
+    @for (a of reminders.data()?.alerts ?? []; track a.text) {
       <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
     }
     @if (failed()) {
@@ -33,7 +38,7 @@ import { TempChart } from '../ui/temp-chart';
                 @case ('warn') { Knapp außerhalb des Sollbereichs }
                 @case ('alarm') { Weit außerhalb des Sollbereichs }
               }
-              <span class="muted">({{ fmtN(t.limits.min, 0) }} bis {{ fmtN(t.limits.max, 0) }} °C)</span>
+              <span class="muted">({{ fmtN(t.limits.min, 0) }} bis {{ fmtN(t.limits.max, 0) }} °C@if (t.limits.target != null) {, Ziel {{ fmtN(t.limits.target) }} °C})</span>
             </p>
             <p class="muted small">
               {{ trendText(t.trend, t.trend_delta_per_h) }} · gemessen {{ ageText(t.age_s) }}
@@ -55,6 +60,25 @@ import { TempChart } from '../ui/temp-chart';
             <h2>Temperatur heute</h2>
             <div class="chart-box"><app-temp-chart [points]="d.history_24h" [limits]="t.limits" [compact]="true" /></div>
           </article>
+        }
+
+        @if (reminders.data(); as r) {
+          @if (r.items.length) {
+            <article class="card reminders">
+              <h2>Fälligkeiten</h2>
+              @if (reminders.open().length) {
+                <ul>
+                  @for (i of reminders.open(); track i.key) {
+                    <li [attr.data-state]="i.state">
+                      <a [routerLink]="i.kind === 'water_change' ? '/wasser/wechsel' : '/wasser'"><span>{{ i.name }}</span><span class="when">{{ remText(i) }}</span></a>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="muted">Alles erledigt.{{ nextText(r.items) }}</p>
+              }
+            </article>
+          }
         }
 
         @if (power(); as p) {
@@ -85,12 +109,19 @@ import { TempChart } from '../ui/temp-chart';
     .alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: var(--card);
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank chart' 'tank devices' 'tank power'; align-items: start; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank chart' 'tank devices' 'tank power'; align-items: start; }
     .tank { grid-area: tank; text-align: center; }
     .stats { grid-area: stats; }
     .chart { grid-area: chart; }
     .devices { grid-area: devices; }
     .power { grid-area: power; }
+    .reminders { grid-area: reminders; }
+    .reminders ul { list-style: none; margin: 0; padding: 0; }
+    .reminders li a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; color: var(--text); text-decoration: none; border-top: 1px solid var(--card-edge); }
+    .reminders li:first-child a { border-top: 0; }
+    .reminders li[data-state='soon'] .when { color: var(--warn); }
+    .reminders li[data-state='overdue'] .when { color: var(--alarm); font-weight: 500; }
+    .reminders .when { text-align: right; font-size: 0.92rem; }
     .pw .num { font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: -0.02em; color: var(--accent); }
     .power a { color: var(--accent); }
     .feeding { margin: 8px 0 0; color: var(--accent); font-weight: 500; }
@@ -106,7 +137,7 @@ import { TempChart } from '../ui/temp-chart';
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'chart' 'devices' 'power'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'chart' 'devices' 'power'; }
       dd { font-size: 1.25rem; }
     }
   `,
@@ -115,6 +146,8 @@ export class Dashboard implements OnInit {
   private api = inject(ApiService);
   private destroyRef = inject(DestroyRef);
   controls = inject(ControlStore);
+  reminders = inject(ReminderStore);
+  remText = remText;
   data = signal<DashboardData | null>(null);
   failed = signal(false);
   fmtN = fmt;
@@ -123,6 +156,7 @@ export class Dashboard implements OnInit {
 
   ngOnInit() {
     this.controls.watch(this.destroyRef);
+    this.reminders.load();
     this.load();
     const timer = setInterval(() => this.load(), 30_000);
     this.destroyRef.onDestroy(() => clearInterval(timer));
@@ -134,6 +168,11 @@ export class Dashboard implements OnInit {
       next: (d) => { this.data.set(d); this.failed.set(false); },
       error: () => this.failed.set(true),
     });
+  }
+
+  nextText(items: { name: string; state: string; due: number | null; never: boolean }[]) {
+    const n = items.find((i) => i.state === 'ok');
+    return n ? ` Als Nächstes: ${n.name} (${remText(n as never).toLowerCase()}).` : '';
   }
 
   trendText(trend: string, perHour: number) {

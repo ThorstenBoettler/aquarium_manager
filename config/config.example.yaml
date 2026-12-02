@@ -30,6 +30,7 @@ influx:
 temperature_limits:
   min: 24.0
   max: 27.0
+  target: 25.5           # Zielwert (gestrichelte Linie im Diagramm), optional
   warn_margin: 0.5       # bis zu 0,5 °C außerhalb = Warnung, darüber = Alarm
   stale_after_min: 15    # Messwert älter als 15 Min. = "veraltet"
 
@@ -96,4 +97,4 @@ electricity_price_eur_kwh: 0.35
 
 # ---------------------------------------------------------------- Phase 6
 tank:
-  volume_l: 450             # optional: Beckeninhalt, dann rechnet die App Liter und Prozent beim Wasserwechsel um
+  volume_l: 450             # Beckeninhalt (Standard 450 l): die App rechnet Liter und Prozent beim Wasserwechsel um

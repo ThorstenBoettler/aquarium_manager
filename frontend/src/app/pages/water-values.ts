@@ -1,7 +1,8 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, WaterEntry, WaterParam, WaterSeries, fmt } from '../core/api';
-import { ago, parseNum, remText, toLocalInput } from '../core/format';
+import { ago, parseNum, remText, targetText, toLocalInput } from '../core/format';
+import { ReminderStore } from '../core/reminders';
 import { ThemeService } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
 
@@ -43,7 +44,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
           <span class="name">{{ p.name }}</span>
           <strong>{{ p.last ? fmtN(p.last.value, p.decimals) : '–' }}<small>{{ p.unit ? ' ' + p.unit : '' }}</small></strong>
           <span class="muted sub">{{ p.last ? ago(p.last.t) : 'noch kein Wert' }}</span>
-          @if (target(p); as t) { <span class="muted sub">Soll {{ t }}</span> }
+          @if (target(p); as t) { <span class="muted sub">{{ t }}</span> }
           @if (p.reminder && p.reminder.state !== 'ok') { <span class="badge" [attr.data-state]="p.reminder.state">{{ rem(p) }}</span> }
         </button>
       } @empty {
@@ -147,6 +148,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
 export class WaterValues implements OnInit {
   private api = inject(ApiService);
   private theme = inject(ThemeService);
+  private reminderStore = inject(ReminderStore);
   ranges = RANGES;
   params = signal<WaterParam[]>([]);
   loaded = signal(false);
@@ -175,6 +177,7 @@ export class WaterValues implements OnInit {
   ngOnInit() { this.load(true); }
 
   private load(first = false) {
+    this.reminderStore.load();
     this.api.waterParams().subscribe({
       next: (ps) => {
         this.params.set(ps);
@@ -201,13 +204,7 @@ export class WaterValues implements OnInit {
   toggleForm() { this.showForm.update((v) => !v); this.formTime = toLocalInput(new Date()); this.formError.set(''); }
   setInput(key: string, v: string) { this.inputs.update((i) => ({ ...i, [key]: v })); }
 
-  target(p: WaterParam) {
-    const f = (n: number) => fmt(n, p.decimals);
-    if (p.target_min !== null && p.target_max !== null) return `${f(p.target_min)}–${f(p.target_max)}`;
-    if (p.target_max !== null) return `bis ${f(p.target_max)}`;
-    if (p.target_min !== null) return `ab ${f(p.target_min)}`;
-    return '';
-  }
+  target = (p: WaterParam) => targetText(p);
 
   save() {
     const values: Record<string, number> = {};
@@ -255,7 +252,7 @@ export class WaterValues implements OnInit {
     const c = chartColors();
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
     const vals = s.points.map((p) => p[1]);
-    const lo = Math.min(...vals, s.target_min ?? Infinity), hi = Math.max(...vals, s.target_max ?? -Infinity);
+    const lo = Math.min(...vals, s.target_min ?? Infinity, s.target_value ?? Infinity), hi = Math.max(...vals, s.target_max ?? -Infinity, s.target_value ?? -Infinity);
     const pad = Math.max((hi - lo) * 0.15, 0.1);
     const yMin = isFinite(lo) ? lo - pad : 0, yMax = isFinite(hi) ? hi + pad : 1;
     const band = s.target_min !== null || s.target_max !== null
@@ -272,6 +269,10 @@ export class WaterValues implements OnInit {
         splitLine: { lineStyle: { color: c.edge, type: 'dashed' } } },
       series: [{
         type: 'line', data: s.points, symbolSize: 8, lineStyle: { width: 2.5, color: accent }, itemStyle: { color: accent },
+        markLine: s.target_value !== null
+          ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: c.muted }, data: [{ yAxis: s.target_value }],
+              label: { color: c.muted, formatter: `Ziel ${fmt(s.target_value, d)}`, position: 'insideEndTop' } }
+          : undefined,
         markArea: { silent: true, itemStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--band').trim() }, data: band },
       }],
     };
