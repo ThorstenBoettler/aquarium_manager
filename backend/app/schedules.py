@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import date, datetime, time, timedelta
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -20,9 +21,41 @@ def _t(hhmm: str) -> time:
     return time(int(hhmm[:2]), int(hhmm[3:5]))
 
 
-def _span(day: date, start: str, end: str) -> tuple[datetime, datetime]:
-    s = datetime.combine(day, _t(start))
-    e = datetime.combine(day, _t(end))
+@lru_cache(maxsize=1024)
+def _sun(day: date, lat: float, lon: float, tz: str) -> tuple[datetime, datetime] | None:
+    from astral import LocationInfo
+    from astral.sun import sun
+
+    try:
+        s = sun(LocationInfo("a", "a", tz, lat, lon).observer, date=day, tzinfo=ZoneInfo(tz))
+    except ValueError:  # Polartag/-nacht: kein Auf-/Untergang
+        return None
+    return s["sunrise"].replace(tzinfo=None), s["sunset"].replace(tzinfo=None)
+
+
+def sun_times(day: date) -> tuple[datetime, datetime] | None:
+    """Sonnenauf- und -untergang des Tages in lokaler Zeit (ohne Zeitzone) oder None ohne Standort."""
+    cfg = get_config()
+    loc = cfg.location
+    if not loc.set:
+        return None
+    return _sun(day, loc.latitude, loc.longitude, cfg.app.timezone)  # type: ignore[arg-type]
+
+
+def _resolve(day: date, mode: str | None, fixed: str, offset: int | None) -> datetime | None:
+    if not mode or mode == "fixed":
+        return datetime.combine(day, _t(fixed))
+    st = sun_times(day)
+    if not st:
+        return None
+    return (st[0] if mode == "sunrise" else st[1]) + timedelta(minutes=offset or 0)
+
+
+def _span(day: date, sl) -> tuple[datetime, datetime] | None:  # noqa: ANN001
+    s = _resolve(day, getattr(sl, "start_mode", None), sl.start, getattr(sl, "start_offset", 0))
+    e = _resolve(day, getattr(sl, "end_mode", None), sl.end, getattr(sl, "end_offset", 0))
+    if s is None or e is None:
+        return None
     if e <= s:  # über Mitternacht
         e += timedelta(days=1)
     return s, e
@@ -39,8 +72,8 @@ def is_active(schedules: list[Schedule], now: datetime) -> bool:
             if day.weekday() not in days:
                 continue
             for sl in sc.slots:
-                s, e = _span(day, sl.start, sl.end)
-                if s <= now < e:
+                span = _span(day, sl)
+                if span and span[0] <= now < span[1]:
                     return True
     return False
 
@@ -57,9 +90,11 @@ def today_intervals(schedules: list[Schedule], now: datetime) -> list[list[int]]
             if day.weekday() not in sc.day_list:
                 continue
             for sl in sc.slots:
-                s, e = _span(day, sl.start, sl.end)
-                a = max(0, int((s - midnight).total_seconds() // 60))
-                b = min(1440, int((e - midnight).total_seconds() // 60))
+                span = _span(day, sl)
+                if not span:
+                    continue
+                a = max(0, int((span[0] - midnight).total_seconds() // 60))
+                b = min(1440, int((span[1] - midnight).total_seconds() // 60))
                 if b > a:
                     raw.append((a, b))
     merged: list[list[int]] = []
@@ -82,8 +117,9 @@ def next_change(schedules: list[Schedule], now: datetime) -> tuple[datetime, boo
             if day.weekday() not in sc.day_list:
                 continue
             for sl in sc.slots:
-                s, e = _span(day, sl.start, sl.end)
-                candidates.update(t for t in (s, e) if t > now)
+                span = _span(day, sl)
+                if span:
+                    candidates.update(t for t in span if t > now)
     for t in sorted(candidates):
         state = is_active(schedules, t)
         if state != current:

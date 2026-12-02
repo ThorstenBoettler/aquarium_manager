@@ -29,6 +29,8 @@ chgrp aquarium /etc/aquarium/aquarium.env; chmod 640 /etc/aquarium/aquarium.env
 install -m 644 "$SRC/deploy/aquarium.service" /etc/systemd/system/aquarium.service
 systemctl daemon-reload
 systemctl enable aquarium >/dev/null
+# Bei einem Update läuft der Dienst schon: mit neuem Code und neuer Dienstdatei neu starten
+systemctl is-active --quiet aquarium && systemctl restart aquarium && echo "Dienst neu gestartet." || true
 
 cat <<MSG
 

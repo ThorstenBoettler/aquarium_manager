@@ -1,7 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, Schedule, ScheduleDevice, ScheduleDraft } from '../core/api';
+import { RouterLink } from '@angular/router';
+import { ApiService, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -11,10 +12,18 @@ interface Draft extends ScheduleDraft { id?: number }
 
 @Component({
   selector: 'app-schedules',
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink],
   template: `
     <h1>Zeitpläne</h1>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+
+    @if (loaded()) {
+      @if (sun(); as su) {
+        <p class="muted sun">Heute: Sonnenaufgang {{ su.sunrise }} Uhr · Sonnenuntergang {{ su.sunset }} Uhr</p>
+      } @else {
+        <p class="muted sun">Für Zeiten nach Sonnenauf- und -untergang den Standort eintragen: <a routerLink="/einstellungen">Einstellungen</a> &gt; Allgemein.</p>
+      }
+    }
 
     @for (dev of devices(); track dev.key) {
       <section class="card">
@@ -96,14 +105,40 @@ interface Draft extends ScheduleDraft { id?: number }
 
           @for (sl of d.slots; track $index; let i = $index) {
             <div class="slot">
-              <label>Ein <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
-              <label>Aus <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
+            <div class="tfield">
+              <label>Ein
+                <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" aria-label="Einschaltzeit-Art">
+                  <option value="fixed">Uhrzeit</option>
+                  @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
+                  @if (locationSet() || sl.start_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                </select>
+              </label>
+              @if (sl.start_mode === 'fixed') {
+                <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required aria-label="Einschaltzeit" />
+              } @else {
+                <label class="off">Versatz in Minuten <input type="number" step="5" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
+              }
+            </div>
+            <div class="tfield">
+              <label>Aus
+                <select [name]="'em' + i" [(ngModel)]="sl.end_mode" aria-label="Ausschaltzeit-Art">
+                  <option value="fixed">Uhrzeit</option>
+                  @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
+                  @if (locationSet() || sl.end_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                </select>
+              </label>
+              @if (sl.end_mode === 'fixed') {
+                <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required aria-label="Ausschaltzeit" />
+              } @else {
+                <label class="off">Versatz in Minuten <input type="number" step="5" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
+              }
+            </div>
               @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" aria-label="Zeitfenster entfernen">Entfernen</button> }
-              @if (sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
+              @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
             </div>
           }
           @if (d.slots.length < 6) {
-            <button type="button" class="link" (click)="d.slots.push({ start: '16:00', end: '21:00' })">+ Zeitfenster hinzufügen</button>
+            <button type="button" class="link" (click)="d.slots.push(newSlot('16:00', '21:00'))">+ Zeitfenster hinzufügen</button>
           }
 
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
@@ -145,10 +180,19 @@ interface Draft extends ScheduleDraft { id?: number }
     label { display: grid; gap: 4px; font-size: 0.9rem; color: var(--muted); }
     input { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
     .days { display: flex; gap: 6px; flex-wrap: wrap; }
-    .days button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--card-edge); background: transparent; color: var(--muted); }
+    .days button { appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: none; width: clamp(38px, 11.5vw, 46px); aspect-ratio: 1; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1; border-radius: 50%;
+      border: 1px solid var(--card-edge); background: transparent; color: var(--muted); }
     .days button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
     .presets { display: flex; gap: 16px; }
     .slot { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+    .tfield { display: grid; gap: 6px; }
+    .tfield input { width: 100%; }
+    .tfield .off { font-size: 0.8rem; }
+    select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
+    select option { background: var(--deep); color: var(--text); }
+    .sun { margin: 0 0 14px; }
+    .sun a { color: var(--accent); }
     .tiny { font-size: 0.8rem; padding-bottom: 12px; }
     .err { margin: 0; color: var(--alarm); }
     .buttons { display: flex; gap: 10px; }
@@ -167,19 +211,25 @@ export class SchedulesPage implements OnInit {
   draft = signal<Draft | null>(null);
   deleting = signal<number | null>(null);
   dayNames = DAYS;
+  locationSet = signal(false);
+  sun = signal<SunInfo | null>(null);
 
   ngOnInit() { this.load(); }
 
   load() {
     this.api.schedules().subscribe({
-      next: (r) => { this.devices.set(r.devices); this.loaded.set(true); this.error.set(''); },
+      next: (r) => { this.devices.set(r.devices); this.locationSet.set(r.location_set); this.sun.set(r.sun); this.loaded.set(true); this.error.set(''); },
       error: () => this.error.set('Die Zeitpläne konnten nicht geladen werden.'),
     });
   }
 
+  newSlot(start: string, end: string): Slot {
+    return { start, end, start_mode: 'fixed', start_offset: 0, end_mode: 'fixed', end_offset: 0 };
+  }
+
   create(device: string) {
     this.formError.set('');
-    this.draft.set({ device, name: 'Neuer Zeitplan', enabled: true, days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: '08:00', end: '12:00' }] });
+    this.draft.set({ device, name: 'Neuer Zeitplan', enabled: true, days: [0, 1, 2, 3, 4, 5, 6], slots: [this.newSlot('08:00', '12:00')] });
   }
 
   edit(s: Schedule) {
@@ -196,7 +246,10 @@ export class SchedulesPage implements OnInit {
     if (!d) return;
     if (!d.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
     if (!d.days.length) { this.formError.set('Bitte mindestens einen Wochentag wählen.'); return; }
-    if (d.slots.some((s) => !s.start || !s.end || s.start === s.end)) { this.formError.set('Jedes Zeitfenster braucht verschiedene Ein- und Aus-Zeiten.'); return; }
+    const bad = d.slots.some((s) => (s.start_mode === 'fixed' && !s.start) || (s.end_mode === 'fixed' && !s.end)
+      || (s.start_mode === 'fixed' && s.end_mode === 'fixed' && s.start === s.end));
+    if (bad) { this.formError.set('Jedes Zeitfenster braucht eine Ein- und eine Aus-Zeit, die nicht gleich sind.'); return; }
+    d.slots = d.slots.map((s) => ({ ...s, start_offset: Math.round(Number(s.start_offset) || 0), end_offset: Math.round(Number(s.end_offset) || 0) }));
     const { id, ...body } = d;
     this.saving.set(true);
     const req = id === undefined ? this.api.createSchedule(body) : this.api.updateSchedule(id, body);
@@ -223,7 +276,12 @@ export class SchedulesPage implements OnInit {
     if (d.join() === '5,6') return 'Wochenende';
     return d.map((i) => DAYS[i]).join(', ');
   }
-  slotsText(s: Schedule) { return s.slots.map((x) => `${x.start}–${x.end}`).join(' · '); }
+  private timeText(mode: TimeMode, t: string, off: number) {
+    if (mode === 'fixed') return t;
+    const base = mode === 'sunrise' ? 'Sonnenaufgang' : 'Sonnenuntergang';
+    return off ? `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)} min` : base;
+  }
+  slotsText(s: Schedule) { return s.slots.map((x) => `${this.timeText(x.start_mode, x.start, x.start_offset)} – ${this.timeText(x.end_mode, x.end, x.end_offset)}`).join(' · '); }
   todayText(dev: ScheduleDevice) {
     return dev.today.length ? dev.today.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ') : 'nicht eingeschaltet';
   }

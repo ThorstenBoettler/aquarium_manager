@@ -6,3 +6,5 @@ influxdb-client>=1.44,<2
 httpx>=0.27,<1
 tzdata
 sqlalchemy>=2.0,<3
+astral>=3,<4
+pywebpush>=2,<3

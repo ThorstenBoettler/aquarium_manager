@@ -51,7 +51,9 @@ export interface TimelineRow {
 }
 export interface Timeline { start: number; end: number; devices: TimelineRow[] }
 export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string }
-export interface Slot { start: string; end: string }
+export type TimeMode = 'fixed' | 'sunrise' | 'sunset';
+export interface Slot { start: string; end: string; start_mode: TimeMode; start_offset: number; end_mode: TimeMode; end_offset: number }
+export interface SunInfo { sunrise: string; sunset: string }
 export interface ScheduleDraft { device: string; name: string; enabled: boolean; days: number[]; slots: Slot[] }
 export interface Schedule extends ScheduleDraft { id: number }
 export interface ScheduleDevice {
@@ -125,7 +127,7 @@ export class ApiService {
     if (device) params['device'] = device;
     return this.http.get<LogEvent[]>('/api/log/events', { params });
   }
-  schedules(): Observable<{ devices: ScheduleDevice[] }> { return this.http.get<{ devices: ScheduleDevice[] }>('/api/schedules'); }
+  schedules(): Observable<{ devices: ScheduleDevice[]; location_set: boolean; sun: SunInfo | null }> { return this.http.get<{ devices: ScheduleDevice[]; location_set: boolean; sun: SunInfo | null }>('/api/schedules'); }
   createSchedule(b: ScheduleDraft): Observable<Schedule> { return this.http.post<Schedule>('/api/schedules', b); }
   updateSchedule(id: number, b: ScheduleDraft): Observable<Schedule> { return this.http.put<Schedule>(`/api/schedules/${id}`, b); }
   deleteSchedule(id: number): Observable<void> { return this.http.delete<void>(`/api/schedules/${id}`); }
@@ -145,9 +147,53 @@ export class ApiService {
   addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
   deleteChange(id: number): Observable<void> { return this.http.delete<void>(`/api/water/changes/${id}`); }
   setChangeInterval(days: number): Observable<unknown> { return this.http.put('/api/water/settings', { water_change_interval_days: days }); }
+  saltCalc(b: { liters: number; kh_before?: number | null; gh_before?: number | null; kh_target?: number | null; gh_target?: number | null }): Observable<SaltPlan> {
+    return this.http.post<SaltPlan>('/api/water/salt-calc', b);
+  }
+  settings(): Observable<SettingsResponse> { return this.http.get<SettingsResponse>('/api/settings'); }
+  saveSection(section: string, value: unknown): Observable<{ ok: boolean; restart_required: boolean }> {
+    return this.http.put<{ ok: boolean; restart_required: boolean }>(`/api/settings/${section}`, { value });
+  }
+  resetSection(section: string): Observable<{ ok: boolean; restart_required: boolean }> {
+    return this.http.delete<{ ok: boolean; restart_required: boolean }>(`/api/settings/${section}`);
+  }
+  testState(id: string): Observable<TestResult> { return this.http.post<TestResult>('/api/settings/test-state', { id }); }
+  testSeries(measurement: string, bucket: string | null, field: string): Observable<TestResult> {
+    return this.http.post<TestResult>('/api/settings/test-series', { measurement, bucket: bucket || null, field: field || 'value' });
+  }
+  restart(): Observable<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }> {
+    return this.http.post<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }>('/api/system/restart', {});
+  }
+  pushConfig(endpoint?: string): Observable<PushConfig> {
+    return this.http.get<PushConfig>('/api/push/config', { params: endpoint ? { endpoint } : {} });
+  }
+  pushSubscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Observable<unknown> { return this.http.post('/api/push/subscribe', sub); }
+  pushUnsubscribe(endpoint: string): Observable<unknown> { return this.http.post('/api/push/unsubscribe', { endpoint }); }
+  pushTest(): Observable<{ sent: number }> { return this.http.post<{ sent: number }>('/api/push/test', {}); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },
     });
   }
 }
+
+// ---- Salzrechner, Einstellungen, Push ----
+export interface SaltBlock {
+  name: string; before: number; target: number; tap: number; after_water: number; grams: number; after_salt: number;
+  gh_after?: number; kh_after?: number;
+}
+export interface SaltPlan {
+  ready: boolean; missing: string[]; kh: SaltBlock | null; gh: SaltBlock | null; volume_l?: number; change_l?: number;
+  product?: string; inputs?: { kh_before: number | null; gh_before: number | null };
+}
+export interface SettingsResponse {
+  sections: Record<string, any>;
+  overridden: string[];
+  restart_sections: string[];
+  info: {
+    influx_url: string; influx_org: string; app_bucket: string; iobroker_url: string; auth_mode: string; timezone: string;
+    db_path: string; config_file: string; demo: boolean; supervised: boolean;
+  };
+}
+export interface TestResult { ok: boolean; value?: unknown; age_min?: number; error?: string }
+export interface PushConfig { public_key: string; subscriptions: number; this_device: boolean; contact_set: boolean }

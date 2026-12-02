@@ -26,6 +26,11 @@ class Slot(Base):
     schedule_id: Mapped[int] = mapped_column(ForeignKey("schedules.id", ondelete="CASCADE"))
     start: Mapped[str] = mapped_column(String(5))  # "HH:MM"
     end: Mapped[str] = mapped_column(String(5))    # Ende <= Start = über Mitternacht
+    # fixed = Uhrzeit (start/end), sunrise/sunset = Sonnenauf-/untergang plus Versatz in Minuten
+    start_mode: Mapped[str] = mapped_column(String(10), default="fixed", server_default="fixed")
+    start_offset: Mapped[int] = mapped_column(default=0, server_default="0")
+    end_mode: Mapped[str] = mapped_column(String(10), default="fixed", server_default="fixed")
+    end_offset: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class Schedule(Base):
@@ -64,6 +69,16 @@ class WaterChange(Base):
     liters: Mapped[float | None] = mapped_column(default=None)
     percent: Mapped[float | None] = mapped_column(default=None)
     note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint: Mapped[str] = mapped_column(String(600), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
 
 class Setting(Base):
@@ -111,10 +126,17 @@ def set_setting(key: str, value: str) -> None:
 
 def _migrate(engine) -> None:
     """Einfache Schema-Anpassungen für bestehende Datenbanken."""
-    cols = {c["name"] for c in inspect(engine).get_columns("water_parameters")}
+    insp = inspect(engine)
+    cols = {c["name"] for c in insp.get_columns("water_parameters")}
     if "target_value" not in cols:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE water_parameters ADD COLUMN target_value FLOAT"))
+    slot_cols = {c["name"] for c in insp.get_columns("schedule_slots")}
+    for name, ddl in (("start_mode", "VARCHAR(10) NOT NULL DEFAULT 'fixed'"), ("start_offset", "INTEGER NOT NULL DEFAULT 0"),
+                      ("end_mode", "VARCHAR(10) NOT NULL DEFAULT 'fixed'"), ("end_offset", "INTEGER NOT NULL DEFAULT 0")):
+        if name not in slot_cols:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE schedule_slots ADD COLUMN {name} {ddl}"))
 
 
 def _apply_defaults(s: Session) -> None:

@@ -1,5 +1,5 @@
 // Minimaler Service Worker: App-Hülle offline verfügbar, API-Aufrufe werden NIE zwischengespeichert.
-const CACHE = 'aquarium-shell-v1';
+const CACHE = 'aquarium-shell-v2';
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -34,4 +34,22 @@ self.addEventListener('fetch', (e) => {
       return res;
     })),
   );
+});
+
+// ---- Browser-Push ----
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Aquarium', {
+    body: d.body || '', tag: d.tag || 'aquarium', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => undefined); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
 });

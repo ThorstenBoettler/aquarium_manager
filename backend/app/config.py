@@ -1,12 +1,18 @@
 """Konfiguration: config.yaml (Struktur/IDs) + Umgebungsvariablen (Geheimnisse)."""
 from __future__ import annotations
 
+import copy
+import json
+import logging
 import os
+import sqlite3
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+log = logging.getLogger("aquarium.config")
 
 
 class SeriesCfg(BaseModel):
@@ -70,6 +76,7 @@ class DeviceCfg(BaseModel):
     schedulable: bool = False  # Zeitpläne möglich (Phase 4)
     power: MeterCfg | None = None   # aktuelle Leistung in W (Phase 5)
     energy: MeterCfg | None = None  # Energiezähler (Phase 5)
+    state: MeterCfg | None = None   # von ioBroker geloggter Schaltzustand (füllt Lücken im Schaltprotokoll)
 
 
 class PumpCfg(BaseModel):
@@ -113,6 +120,52 @@ class TankCfg(BaseModel):
     volume_l: float | None = 450.0
 
 
+class LocationCfg(BaseModel):
+    latitude: float | None = Field(None, ge=-90, le=90)
+    longitude: float | None = Field(None, ge=-180, le=180)
+
+    @property
+    def set(self) -> bool:
+        return self.latitude is not None and self.longitude is not None
+
+
+class TapwaterCfg(BaseModel):
+    kh: float | None = Field(None, ge=0)
+    gh: float | None = Field(None, ge=0)
+    ph: float | None = Field(None, ge=0, le=14)
+
+
+class SaltCfg(BaseModel):
+    """Herstellerangabe: `grams` Gramm Salz in `liters` Litern Wasser erhöhen KH um `delta_kh` und GH um `delta_gh` (°dH)."""
+    name: str = "Mineralsalz"
+    grams: float | None = Field(None, gt=0)
+    liters: float | None = Field(None, gt=0)
+    delta_kh: float | None = None
+    delta_gh: float | None = None
+
+
+class NotificationsCfg(BaseModel):
+    contact: str = "mailto:admin@example.com"  # Pflichtangabe für Push-Dienste (VAPID), bitte eigene Adresse eintragen
+    temperature: bool = True       # Temperatur außerhalb des Bereichs / veralteter Messwert
+    failsafe: bool = True          # Sicherheitsabschaltung des Heizstabs
+    reminders: bool = True         # Tägliche Zusammenfassung fälliger Aufgaben
+    water_values: bool = True      # Wasserwert außerhalb des Sollbereichs
+    waterchange_mode: bool = True  # Wasserwechsel-Modus länger als 2 Stunden aktiv
+    connection: bool = True        # ioBroker oder InfluxDB länger nicht erreichbar
+    reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
+
+    @field_validator("contact")
+    @classmethod
+    def _contact(cls, v: str) -> str:
+        v = v.strip()
+        if v.startswith(("mailto:", "https://")):
+            return v
+        if "@" in v:
+            return "mailto:" + v
+        raise ValueError("E-Mail-Adresse oder https-Adresse erwartet")
+
+
 class Config(BaseModel):
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
@@ -125,6 +178,10 @@ class Config(BaseModel):
     scheduler: SchedulerCfg = SchedulerCfg()
     electricity_price_eur_kwh: float = 0.35
     tank: TankCfg = TankCfg()
+    location: LocationCfg = LocationCfg()
+    tapwater: TapwaterCfg = TapwaterCfg()
+    salt: SaltCfg = SaltCfg()
+    notifications: NotificationsCfg = NotificationsCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
 
@@ -145,13 +202,105 @@ class Secrets(BaseModel):
     secret_key: str = ""
 
 
-@lru_cache
-def get_config() -> Config:
-    path = Path(os.environ.get("AQUARIUM_CONFIG", "/etc/aquarium/config.yaml"))
+# ---------------------------------------------------------------------------
+# Einstellungen aus der Einstellungsseite liegen als JSON in der SQLite-Datenbank und überschreiben je Abschnitt
+# die config.yaml. Verbindungsdaten (URLs, Org, Auth) und Geheimnisse bleiben bewusst nur in Datei/Umgebung.
+# Abschnitt -> (Pfad im Config-Dict, sofort wirksam ohne Neustart)
+SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
+    "tank": (("tank",), True),
+    "electricity": (("electricity_price_eur_kwh",), True),
+    "location": (("location",), True),
+    "tapwater": (("tapwater",), True),
+    "salt": (("salt",), True),
+    "notifications": (("notifications",), True),
+    "temperature_limits": (("temperature_limits",), True),
+    "temperature_series": (("influx", "temperature"), False),
+    "devices": (("devices",), False),
+    "pump": (("pump",), False),
+    "feeding": (("feeding",), False),
+    "waterchange": (("waterchange",), False),
+    "failsafe": (("failsafe",), False),
+    "scheduler": (("scheduler",), False),
+}
+_mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
+
+
+def _yaml_path() -> Path:
+    return Path(os.environ.get("AQUARIUM_CONFIG", "/etc/aquarium/config.yaml"))
+
+
+def raw_yaml() -> dict:
+    path = _yaml_path()
     if not path.exists():
         raise RuntimeError(f"Config nicht gefunden: {path} (Pfad per AQUARIUM_CONFIG setzen)")
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    cfg = Config.model_validate(data)
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+
+def _db_path(data: dict) -> str:
+    app = data.get("app") or {}
+    if app.get("demo") and "db_path" not in app:
+        return ":memory:"
+    return app.get("db_path") or AppCfg().db_path
+
+
+def read_overrides(data: dict | None = None) -> dict[str, object]:
+    data = data if data is not None else raw_yaml()
+    path = _db_path(data)
+    if path == ":memory:":
+        return dict(_mem_overrides)
+    if not Path(path).exists():
+        return {}
+    try:
+        with sqlite3.connect(path) as con:
+            rows = con.execute("SELECT section, value FROM config_overrides").fetchall()
+        return {sec: json.loads(val) for sec, val in rows if sec in SECTIONS}
+    except sqlite3.Error:  # Tabelle existiert noch nicht
+        return {}
+
+
+def write_override(section: str, value: object, reset: bool = False) -> None:
+    path = _db_path(raw_yaml())
+    if path == ":memory:":
+        _mem_overrides.pop(section, None) if reset else _mem_overrides.__setitem__(section, value)
+        return
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS config_overrides (section TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        if reset:
+            con.execute("DELETE FROM config_overrides WHERE section = ?", (section,))
+        else:
+            con.execute("INSERT INTO config_overrides(section, value) VALUES (?, ?) "
+                        "ON CONFLICT(section) DO UPDATE SET value = excluded.value", (section, json.dumps(value)))
+
+
+def apply_overrides(data: dict, overrides: dict[str, object]) -> dict:
+    out = copy.deepcopy(data)
+    for section, value in overrides.items():
+        path, _ = SECTIONS[section]
+        node = out
+        for key in path[:-1]:
+            node = node.setdefault(key, {}) if isinstance(node.get(key), dict) or key not in node else node[key]
+        node[path[-1]] = value
+    return out
+
+
+def section_value(cfg: Config, section: str) -> object:
+    """Aktueller Wert eines Abschnitts als JSON-taugliche Struktur (für die Einstellungsseite)."""
+    path, _ = SECTIONS[section]
+    node: object = cfg
+    for key in path:
+        node = getattr(node, key)
+    if section == "electricity":
+        return {"price_eur_kwh": node}
+    return node.model_dump() if isinstance(node, BaseModel) else {k: v.model_dump() for k, v in node.items()} if isinstance(node, dict) else node
+
+
+def to_raw_value(section: str, value: object) -> object:
+    """Wert der Einstellungsseite -> Wert im Config-Dict."""
+    return value["price_eur_kwh"] if section == "electricity" and isinstance(value, dict) else value
+
+
+def _finish(cfg: Config, data: dict) -> Config:
     if cfg.app.demo:  # Demo-Modus funktioniert auch mit minimaler Config
         if "db_path" not in (data.get("app") or {}):
             cfg.app.db_path = ":memory:"
@@ -161,6 +310,24 @@ def get_config() -> Config:
         cfg.waterchange = cfg.waterchange or WaterchangeCfg(trigger_id="demo.wc.trigger", active_id="demo.wc.active")
         cfg.feeding = cfg.feeding or FeedingCfg(trigger_id="demo.feed.trigger", active_id="demo.feed.active", remaining_id="demo.feed.remaining")
     return cfg
+
+
+def build_config(overrides: dict[str, object] | None = None) -> Config:
+    data = raw_yaml()
+    ov = read_overrides(data) if overrides is None else overrides
+    merged = apply_overrides(data, {k: to_raw_value(k, v) for k, v in ov.items()})
+    return _finish(Config.model_validate(merged), merged)
+
+
+@lru_cache
+def get_config() -> Config:
+    data = raw_yaml()
+    overrides = read_overrides(data)
+    try:
+        return build_config(overrides)
+    except ValidationError as e:
+        log.error("Gespeicherte Einstellungen sind ungültig und werden ignoriert: %s", e)
+        return build_config({})
 
 
 @lru_cache

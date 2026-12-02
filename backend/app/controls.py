@@ -116,9 +116,12 @@ class Controls:
             except Exception as e:  # noqa: BLE001
                 self._log_failed(e)
                 last = dict(known)
+            from .statelog import has_state
+
             for key, on in known.items():
                 self._prev[key] = on
-                if last.get(key) != on:
+                # Geräte mit ioBroker-Log trägt der Abgleich (statelog.backfill) mit dem echten Zeitpunkt nach
+                if last.get(key) != on and not has_state(key):
                     await self._log(key, on, "unbekannt")
             return
         for key, on in known.items():
@@ -269,9 +272,18 @@ class Controls:
         s_ms, e_ms = int(start.timestamp() * 1000), int(stop.timestamp() * 1000)
         days = range_days(start, stop)
         rows = []
+        from . import statelog
+
         for key, name in self.names().items():
             mine = [e for e in evs if e["device"] == key]
-            ivs = build_intervals(mine, before.get(key, False), s_ms, e_ms)
+            on_before = before.get(key, False)
+            if statelog.has_state(key):  # lückenlos aus dem ioBroker-Log, falls erreichbar
+                try:
+                    b, trans = await statelog.transitions(key, start, stop)
+                    mine, on_before = [{"t": t, "on": on} for t, on in trans], bool(b)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("ioBroker-Log für %s nicht lesbar, nutze Protokoll der App: %s", key, e)
+            ivs = build_intervals(mine, on_before, s_ms, e_ms)
             rows.append({
                 "key": key, "name": name,
                 "intervals": [[max(a, s_ms), b] for a, b in ivs],

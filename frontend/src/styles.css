@@ -38,6 +38,9 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Einfarbige Grundfläche + eine feste, nicht wiederholte Verlaufsebene (kein harter Farbschnitt beim Scrollen) */
+html { background: var(--abyss); }
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: var(--bg); pointer-events: none; }
 html, body { height: 100%; }
 body {
   margin: 0;
@@ -45,7 +48,7 @@ body {
   font-size: 16px;
   line-height: 1.5;
   color: var(--text);
-  background: var(--bg) fixed, var(--abyss);
+  background: transparent;
   -webkit-font-smoothing: antialiased;
 }
 h1, h2, h3 { font-family: var(--font-display); font-weight: 700; margin: 0; letter-spacing: -0.01em; }

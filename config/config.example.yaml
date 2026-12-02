@@ -1,4 +1,7 @@
 # Aquarium – Konfiguration (Struktur und IDs). Geheimnisse stehen in aquarium.env.
+# Vieles davon lässt sich auch in der App unter „Einstellungen“ ändern. Dort gespeicherte Werte (Datenbank)
+# haben Vorrang vor dieser Datei; „Auf config.yaml zurücksetzen“ verwirft sie wieder.
+# Nur Verbindungsdaten (influx.url/org, iobroker.url, auth, app.*) werden ausschließlich hier geändert.
 # Installation: /etc/aquarium/config.yaml
 
 app:
@@ -113,3 +116,34 @@ failsafe:
   max_temp: 28.0            # ab dieser Temperatur wird der Heizstab ausgeschaltet und gesperrt
   release_temp: 27.5        # erst darunter ist er wieder freigegeben
   #off_if_no_data_min: 30   # optional: auch abschalten, wenn so lange kein Temperaturwert kommt
+
+# ---------------------------------------------------------------- Erweiterungen (alles auch in der App einstellbar)
+# Standort für Zeitpläne nach Sonnenauf-/untergang (leer lassen = Funktion aus)
+location:
+  latitude:             # z. B. 51.26
+  longitude:            # z. B. 9.42
+
+# Leitungswasser und Mineralsalz für den Salzrechner beim Wasserwechsel
+tapwater:
+  kh:                   # °dH
+  gh:                   # °dH
+  ph:
+salt:
+  name: Malawi-Salz
+  grams:                # Herstellerangabe: <grams> g in <liters> l Wasser ...
+  liters:
+  delta_kh:             # ... erhöhen die KH um diesen Wert (°dH), leer = KH nicht berechnen
+  delta_gh:             # ... und die GH um diesen Wert (°dH)
+
+# Browser-Push (benötigt HTTPS, siehe README)
+notifications:
+  contact: du@beispiel.de   # Absender, von manchen Push-Diensten verlangt
+  repeat_hours: 6           # Alarm bei anhaltender Störung wiederholen nach ...
+  reminder_time: "09:00"    # tägliche Übersicht fälliger Aufgaben
+  # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection (true/false)
+
+# Lücken im Schaltprotokoll füllen: pro Gerät den von ioBroker geloggten Schaltzustand angeben, z. B.
+#   light:
+#     ...
+#     state: { measurement: "shelly.0.shellyplug-s#CCCCCC#1.Relay0.Switch" }
+# In ioBroker dafür das Influx-Logging für diesen Datenpunkt aktivieren ("Änderungen aufzeichnen").

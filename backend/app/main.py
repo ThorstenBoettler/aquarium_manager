@@ -12,9 +12,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import api_control, api_power, api_schedules, api_water, auth
+from . import api_control, api_power, api_push, api_schedules, api_settings, api_water, auth
 from .db import init_db
 from .failsafe import get_failsafe
+from .notifier import get_notifier
 from .schedules import get_scheduler
 from .controls import get_controls
 from .config import get_config, get_secrets
@@ -26,7 +27,9 @@ async def lifespan(_: FastAPI):
     init_db()
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
-    tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run())]
+    from . import statelog
+
+    tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run())]
     if get_config().failsafe.enabled:
         if get_config().failsafe.device not in get_config().devices:
             log.error("Failsafe: Gerät %s nicht in devices – Failsafe inaktiv", get_config().failsafe.device)
@@ -177,6 +180,8 @@ app.include_router(api_control.router)
 app.include_router(api_schedules.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
+app.include_router(api_push.router)
+app.include_router(api_settings.router)
 
 
 # -------------------------------------------- Frontend (statische Dateien)

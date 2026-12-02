@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import signal
+import time
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ValidationError
+
+from . import auth
+from .config import (
+    SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, write_override, _yaml_path,
+)
+from .controls import get_controls
+
+log = logging.getLogger("aquarium.settings")
+router = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
+KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
+GERMAN = {"Field required": "Pflichtfeld", "Input should be a valid number": "Zahl erwartet",
+          "Input should be a valid string": "Text erwartet", "Input should be a valid boolean": "Ja/Nein erwartet"}
+
+
+class SectionIn(BaseModel):
+    value: dict | None = None
+
+
+def _errors(e: ValidationError) -> list[str]:
+    out = []
+    for err in e.errors():
+        loc = ".".join(str(x) for x in err["loc"])
+        msg = GERMAN.get(err["msg"], err["msg"].replace("Value error, ", ""))
+        out.append(f"{loc}: {msg}" if loc else msg)
+    return out
+
+
+def _check(section: str, value: dict | None) -> object:
+    if section not in SECTIONS:
+        raise HTTPException(404, "Unbekannter Abschnitt")
+    if value is None and section not in ("pump", "feeding", "waterchange"):
+        raise HTTPException(422, "Dieser Abschnitt darf nicht leer sein.")
+    if section == "devices":
+        bad = [k for k in (value or {}) if not KEY_RE.match(k)]
+        if bad:
+            raise HTTPException(422, f"Ungültiger Geräte-Schlüssel: {', '.join(bad)} (nur a-z, 0-9 und _, mit Buchstabe beginnen)")
+    try:
+        cand = build_config({**read_overrides(), section: value})
+    except ValidationError as e:
+        raise HTTPException(422, detail=_errors(e))
+    if cand.failsafe.enabled and cand.failsafe.device not in cand.devices:
+        raise HTTPException(422, f"failsafe.device: Gerät „{cand.failsafe.device}“ existiert nicht in den Geräten.")
+    if cand.failsafe.release_temp >= cand.failsafe.max_temp:
+        raise HTTPException(422, "failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“.")
+    return cand
+
+
+def _apply_hot(section: str) -> bool:
+    """Sofort wirksame Abschnitte in die laufende Konfiguration übernehmen. Gibt zurück, ob ein Neustart nötig ist."""
+    path, hot = SECTIONS[section]
+    if hot:
+        live, fresh = get_config(), build_config()
+        setattr(live, path[0], getattr(fresh, path[0]))
+    return not hot
+
+
+@router.get("/settings")
+def get_settings():
+    cfg = get_config()
+    return {
+        "sections": {name: section_value(cfg, name) for name in SECTIONS},
+        "overridden": sorted(read_overrides()),
+        "restart_sections": [n for n, (_, hot) in SECTIONS.items() if not hot],
+        "info": {
+            "influx_url": cfg.influx.url, "influx_org": cfg.influx.org, "app_bucket": cfg.influx.app_bucket,
+            "iobroker_url": cfg.iobroker.url, "auth_mode": cfg.auth.mode, "timezone": cfg.app.timezone,
+            "db_path": cfg.app.db_path, "config_file": str(_yaml_path()), "demo": cfg.app.demo,
+            "supervised": bool(os.environ.get("INVOCATION_ID")),
+        },
+    }
+
+
+@router.put("/settings/{section}")
+def put_section(section: str, body: SectionIn):
+    _check(section, body.value)
+    write_override(section, body.value if section != "electricity" else body.value)
+    return {"ok": True, "restart_required": _apply_hot(section)}
+
+
+@router.delete("/settings/{section}")
+def reset_section(section: str):
+    if section not in SECTIONS:
+        raise HTTPException(404, "Unbekannter Abschnitt")
+    write_override(section, None, reset=True)
+    return {"ok": True, "restart_required": _apply_hot(section)}
+
+
+class StateTest(BaseModel):
+    id: str
+
+
+class SeriesTest(BaseModel):
+    measurement: str
+    bucket: str | None = None
+    field: str = "value"
+
+
+@router.post("/settings/test-state")
+async def test_state(body: StateTest):
+    """Liest einen ioBroker-Datenpunkt, um die ID zu prüfen."""
+    if get_config().app.demo:
+        return {"ok": True, "value": "(Demo)"}
+    try:
+        states, reachable = await get_controls().io.get_many([body.id.strip()])
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"ioBroker nicht erreichbar ({type(e).__name__})"}
+    if not reachable:
+        return {"ok": False, "error": "ioBroker nicht erreichbar"}
+    st = states.get(body.id.strip())
+    return {"ok": True, "value": st.get("val")} if st else {"ok": False, "error": "Datenpunkt nicht gefunden"}
+
+
+@router.post("/settings/test-series")
+async def test_series(body: SeriesTest):
+    """Sucht den letzten Wert einer Messreihe in der InfluxDB (30 Tage)."""
+    if get_config().app.demo:
+        return {"ok": True, "value": 25.4, "age_min": 1}
+    from .influx import last_value
+
+    try:
+        res = await asyncio.to_thread(last_value, MeterCfg(measurement=body.measurement.strip(), bucket=body.bucket or None, field=body.field or "value"))
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": f"InfluxDB-Abfrage fehlgeschlagen ({type(e).__name__})"}
+    if not res:
+        return {"ok": False, "error": "Keine Werte in den letzten 30 Tagen (Bucket, Measurement oder Field prüfen)"}
+    return {"ok": True, "value": round(res[0], 3), "age_min": int((time.time() * 1000 - res[1]) / 60000)}
+
+
+@router.post("/system/restart")
+async def restart():
+    """Beendet den Dienst; systemd (Restart=always) startet ihn neu."""
+    cfg = get_config()
+    if cfg.app.demo:
+        return {"ok": True, "restarting": False, "note": "Demo-Modus: kein Neustart"}
+    log.warning("Neustart angefordert")
+    asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
+    return {"ok": True, "restarting": True, "supervised": bool(os.environ.get("INVOCATION_ID"))}

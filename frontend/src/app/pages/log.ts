@@ -7,6 +7,7 @@ const SOURCES: Record<string, { label: string; hint: string }> = {
   zeitplan: { label: 'Zeitplan', hint: 'Durch einen Zeitplan geschaltet' },
   extern: { label: 'Extern', hint: 'Von außen geschaltet, z. B. Shelly-App, ioBroker oder Taster' },
   failsafe: { label: 'Sicherheit', hint: 'Durch die Sicherheitsabschaltung' },
+  iobroker: { label: 'ioBroker-Log', hint: 'Aus dem ioBroker-Log nachgetragen; wer geschaltet hat, ist nicht bekannt' },
   unbekannt: { label: 'Unbekannt', hint: 'Die Änderung geschah, während die App nicht lief' },
 };
 const dt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });

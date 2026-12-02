@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 8 (Konzept vollständig umgesetzt)**
+**Stand: Version 1.1** (Konzept vollständig umgesetzt, dazu Einstellungsseite, Sonnenzeiten, ioBroker-Log, Push, Salzrechner)
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -189,3 +189,98 @@ Standardmäßig **aus** (`failsafe.enabled: false`). Aktiviert prüft die App al
 **Wichtig:** Das ist eine zusätzliche Absicherung. Sie läuft nur, solange die App, die InfluxDB und ioBroker laufen.
 Der eigentliche Schutz gehört in die Hardware (Heizstab-Thermostat) und direkt in den Shelly bzw. ein ioBroker-Skript.
 Teste den Failsafe einmal gezielt, indem du `max_temp` kurz knapp unter die aktuelle Temperatur setzt.
+
+
+---
+
+# Erweiterungen in Version 1.1
+
+## Update einer bestehenden Installation
+
+1. Neues Paket entpacken, dann als root `bash deploy/install.sh` (aktualisiert Code, Abhängigkeiten und die Dienstdatei und startet den Dienst neu).
+2. `config.yaml` und `aquarium.env` bleiben unberührt. Neue Abschnitte sind optional, ohne sie gelten Standardwerte.
+3. Die Datenbank wird beim Start automatisch erweitert. Bestehende Zeitpläne, Wasserwerte und Wasserwechsel bleiben erhalten.
+4. Die Dienstdatei verwendet jetzt `Restart=always`, damit der Neustart über die Einstellungsseite funktioniert.
+   Wer eine eigene Dienstdatei pflegt, setzt das selbst und führt `systemctl daemon-reload` aus.
+
+## Einstellungsseite
+
+- Menüpunkt „Einstellungen“ (am Handy über den Link unten auf der Seite „Steuerung“). Dort verwaltest du Beckeninhalt,
+  Strompreis, Standort, Temperatursensor und Grenzwerte, Failsafe, alle Geräte samt Datenpunkten und Strom-Messreihen,
+  Pumpe, Fütterung, Wasserwechsel-Modus, Zeitplan-Optionen, Leitungswasser/Salz und Benachrichtigungen.
+- Die Schaltfläche **„Testen“** neben Datenpunkten liest den ioBroker-Datenpunkt bzw. sucht die Messreihe in der InfluxDB
+  und zeigt den aktuellen Wert. So erkennst du Tippfehler sofort.
+- **Vorrang:** In der App gespeicherte Werte (liegen in der SQLite-Datenbank) überschreiben die `config.yaml` je Abschnitt.
+  „Auf config.yaml zurücksetzen“ verwirft sie wieder.
+- **Sofort wirksam:** Beckeninhalt, Strompreis, Standort, Temperatur-Grenzwerte, Leitungswasser/Salz, Benachrichtigungen.
+  **Neustart nötig:** Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe, Zeitplan-Optionen. Die Seite
+  zeigt dann einen Hinweis mit Knopf „Jetzt neu starten“; die App ist für etwa 5 Sekunden weg und lädt sich selbst neu.
+- Bewusst nicht in der App: Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse (Tokens, PIN).
+  Die stehen nur in `config.yaml` bzw. `aquarium.env`.
+- Hinweis: Wer einen Abschnitt in der App speichert, entkoppelt ihn von der YAML-Datei. Spätere Änderungen daran in
+  der `config.yaml` greifen dann erst nach „Auf config.yaml zurücksetzen“.
+
+## Zeitpläne nach Sonnenauf- und -untergang
+
+- Unter Einstellungen > Allgemein Breiten- und Längengrad eintragen. Ohne Standort ist die Funktion aus.
+- Im Zeitplan-Editor lässt sich jede Ein- und Aus-Zeit einzeln auf „Uhrzeit“, „Sonnenaufgang“ oder „Sonnenuntergang“ stellen,
+  mit Versatz in Minuten (z. B. Sonnenaufgang +30, Sonnenuntergang −15). Mischen mit festen Uhrzeiten ist möglich.
+- Die Seite zeigt Auf- und Untergang des heutigen Tages. Das Tagesband und der nächste Schaltpunkt nutzen die berechneten Zeiten.
+- Polartag/-nacht (kein Auf-/Untergang): Das betroffene Zeitfenster entfällt an diesen Tagen.
+
+## Schaltprotokoll aus dem ioBroker-Log auffüllen
+
+- In ioBroker für den Schalt-Datenpunkt jedes Geräts das Influx-Logging aktivieren (Änderungen aufzeichnen; optional Wert
+  regelmäßig wiederholen). Dann bei dem Gerät unter Einstellungen > Geräte „Schaltzustand im ioBroker-Log“ eintragen
+  (oder in der `config.yaml` unter `state:`).
+- Die Zeitleiste und die Laufzeiten stammen für diese Geräte dann lückenlos aus dem Log, auch wenn die App zeitweise nicht lief.
+- Beim Start und danach alle 6 Stunden trägt die App Zustandswechsel der letzten 14 Tage nach, die sie nicht selbst
+  beobachtet hat. Sie erscheinen mit der Quelle „ioBroker-Log“ (wer geschaltet hat, ist unbekannt). Bereits bekannte Wechsel
+  (±90 Sekunden) werden nicht doppelt eingetragen.
+- Gilt für die Steckdosen, nicht für Fütterung und Wasserwechsel-Modus.
+
+## Leitungswasser und Salzrechner
+
+- Unter Einstellungen > Leitungswasser & Salz: KH, GH, pH des Leitungswassers und die Herstellerangabe des Salzes
+  („X g in Y l erhöhen die KH um … und die GH um … °dH“). Der pH wird nur gespeichert, nicht berechnet.
+- Auf der Seite Wasser > Wasserwechsel erscheint nach Eingabe der Wechselmenge der Rechner. KH und GH vor dem Wechsel
+  werden mit dem zuletzt gemessenen Wert vorbelegt (änderbar), das Ziel ist standardmäßig der Wert vor dem Wechsel.
+- Formel (Beckeninhalt `V`, Wechselmenge `Vw`): Gramm = (V · (Ziel − Ist) + Vw · (Ist − Leitungswasser)) · Salz-Gramm / (Referenzliter · Härteanstieg).
+  Beispiele aus deiner Vorlage ergeben 9,23 g bzw. 9,84 g. Der Beckeninhalt kommt aus den Einstellungen (Standard 450 l).
+- Das Salz erhöht KH und GH zugleich. Die App nennt deshalb zu jedem Ziel auch die Wirkung auf den anderen Wert.
+  Angenommen wird, dass nach dem Wechsel auf das volle Volumen aufgefüllt wird. Nach dem Auffüllen messen und nachjustieren.
+
+## Benachrichtigungen (Browser-Push)
+
+- Einstellungen > Benachrichtigungen: „Auf diesem Gerät aktivieren“ (pro Handy/Browser einmal), danach per Schalter wählen,
+  was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben,
+  Wasserwechsel-Modus vergessen, ioBroker/InfluxDB nicht erreichbar. Dort auch eine Testnachricht senden.
+- Eine Störung wird einmal gemeldet, bei Fortbestehen nach `repeat_hours` erneut, nach Behebung beim nächsten Auftreten wieder neu.
+- **Voraussetzung HTTPS:** Browser erlauben Push nur über HTTPS (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8080` ist
+  Push nicht möglich. Die Seite zeigt das mit einem Hinweis an.
+- **iPhone/iPad:** iOS 16.4 oder neuer, App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
+- Trage unter „Absender“ deine E-Mail-Adresse ein; manche Push-Dienste (z. B. Apple) verlangen sie.
+- Die Schlüssel (VAPID) werden beim ersten Aufruf erzeugt und in der Datenbank gespeichert. Wer die Datenbank löscht,
+  muss Push auf den Geräten neu aktivieren.
+
+## HTTPS einrichten (für Push und Offline-App)
+
+Am einfachsten mit einem Reverse Proxy vor der App, z. B. Caddy im selben LXC:
+
+```
+aquarium.heim.lan {
+    tls internal
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+- `tls internal` erzeugt ein eigenes Zertifikat. Die Wurzelzertifikat-Datei von Caddy muss auf den Handys als vertrauenswürdig
+  installiert werden, sonst warnt der Browser. Alternativ ein Zertifikat von Let's Encrypt über eine eigene Domain (DNS-Challenge),
+  etwa mit Nginx Proxy Manager. Der Name muss im Heimnetz auflösen (Router-DNS oder Pi-hole).
+- Dieses Vorgehen ist nicht Teil der App und von mir nicht getestet. Zum schnellen Testen am PC erlaubt Chrome unter
+  `chrome://flags/#unsafely-treat-insecure-origin-as-secure` die Adresse der App als „sicher“.
+
+## Darstellung
+
+- Hintergrundverlauf: eine feste Ebene statt wiederholtem Hintergrundbild, dadurch kein harter Farbschnitt mehr beim Scrollen auf dem Smartphone.
+- Wochentags-Kreise im Zeitplan-Editor sind exakt zentriert und passen auf schmalen Displays in eine Reihe.

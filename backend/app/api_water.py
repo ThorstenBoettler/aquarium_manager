@@ -307,3 +307,34 @@ async def reminders():
 
     items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))
     return {"items": items, "alerts": alerts}
+
+
+# ------------------------------------------------------------ Salzrechner
+class SaltIn(BaseModel):
+    liters: float = Field(gt=0, le=100_000)
+    kh_before: float | None = None
+    gh_before: float | None = None
+    kh_target: float | None = None
+    gh_target: float | None = None
+
+
+@router.post("/salt-calc")
+async def salt_calc(body: SaltIn):
+    """Mineralsalz für den Wasserwechsel. Fehlende Vorwerte (KH/GH) werden mit der letzten Messung ergänzt."""
+    from .salt import salt_plan
+
+    cfg = get_config()
+    kh, gh = body.kh_before, body.gh_before
+    if kh is None or gh is None:
+        try:
+            latest = await asyncio.to_thread(get_store().latest)
+        except Exception:  # noqa: BLE001
+            latest = {}
+        kh = latest["kh"][1] if kh is None and "kh" in latest else kh
+        gh = latest["gh"][1] if gh is None and "gh" in latest else gh
+    try:
+        plan = salt_plan(cfg.tank.volume_l, body.liters, cfg.tapwater, cfg.salt, kh, gh, body.kh_target, body.gh_target)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    plan["inputs"] = {"kh_before": kh, "gh_before": gh}
+    return plan

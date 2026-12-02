@@ -96,6 +96,7 @@ export class Shell {
     { path: '/verlauf', label: 'Verlauf', icon: 'M3 17l5-6 4 4 8-9' },
     { path: '/steuerung', label: 'Steuerung', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
     { path: '/zeitplaene', label: 'Zeitpläne', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', desktopOnly: true },
+    { path: '/einstellungen', label: 'Einstellungen', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', desktopOnly: true },
     { path: '/strom', label: 'Strom', icon: 'M13 3L5 14h6l-1 7 8-11h-6z' },
     { path: '/protokoll', label: 'Protokoll', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
     { path: '/wasser', label: 'Wasser', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },

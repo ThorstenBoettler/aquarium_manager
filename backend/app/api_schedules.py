@@ -10,19 +10,28 @@ from . import auth
 from .config import get_config
 from .controls import get_controls
 from .db import Schedule, Slot, session
-from .schedules import get_scheduler
+from .schedules import get_scheduler, sun_times
 
 router = APIRouter(prefix="/api/schedules", dependencies=[Depends(auth.require_auth)])
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
+MODES = ("fixed", "sunrise", "sunset")
+
+
 class SlotIn(BaseModel):
-    start: str = Field(pattern=TIME)
-    end: str = Field(pattern=TIME)
+    start: str = Field("00:00", pattern=TIME)
+    end: str = Field("00:00", pattern=TIME)
+    start_mode: str = "fixed"
+    start_offset: int = Field(0, ge=-300, le=300)
+    end_mode: str = "fixed"
+    end_offset: int = Field(0, ge=-300, le=300)
 
     @model_validator(mode="after")
-    def _differ(self):
-        if self.start == self.end:
+    def _check(self):
+        if self.start_mode not in MODES or self.end_mode not in MODES:
+            raise ValueError("Unbekannter Zeitmodus")
+        if self.start_mode == "fixed" and self.end_mode == "fixed" and self.start == self.end:
             raise ValueError("Start und Ende dürfen nicht gleich sein")
         return self
 
@@ -43,7 +52,8 @@ class ScheduleIn(BaseModel):
 
 def _out(s: Schedule) -> dict:
     return {"id": s.id, "device": s.device_key, "name": s.name, "enabled": s.enabled,
-            "days": s.day_list, "slots": [{"start": x.start, "end": x.end} for x in s.slots]}
+            "days": s.day_list, "slots": [{"start": x.start, "end": x.end, "start_mode": x.start_mode, "start_offset": x.start_offset,
+                       "end_mode": x.end_mode, "end_offset": x.end_offset} for x in s.slots]}
 
 
 def _check_device(key: str) -> None:
@@ -55,7 +65,10 @@ def _check_device(key: str) -> None:
 def _fill(s: Schedule, body: ScheduleIn) -> None:
     s.device_key, s.name, s.enabled = body.device, body.name.strip(), body.enabled
     s.days = ",".join(str(d) for d in sorted(set(body.days)))
-    s.slots = [Slot(start=x.start, end=x.end) for x in body.slots]
+    if not get_config().location.set and any(x.start_mode != "fixed" or x.end_mode != "fixed" for x in body.slots):
+        raise HTTPException(400, "Für Sonnenauf-/untergang fehlt der Standort (Einstellungen > Allgemein).")
+    s.slots = [Slot(start=x.start, end=x.end, start_mode=x.start_mode, start_offset=x.start_offset,
+                    end_mode=x.end_mode, end_offset=x.end_offset) for x in body.slots]
 
 
 @router.get("")
@@ -79,7 +92,9 @@ async def list_schedules():
             "now_min": st["now_min"] if st else sch.local_now().hour * 60 + sch.local_now().minute,
             "schedules": [_out(s) for s in by_dev.get(key, [])],
         })
-    return {"devices": out}
+    st = sun_times(sch.local_now().date())
+    sun = {"sunrise": st[0].strftime("%H:%M"), "sunset": st[1].strftime("%H:%M")} if st else None
+    return {"devices": out, "location_set": get_config().location.set, "sun": sun}
 
 
 @router.post("", status_code=201)
