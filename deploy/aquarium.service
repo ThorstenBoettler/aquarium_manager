@@ -1,0 +1,22 @@
+[Unit]
+Description=Aquarium App
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aquarium
+Group=aquarium
+WorkingDirectory=/opt/aquarium/backend
+Environment=AQUARIUM_CONFIG=/etc/aquarium/config.yaml
+EnvironmentFile=/etc/aquarium/aquarium.env
+ExecStart=/opt/aquarium/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+StateDirectory=aquarium
+
+[Install]
+WantedBy=multi-user.target

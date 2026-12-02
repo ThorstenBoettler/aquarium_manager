@@ -1,0 +1,32 @@
+# Aquarium – Konfiguration (Struktur und IDs). Geheimnisse stehen in aquarium.env.
+# Installation: /etc/aquarium/config.yaml
+
+app:
+  title: Aquarium
+  demo: false            # true = simulierte Daten, zum Ausprobieren ohne InfluxDB
+  # Ordner mit dem gebauten Frontend (relativ zum Ordner backend/)
+  frontend_dir: ../frontend/dist/aquarium/browser
+
+auth:
+  mode: pin              # pin | none
+  token_days: 90         # so lange bleibt ein Gerät angemeldet
+  max_attempts: 5        # Fehlversuche, danach kurze Sperre
+  lockout_min: 5
+
+influx:
+  url: http://192.168.1.10:8086
+  org: home
+  # Bestehende Temperaturdaten (nur lesen). Werte wie im Data Explorer von InfluxDB.
+  temperature:
+    bucket: iobroker
+    measurement: "°C"
+    field: value
+    filter_tags: {}      # optional, z. B. { sensor: aquarium }
+  # Eigener Bucket für Wasserwerte, Strom und Schaltprotokoll (folgt in späteren Phasen)
+  app_bucket: aquarium
+
+temperature_limits:
+  min: 24.0
+  max: 27.0
+  warn_margin: 0.5       # bis zu 0,5 °C außerhalb = Warnung, darüber = Alarm
+  stale_after_min: 15    # Messwert älter als 15 Min. = "veraltet"

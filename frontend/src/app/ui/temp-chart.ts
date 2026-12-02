@@ -1,0 +1,117 @@
+import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, viewChild } from '@angular/core';
+import * as echarts from 'echarts/core';
+import { LineChart } from 'echarts/charts';
+import { DataZoomComponent, GridComponent, MarkAreaComponent, TooltipComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+import { Limits, Point, fmt } from '../core/api';
+import { ThemeService } from '../core/session';
+
+echarts.use([LineChart, GridComponent, TooltipComponent, MarkAreaComponent, DataZoomComponent, CanvasRenderer]);
+
+const dateFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const timeFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
+
+@Component({
+  selector: 'app-temp-chart',
+  template: '<div #host class="host"></div>',
+  styles: ':host { display: block; width: 100%; height: 100%; } .host { width: 100%; height: 100%; }',
+})
+export class TempChart {
+  points = input.required<Point[]>();
+  limits = input<Limits | null>(null);
+  compact = input(false);
+
+  private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
+  private theme = inject(ThemeService);
+  private chart?: echarts.ECharts;
+
+  constructor() {
+    const destroyRef = inject(DestroyRef);
+    afterNextRender(() => {
+      this.chart = echarts.init(this.host().nativeElement);
+      const ro = new ResizeObserver(() => this.chart?.resize());
+      ro.observe(this.host().nativeElement);
+      destroyRef.onDestroy(() => { ro.disconnect(); this.chart?.dispose(); });
+      this.render();
+    });
+    effect(() => {
+      this.points(); this.limits(); this.compact(); this.theme.mode();
+      this.render();
+    });
+  }
+
+  private css(name: string) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  private render() {
+    if (!this.chart) return;
+    const pts = this.points();
+    const lim = this.limits();
+    const compact = this.compact();
+    const accent = this.css('--accent');
+    const muted = this.css('--muted');
+    const edge = this.css('--card-edge');
+
+    const vals = pts.map((p) => p[1]);
+    const lo = Math.min(...vals, lim?.min ?? Infinity);
+    const hi = Math.max(...vals, lim?.max ?? -Infinity);
+    const pad = 0.3;
+    const span = pts.length > 1 ? pts[pts.length - 1][0] - pts[0][0] : 0;
+    const longSpan = span > 2 * 86400_000;
+
+    this.chart.setOption(
+      {
+        animationDuration: 500,
+        grid: compact ? { left: 8, right: 8, top: 10, bottom: 22 } : { left: 44, right: 14, top: 18, bottom: 56 },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: this.css('--deep'),
+          borderColor: edge,
+          textStyle: { color: this.css('--text') },
+          formatter: (p: any) => `${dateFmt.format(p[0].value[0])}<br/><b>${fmt(p[0].value[1], 2)} °C</b>`,
+        },
+        xAxis: {
+          type: 'time',
+          axisLine: { lineStyle: { color: edge } },
+          axisTick: { show: false },
+          axisLabel: {
+            color: muted,
+            hideOverlap: true,
+            formatter: (v: number) => (longSpan ? dayFmt.format(v) : timeFmt.format(v)),
+          },
+          splitLine: { show: false },
+        },
+        yAxis: {
+          type: 'value',
+          show: !compact,
+          min: Math.floor((lo - pad) * 2) / 2,
+          max: Math.ceil((hi + pad) * 2) / 2,
+          axisLabel: { color: muted, formatter: (v: number) => fmt(v, 1) },
+          splitLine: { lineStyle: { color: edge, type: 'dashed' } },
+        },
+        dataZoom: compact ? [] : [{ type: 'inside', filterMode: 'none' }],
+        series: [
+          {
+            type: 'line',
+            data: pts,
+            showSymbol: false,
+            smooth: 0.25,
+            lineStyle: { width: 2.5, color: accent },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: accent + '55' },
+                { offset: 1, color: accent + '00' },
+              ]),
+            },
+            markArea: lim
+              ? { silent: true, itemStyle: { color: this.css('--band') }, data: [[{ yAxis: lim.min }, { yAxis: lim.max }]] }
+              : undefined,
+          },
+        ],
+      },
+      true,
+    );
+  }
+}

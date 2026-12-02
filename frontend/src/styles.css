@@ -1,0 +1,78 @@
+@import '@fontsource/bricolage-grotesque/latin-500.css';
+@import '@fontsource/bricolage-grotesque/latin-700.css';
+@import '@fontsource/figtree/latin-400.css';
+@import '@fontsource/figtree/latin-500.css';
+@import '@fontsource/figtree/latin-700.css';
+
+:root {
+  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --abyss: #04141c;
+  --deep: #0a2a38;
+  --accent: #35d0c0;
+  --accent-ink: #032a27;
+  --warn: #f0c987;
+  --alarm: #ff7a70;
+  --text: #e6f6f4;
+  --muted: #8db3b8;
+  --card: rgba(18, 63, 80, 0.38);
+  --card-edge: rgba(120, 220, 215, 0.14);
+  --bg: radial-gradient(120% 80% at 80% -10%, #0e4457 0%, transparent 60%), linear-gradient(180deg, #06202c 0%, #04141c 100%);
+  --band: rgba(53, 208, 192, 0.10);
+  color-scheme: dark;
+}
+:root[data-theme='light'] {
+  --abyss: #e8f5f4;
+  --deep: #ffffff;
+  --accent: #0b9d90;
+  --accent-ink: #ffffff;
+  --warn: #b9801a;
+  --alarm: #d6453b;
+  --text: #0a2a38;
+  --muted: #4d7782;
+  --card: rgba(255, 255, 255, 0.72);
+  --card-edge: rgba(10, 80, 90, 0.14);
+  --bg: radial-gradient(120% 80% at 80% -10%, #c9ece9 0%, transparent 60%), linear-gradient(180deg, #eef9f8 0%, #dff0ef 100%);
+  --band: rgba(11, 157, 144, 0.10);
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg) fixed, var(--abyss);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 22px;
+  padding: 20px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.btn {
+  border: 0;
+  border-radius: 14px;
+  padding: 12px 20px;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  min-height: 48px;
+}
+.btn:disabled { opacity: 0.5; cursor: default; }
+.muted { color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

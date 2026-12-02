@@ -1,0 +1,28 @@
+import { Routes } from '@angular/router';
+import { authGuard } from './core/session';
+
+export const routes: Routes = [
+  { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login), title: 'Anmelden' },
+  {
+    path: '',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/shell').then((m) => m.Shell),
+    children: [
+      { path: '', pathMatch: 'full', loadComponent: () => import('./pages/dashboard').then((m) => m.Dashboard), title: 'Übersicht' },
+      { path: 'verlauf', loadComponent: () => import('./pages/history').then((m) => m.HistoryPage), title: 'Temperaturverlauf' },
+      {
+        path: 'steuerung',
+        loadComponent: () => import('./pages/soon').then((m) => m.Soon),
+        title: 'Steuerung',
+        data: { heading: 'Steuerung', text: 'Heizstab, Filter, Licht, UV-C, Strömungspumpe und Fütterung folgen in Phase 3.' },
+      },
+      {
+        path: 'wasser',
+        loadComponent: () => import('./pages/soon').then((m) => m.Soon),
+        title: 'Wasser',
+        data: { heading: 'Wasserwerte', text: 'Messwerte, Wasserwechsel und Erinnerungen folgen in Phase 6 und 7.' },
+      },
+    ],
+  },
+  { path: '**', redirectTo: '' },
+];

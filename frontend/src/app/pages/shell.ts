@@ -1,0 +1,89 @@
+import { Component, inject } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ApiService } from '../core/api';
+import { Session, ThemeService } from '../core/session';
+
+@Component({
+  selector: 'app-shell',
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  template: `
+    <div class="layout">
+      <nav aria-label="Hauptnavigation">
+        <a class="brand" routerLink="/">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 36c7-7 14-7 21 0s14 7 21 0 7-4 10-3v21H6z" fill="currentColor" /></svg>
+          <span>{{ api.title() }}</span>
+        </a>
+        <ul>
+          @for (item of items; track item.path) {
+            <li>
+              <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.path === '/' }">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+                <span>{{ item.label }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+        <div class="tools">
+          <button type="button" (click)="theme.toggle()" [attr.aria-label]="theme.mode() === 'dark' ? 'Helles Design' : 'Dunkles Design'">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" /></svg>
+          </button>
+          @if (session.authRequired()) {
+            <button type="button" (click)="logout()" aria-label="Abmelden">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>
+            </button>
+          }
+        </div>
+      </nav>
+      <main><router-outlet /></main>
+    </div>
+  `,
+  styles: `
+    .layout { min-height: 100dvh; display: grid; grid-template-columns: 220px 1fr; }
+    nav { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 28px; padding: 28px 16px;
+      border-right: 1px solid var(--card-edge); }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none;
+      font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; padding: 0 10px; }
+    .brand svg { width: 30px; color: var(--accent); }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    li a { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; color: var(--muted);
+      text-decoration: none; font-weight: 500; }
+    li a svg, .tools svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    li a:hover { color: var(--text); }
+    li a.active { color: var(--text); background: var(--card); box-shadow: inset 3px 0 0 var(--accent); }
+    .tools { margin-top: auto; display: flex; gap: 8px; padding: 0 8px; }
+    .tools button { background: var(--card); border: 1px solid var(--card-edge); color: var(--muted); border-radius: 12px;
+      width: 44px; height: 44px; display: grid; place-items: center; }
+    .tools button:hover { color: var(--text); }
+    main { padding: 32px clamp(16px, 3vw, 40px) 48px; min-width: 0; }
+
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      nav { position: fixed; inset: auto 0 0 0; height: auto; flex-direction: row; align-items: center; z-index: 10;
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 4px; border-right: 0; border-top: 1px solid var(--card-edge);
+        background: var(--abyss); }
+      .brand, .tools { display: none; }
+      ul { flex: 1; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
+      li a { flex-direction: column; gap: 2px; font-size: 0.75rem; padding: 8px 4px; }
+      li a.active { box-shadow: none; color: var(--accent); background: transparent; }
+      main { padding: 20px 14px calc(96px + env(safe-area-inset-bottom)); }
+    }
+  `,
+})
+export class Shell {
+  api = inject(ApiService);
+  theme = inject(ThemeService);
+  session = inject(Session);
+  private router = inject(Router);
+
+  items = [
+    { path: '/', label: 'Übersicht', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
+    { path: '/verlauf', label: 'Verlauf', icon: 'M3 17l5-6 4 4 8-9' },
+    { path: '/steuerung', label: 'Steuerung', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
+    { path: '/wasser', label: 'Wasser', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
+  ];
+
+  logout() {
+    this.session.setToken(null);
+    this.router.navigateByUrl('/login');
+  }
+}
