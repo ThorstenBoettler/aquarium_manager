@@ -37,16 +37,19 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     @if (data(); as d) {
       <!-- ------------------------------------------------------ Allgemein -->
       <section class="card">
-        <button type="button" class="head" (click)="toggle('general')" [attr.aria-expanded]="open() === 'general'"><h2>Allgemein</h2><span class="sub">Becken, Strompreis, Standort</span></button>
+        <button type="button" class="head" (click)="toggle('general')" [attr.aria-expanded]="open() === 'general'"><h2>Allgemein</h2><span class="sub">Becken, Strom- und Wasserpreis, Standort</span></button>
         @if (open() === 'general') {
           <div class="grid">
             <label>Beckeninhalt (Liter) <input type="number" step="any" name="vol" [(ngModel)]="g.volume" /></label>
             <label>Strompreis (€ pro kWh) <input type="number" step="any" name="price" [(ngModel)]="g.price" /></label>
+            <label>Wasserpreis (€ pro m³) <input type="number" step="any" name="wprice" placeholder="z. B. 2,10" [(ngModel)]="g.waterPrice" /></label>
+            <label>Abwasserpreis (€ pro m³, optional) <input type="number" step="any" name="sprice" placeholder="z. B. 2,80" [(ngModel)]="g.sewagePrice" /></label>
             <label>Breitengrad <input type="number" step="any" name="lat" placeholder="z. B. 51.26" [(ngModel)]="g.lat" /></label>
             <label>Längengrad <input type="number" step="any" name="lon" placeholder="z. B. 9.42" [(ngModel)]="g.lon" /></label>
           </div>
+          <p class="muted hint">Wasser- und Abwasserpreis (zu finden auf der Wasserrechnung) werden für die Kosten jedes Wasserwechsels und die Gesamtkosten gebraucht. 1 m³ sind 1000 Liter. Der Abwasserpreis wird zum Wasserpreis addiert; wer keine Abwassergebühr nach Frischwassermaßstab zahlt, lässt ihn leer.</p>
           <p class="muted hint">Der Standort wird nur für Zeitpläne nach Sonnenauf- und -untergang gebraucht. Beide Felder leer lassen schaltet das ab. Koordinaten findest du z. B. per Rechtsklick in Online-Karten.</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'location'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'water', 'location'] }" />
         }
       </section>
 
@@ -338,7 +341,7 @@ export class SettingsPage implements OnInit {
 
   private fill(d: SettingsResponse) {
     const s = structuredClone(d.sections);
-    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, lat: s['location'].latitude, lon: s['location'].longitude };
+    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, lat: s['location'].latitude, lon: s['location'].longitude };
     this.t = { series: s['temperature_series'], limits: s['temperature_limits'], failsafe: s['failsafe'] };
     this.devices = Object.entries<any>(s['devices']).map(([key, v]) => ({
       key, isNew: false, name: v.name, switch_id: v.switch_id, confirm_off: v.confirm_off, schedulable: v.schedulable,
@@ -408,6 +411,7 @@ export class SettingsPage implements OnInit {
     return (async () => {
       await this.put('tank', { volume_l: this.g.volume });
       await this.put('electricity', { price_eur_kwh: this.g.price });
+      await this.put('water', { price_eur_m3: this.g.waterPrice, sewage_eur_m3: this.g.sewagePrice });
       await this.put('location', { latitude: this.g.lat, longitude: this.g.lon });
     })();
   }

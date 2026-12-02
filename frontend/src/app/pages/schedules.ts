@@ -105,36 +105,46 @@ interface Draft extends ScheduleDraft { id?: number }
 
           @for (sl of d.slots; track $index; let i = $index) {
             <div class="slot">
-            <div class="tfield">
-              <label>Ein
-                <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" aria-label="Einschaltzeit-Art">
-                  <option value="fixed">Uhrzeit</option>
-                  @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
-                  @if (locationSet() || sl.start_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
-                </select>
-              </label>
-              @if (sl.start_mode === 'fixed') {
-                <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required aria-label="Einschaltzeit" />
-              } @else {
-                <label class="off">Versatz in Minuten <input type="number" step="5" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
+              @let sunS = locationSet() || sl.start_mode !== 'fixed';
+              @let sunE = locationSet() || sl.end_mode !== 'fixed';
+              <div class="tfield">
+                @if (sunS) {
+                  <label>Ein
+                    <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" aria-label="Einschaltzeit-Art">
+                      <option value="fixed">Uhrzeit</option>
+                      @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
+                      @if (locationSet() || sl.start_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                    </select>
+                  </label>
+                }
+                @if (sl.start_mode === 'fixed') {
+                  <label>{{ sunS ? 'Uhrzeit' : 'Ein' }} <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
+                } @else {
+                  <label class="off">Versatz in Minuten <input type="number" step="5" inputmode="numeric" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
+                }
+              </div>
+              <div class="tfield">
+                @if (sunE) {
+                  <label>Aus
+                    <select [name]="'em' + i" [(ngModel)]="sl.end_mode" aria-label="Ausschaltzeit-Art">
+                      <option value="fixed">Uhrzeit</option>
+                      @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
+                      @if (locationSet() || sl.end_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                    </select>
+                  </label>
+                }
+                @if (sl.end_mode === 'fixed') {
+                  <label>{{ sunE ? 'Uhrzeit' : 'Aus' }} <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
+                } @else {
+                  <label class="off">Versatz in Minuten <input type="number" step="5" inputmode="numeric" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
+                }
+              </div>
+              @if (d.slots.length > 1 || (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start)) {
+                <div class="slotfoot">
+                  @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
+                  @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" aria-label="Zeitfenster entfernen">Entfernen</button> }
+                </div>
               }
-            </div>
-            <div class="tfield">
-              <label>Aus
-                <select [name]="'em' + i" [(ngModel)]="sl.end_mode" aria-label="Ausschaltzeit-Art">
-                  <option value="fixed">Uhrzeit</option>
-                  @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
-                  @if (locationSet() || sl.end_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
-                </select>
-              </label>
-              @if (sl.end_mode === 'fixed') {
-                <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required aria-label="Ausschaltzeit" />
-              } @else {
-                <label class="off">Versatz in Minuten <input type="number" step="5" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
-              }
-            </div>
-              @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" aria-label="Zeitfenster entfernen">Entfernen</button> }
-              @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
             </div>
           }
           @if (d.slots.length < 6) {
@@ -185,15 +195,20 @@ interface Draft extends ScheduleDraft { id?: number }
       border: 1px solid var(--card-edge); background: transparent; color: var(--muted); }
     .days button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
     .presets { display: flex; gap: 16px; }
-    .slot { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
-    .tfield { display: grid; gap: 6px; }
-    .tfield input { width: 100%; }
+    /* Zwei gleich breite Spalten; minmax(0, 1fr) verhindert, dass die Zeitfelder auf dem Handy überlappen */
+    .slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--card-edge); }
+    .slot:first-of-type { border-top: 0; }
+    .slotfoot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .tfield { display: grid; gap: 6px; min-width: 0; }
+    .tfield label { min-width: 0; }
+    .tfield input, .tfield select { width: 100%; min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; }
+    .tfield input[type='time'] { display: block; text-align: left; }
     .tfield .off { font-size: 0.8rem; }
+    .tiny { font-size: 0.8rem; }
     select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
     select option { background: var(--deep); color: var(--text); }
     .sun { margin: 0 0 14px; }
     .sun a { color: var(--accent); }
-    .tiny { font-size: 0.8rem; padding-bottom: 12px; }
     .err { margin: 0; color: var(--alarm); }
     .buttons { display: flex; gap: 10px; }
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }

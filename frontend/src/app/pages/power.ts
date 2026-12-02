@@ -12,7 +12,6 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
   selector: 'app-power',
   imports: [EChart],
   template: `
-    <h1>Strom</h1>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
     @if (ov(); as o) {
       @if (o.demo) { <p class="alert warn">Demo-Modus: Die Werte sind simuliert.</p> }

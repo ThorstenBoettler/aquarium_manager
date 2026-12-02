@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -200,7 +200,12 @@ def init_db() -> None:
     cfg = get_config()
     with session() as s:
         _apply_defaults(s)
-    if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan anlegen
+    if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan und Wasserwechsel anlegen
+        with session() as s:
+            if not s.scalars(select(WaterChange)).first():
+                now = datetime.utcnow().replace(hour=10, minute=0, second=0, microsecond=0)
+                for w in range(1, 40):
+                    s.add(WaterChange(time=now - timedelta(days=7 * w + 1), liters=112.5, percent=25.0, note="Demo"))
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

@@ -98,6 +98,11 @@ scheduler:
 # Auch die Strömungspumpe kann power/energy bekommen, falls sie einen eigenen Zähler hat.
 electricity_price_eur_kwh: 0.35
 
+# Wasserpreise für die Kosten der Wasserwechsel und die Gesamtkosten (Wasserrechnung; 1 m³ = 1000 Liter)
+water:
+  price_eur_m3:           # Frischwasser, z. B. 2.10
+  sewage_eur_m3:          # Abwasser (optional, wird addiert), z. B. 2.80
+
 # ---------------------------------------------------------------- Phase 6
 tank:
   volume_l: 450             # Beckeninhalt (Standard 450 l): die App rechnet Liter und Prozent beim Wasserwechsel um

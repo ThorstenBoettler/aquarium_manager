@@ -13,7 +13,14 @@ export const routes: Routes = [
       { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'Steuerung' },
       { path: 'zeitplaene', loadComponent: () => import('./pages/schedules').then((m) => m.SchedulesPage), title: 'Zeitpläne' },
       { path: 'einstellungen', loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage), title: 'Einstellungen' },
-      { path: 'strom', loadComponent: () => import('./pages/power').then((m) => m.PowerPage), title: 'Strom' },
+      {
+        path: 'strom',
+        loadComponent: () => import('./pages/power-shell').then((m) => m.PowerShell),
+        children: [
+          { path: '', loadComponent: () => import('./pages/power').then((m) => m.PowerPage), title: 'Strom' },
+          { path: 'kosten', loadComponent: () => import('./pages/costs').then((m) => m.CostsPage), title: 'Gesamtkosten' },
+        ],
+      },
       { path: 'protokoll', loadComponent: () => import('./pages/log').then((m) => m.LogPage), title: 'Schaltprotokoll' },
       {
         path: 'wasser',

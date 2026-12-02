@@ -284,3 +284,23 @@ aquarium.heim.lan {
 
 - Hintergrundverlauf: eine feste Ebene statt wiederholtem Hintergrundbild, dadurch kein harter Farbschnitt mehr beim Scrollen auf dem Smartphone.
 - Wochentags-Kreise im Zeitplan-Editor sind exakt zentriert und passen auf schmalen Displays in eine Reihe.
+
+
+## Wasserkosten und Gesamtkosten (Version 1.2)
+
+- **Preise:** Einstellungen > Allgemein: Wasserpreis (€ pro m³) und optional Abwasserpreis. Beides wird addiert; 1 m³ = 1000 Liter.
+- **Wasserwechsel:** Im Formular steht live „Wasserkosten dieses Wechsels“, in der Historie die Kosten je Eintrag.
+  Einträge nur mit Prozent werden über den Beckeninhalt in Liter umgerechnet; Einträge ohne jede Mengenangabe können nicht berechnet werden
+  (die Seite weist darauf hin).
+- **Gesamtkosten:** Strom & Kosten > „Gesamtkosten“: Heute, 7 Tage, Monat, 30 Tage, Jahr, dazu Kosten pro Monat (12 Monate),
+  die Aufteilung nach Geräten und ein frei wählbarer Zeitraum (bis rund 13 Monate zurück). Strom kommt aus den Energiezählern,
+  Wasser aus den Wasserwechseln.
+- Es gilt immer der aktuell eingestellte Preis, auch rückwirkend. Preisänderungen werden nicht historisiert.
+- Nicht enthalten: Salz, Wasseraufbereiter und andere Betriebskosten.
+
+## Zeitplan-Editor und Salzrechner (Korrekturen in Version 1.2)
+
+- Die Zeitfelder im Zeitplan-Editor stehen in zwei gleich breiten Spalten und überlappen auf schmalen Displays nicht mehr.
+  Die Auswahl „Uhrzeit / Sonnenaufgang / Sonnenuntergang“ erscheint nur, wenn ein Standort eingetragen ist.
+- Der Salzrechner hat ein eigenes Feld für die Wechselmenge, Schnellwahl in Prozent vom Beckeninhalt und einen Knopf „Berechnen“.
+  Fehlen Angaben (Leitungswasser, Salz-Dosierung, KH/GH-Messung), nennt er genau, was fehlt.

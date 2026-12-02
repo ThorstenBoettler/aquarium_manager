@@ -14,6 +14,7 @@ from sqlalchemy import select
 from . import auth
 from .config import get_config
 from .db import WaterChange, WaterParameter, get_setting, session, set_setting
+from .costs import water_price_per_m3
 from .water import get_store, reminder, value_status
 
 log = logging.getLogger("aquarium.water")
@@ -212,7 +213,10 @@ class SettingsIn(BaseModel):
 
 
 def _change_out(c: WaterChange) -> dict:
-    return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note}
+    per_m3 = water_price_per_m3()
+    liters = c.liters or (get_config().tank.volume_l * c.percent / 100 if c.percent and get_config().tank.volume_l else None)
+    return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note,
+            "cost": round(liters / 1000 * per_m3, 4) if liters and per_m3 is not None else None}
 
 
 @router.get("/changes")
@@ -223,6 +227,7 @@ def changes(limit: int = Query(100, ge=1, le=500)):
     last = _ms(rows[0].time) if rows else None
     return {
         "volume_l": get_config().tank.volume_l,
+        "price_per_m3": water_price_per_m3(),
         "interval_days": interval,
         "reminder": reminder(last, interval),
         "changes": [_change_out(c) for c in rows],

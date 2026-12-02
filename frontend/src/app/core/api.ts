@@ -93,8 +93,8 @@ export interface WaterSeries {
   points: [number, number][]; stats: Stats | null;
 }
 export interface WaterEntry { key: string; name: string; t: number; value: number }
-export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string }
-export interface WaterChanges { volume_l: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
+export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null }
+export interface WaterChanges { volume_l: number | null; price_per_m3: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
 export interface ReminderItem {
   kind: 'measure' | 'water_change'; key: string; name: string; last: number | null; interval_days: number | null;
   due: number | null; state: 'ok' | 'soon' | 'overdue'; never: boolean;
@@ -170,6 +170,8 @@ export class ApiService {
   pushSubscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Observable<unknown> { return this.http.post('/api/push/subscribe', sub); }
   pushUnsubscribe(endpoint: string): Observable<unknown> { return this.http.post('/api/push/unsubscribe', { endpoint }); }
   pushTest(): Observable<{ sent: number }> { return this.http.post<{ sent: number }>('/api/push/test', {}); }
+  costsOverview(): Observable<CostsOverview> { return this.http.get<CostsOverview>('/api/costs/overview'); }
+  costsRange(start: string, end: string): Observable<CostSummary> { return this.http.get<CostSummary>('/api/costs/range', { params: { start, end } }); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },
@@ -197,3 +199,17 @@ export interface SettingsResponse {
 }
 export interface TestResult { ok: boolean; value?: unknown; age_min?: number; error?: string }
 export interface PushConfig { public_key: string; subscriptions: number; this_device: boolean; contact_set: boolean }
+
+// ---- Kosten ----
+export interface CostSummary {
+  from: string; to: string; days: number; total: number;
+  electricity: { kwh: number; cost: number; devices: { key: string; name: string; kwh: number; cost: number }[] };
+  water: { liters: number; cost: number | null; changes: number };
+}
+export interface CostMonth { month: string; electricity_cost: number; kwh: number; water_cost: number | null; liters: number; total: number }
+export interface CostsOverview {
+  prices: { electricity_kwh: number; water_m3: number | null; sewage_m3: number | null; water_total_m3: number | null };
+  periods: Record<'today' | 'week' | 'month' | 'last30' | 'year', CostSummary>;
+  months: CostMonth[];
+  unknown_changes: number; has_power: boolean; demo: boolean;
+}
