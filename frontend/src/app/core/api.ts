@@ -41,6 +41,8 @@ export interface PumpInfo { name: string; speed: number | null; min: number; max
 export interface FeedingInfo { active: boolean | null; remaining_s: number | null }
 export interface Controls {
   devices: DeviceInfo[]; pump: PumpInfo | null; feeding: FeedingInfo | null;
+  waterchange: { active: boolean | null; since: number | null } | null;
+  failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null };
   iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
 }
 export interface TimelineRow {
@@ -115,6 +117,7 @@ export class ApiService {
   controls(): Observable<Controls> { return this.http.get<Controls>('/api/controls'); }
   setDevice(key: string, on: boolean): Observable<Controls> { return this.http.post<Controls>(`/api/devices/${key}/state`, { on }); }
   setPump(percent: number): Observable<Controls> { return this.http.post<Controls>('/api/pump/speed', { percent }); }
+  waterchangeMode(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/waterchange', { start }); }
   feeding(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/feeding', { start }); }
   timeline(range: string): Observable<Timeline> { return this.http.get<Timeline>('/api/log/timeline', { params: { range } }); }
   events(range: string, device: string): Observable<LogEvent[]> {

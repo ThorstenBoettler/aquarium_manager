@@ -17,6 +17,14 @@ import { TempChart } from '../ui/temp-chart';
     @for (a of data()?.alerts ?? []; track a.text) {
       <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
     }
+    @if (controls.data(); as c) {
+      @if (c.failsafe.tripped) {
+        <p class="alert alarm" role="alert">Sicherheitsabschaltung aktiv: Der Heizstab ist {{ c.failsafe.reason === 'no_data' ? 'wegen fehlender Temperaturwerte' : 'wegen Übertemperatur (' + fmtN(c.failsafe.temp ?? 0) + ' °C)' }} gesperrt, bis die Temperatur wieder unter {{ fmtN(c.failsafe.release) }} °C liegt.</p>
+      }
+      @if (c.waterchange?.active) {
+        <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">Wasserwechsel-Modus ist aktiv{{ longWc(c.waterchange?.since ?? null) ? ' seit über 2 Stunden. Vergessen zu beenden?' : '.' }} <a routerLink="/wasser/wechsel">Zum Wasserwechsel</a></p>
+      }
+    }
     @for (a of reminders.data()?.alerts ?? []; track a.text) {
       <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
     }
@@ -100,7 +108,7 @@ import { TempChart } from '../ui/temp-chart';
         }
       </section>
     } @else if (!failed()) {
-      <p class="muted">Lade Messwerte …</p>
+      <div class="skeleton tall" aria-label="Lade Messwerte"></div><div class="skeleton"></div>
     }
   `,
   styles: `
@@ -109,6 +117,7 @@ import { TempChart } from '../ui/temp-chart';
     .alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: var(--card);
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
+    .alert a { color: var(--accent); }
     .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank chart' 'tank devices' 'tank power'; align-items: start; }
     .tank { grid-area: tank; text-align: center; }
     .stats { grid-area: stats; }
@@ -174,6 +183,8 @@ export class Dashboard implements OnInit {
     const n = items.find((i) => i.state === 'ok');
     return n ? ` Als Nächstes: ${n.name} (${remText(n as never).toLowerCase()}).` : '';
   }
+
+  longWc(since: number | null) { return since !== null && Date.now() - since > 2 * 3600_000; }
 
   trendText(trend: string, perHour: number) {
     if (trend === 'steady') return 'Temperatur stabil';

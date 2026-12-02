@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 
 from . import api_control, api_power, api_schedules, api_water, auth
 from .db import init_db
+from .failsafe import get_failsafe
 from .schedules import get_scheduler
 from .controls import get_controls
 from .config import get_config, get_secrets
@@ -25,6 +27,11 @@ async def lifespan(_: FastAPI):
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run())]
+    if get_config().failsafe.enabled:
+        if get_config().failsafe.device not in get_config().devices:
+            log.error("Failsafe: Gerät %s nicht in devices – Failsafe inaktiv", get_config().failsafe.device)
+        else:
+            tasks.append(asyncio.create_task(get_failsafe().run()))
     yield
     for t in tasks:
         t.cancel()
@@ -189,8 +196,12 @@ def _mount_frontend() -> None:
             raise HTTPException(404)
         candidate = (root / path).resolve()
         if path and candidate.is_file() and root in candidate.parents:
-            return FileResponse(candidate)
-        return FileResponse(index)
+            headers = {"Cache-Control": "no-cache"}
+            if re.search(r"-[A-Za-z0-9_]{8}\.(js|css)$", candidate.name):  # Dateien mit Hash im Namen
+                headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+            media = "application/manifest+json" if candidate.suffix == ".webmanifest" else None
+            return FileResponse(candidate, media_type=media, headers=headers)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 _mount_frontend()

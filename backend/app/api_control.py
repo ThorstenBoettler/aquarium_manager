@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import auth
-from .controls import get_controls
+from .controls import Blocked, get_controls
 from .temperature import PRESETS
 
 log = logging.getLogger("aquarium.api")
@@ -26,6 +26,10 @@ class PumpBody(BaseModel):
 
 
 class FeedBody(BaseModel):
+    start: bool
+
+
+class WaterchangeBody(BaseModel):
     start: bool
 
 
@@ -48,6 +52,8 @@ async def set_device(key: str, body: DeviceBody):
         raise HTTPException(404, "Unbekanntes Gerät")
     try:
         await c.set_device(key, body.on)
+    except Blocked as e:
+        raise HTTPException(409, str(e))
     except httpx.HTTPError as e:
         raise _io_error(e)
     return c.snapshot()
@@ -72,6 +78,18 @@ async def feeding(body: FeedBody):
         raise HTTPException(404, "Keine Fütterung konfiguriert")
     try:
         await c.feeding(body.start)
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+@router.post("/waterchange")
+async def waterchange(body: WaterchangeBody):
+    c = get_controls()
+    if not c.cfg.waterchange:
+        raise HTTPException(404, "Kein Wasserwechsel-Modus konfiguriert")
+    try:
+        await c.waterchange(body.start)
     except httpx.HTTPError as e:
         raise _io_error(e)
     return c.snapshot()

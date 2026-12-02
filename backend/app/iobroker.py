@@ -82,6 +82,10 @@ class DemoIoBroker:
         self.values[self.pump_id] = 60
         self.changed[self.pump_id] = now - 3600
         self.feed = cfg.feeding
+        self.wc = cfg.waterchange
+        if self.wc:
+            self.values[self.wc.active_id] = False
+            self.changed[self.wc.active_id] = now - 7200
         self.feed_started: float | None = None
 
     def _feed_remaining(self) -> int:
@@ -98,6 +102,8 @@ class DemoIoBroker:
                 val = self._feed_remaining()
             elif i == self.feed.trigger_id:
                 val = self._feed_remaining() > 0
+            elif self.wc and i == self.wc.trigger_id:
+                val = self.values.get(self.wc.active_id, False)
             else:
                 val = self.values.get(i)
             out[i] = {"val": val, "lc": int(self.changed.get(i, time.time()) * 1000), "ack": True}
@@ -108,5 +114,7 @@ class DemoIoBroker:
             self.feed_started = time.time() if value else None
             self.changed[self.feed.active_id] = time.time()
             return
+        if self.wc and state_id == self.wc.trigger_id:
+            state_id = self.wc.active_id
         self.values[state_id] = value
         self.changed[state_id] = time.time()

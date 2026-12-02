@@ -28,6 +28,7 @@ export class ControlStore {
   toggle(key: string, on: boolean) { this.run(key, this.api.setDevice(key, on)); }
   setSpeed(percent: number) { this.run('pump', this.api.setPump(percent)); }
   feed(start: boolean) { this.run('feeding', this.api.feeding(start)); }
+  waterchange(start: boolean) { this.run('waterchange', this.api.waterchangeMode(start)); }
 
   private apply(c: Controls) {
     this.data.set(c);

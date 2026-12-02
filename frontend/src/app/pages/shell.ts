@@ -1,6 +1,7 @@
 import { Component, DestroyRef, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api';
+import { Connection } from '../core/connection';
 import { ReminderStore } from '../core/reminders';
 import { Session, ThemeService } from '../core/session';
 
@@ -36,7 +37,12 @@ import { Session, ThemeService } from '../core/session';
           }
         </div>
       </nav>
-      <main><router-outlet /></main>
+      <main>
+        @if (conn.down()) {
+          <p class="offline" role="status">Keine Verbindung zum Server. Die angezeigten Werte sind evtl. nicht aktuell. <button type="button" (click)="reload()">Neu laden</button></p>
+        }
+        <router-outlet />
+      </main>
     </div>
   `,
   styles: `
@@ -58,6 +64,8 @@ import { Session, ThemeService } from '../core/session';
     .tools button { background: var(--card); border: 1px solid var(--card-edge); color: var(--muted); border-radius: 12px;
       width: 44px; height: 44px; display: grid; place-items: center; }
     .tools button:hover { color: var(--text); }
+    .offline { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
+    .offline button { margin-left: 8px; background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px; min-height: 32px; }
     main { padding: 32px clamp(16px, 3vw, 40px) 48px; min-width: 0; }
 
     @media (max-width: 860px) {
@@ -79,6 +87,7 @@ export class Shell {
   theme = inject(ThemeService);
   session = inject(Session);
   reminders = inject(ReminderStore);
+  conn = inject(Connection);
   private destroyRef = inject(DestroyRef);
   private router = inject(Router);
 
@@ -93,6 +102,8 @@ export class Shell {
   ];
 
   constructor() { this.reminders.watch(this.destroyRef); }
+
+  reload() { location.reload(); }
 
   logout() {
     this.session.setToken(null);

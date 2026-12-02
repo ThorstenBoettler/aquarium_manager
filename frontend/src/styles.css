@@ -76,3 +76,26 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- Bewegung: sanftes Einblenden, Lade-Skelett (bei reduzierter Bewegung abgeschaltet) ---- */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.card { animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.grid > .card:nth-child(2), .tiles > :nth-child(2) { animation-delay: 60ms; }
+.grid > .card:nth-child(3), .tiles > :nth-child(3) { animation-delay: 120ms; }
+.grid > .card:nth-child(4), .tiles > :nth-child(4) { animation-delay: 180ms; }
+.grid > .card:nth-child(n + 5), .tiles > :nth-child(n + 5) { animation-delay: 240ms; }
+main > :not(router-outlet) { animation: rise 0.35s ease both; }
+.btn { transition: transform 0.12s, opacity 0.2s; }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.skeleton { height: 120px; border-radius: 22px; margin-bottom: 18px; border: 1px solid var(--card-edge);
+  background: linear-gradient(90deg, var(--card) 25%, rgba(127, 190, 195, 0.18) 50%, var(--card) 75%); background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite; }
+.skeleton.tall { height: 320px; }
+
+/* ---- Kleine Displays und Statusleiste im installierten Modus ---- */
+body { padding-top: env(safe-area-inset-top); }
+@media (max-width: 380px) {
+  body { font-size: 15px; }
+  .card { padding: 16px; border-radius: 18px; }
+}

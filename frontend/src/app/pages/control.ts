@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
       @if (!c.iobroker_ok) {
         <p class="alert alarm" role="alert">ioBroker ist nicht erreichbar. Die angezeigten Zustände sind nicht aktuell. URL und Zugangsdaten in der config.yaml prüfen.</p>
       }
+      @if (c.failsafe.tripped) { <p class="alert alarm" role="alert">Sicherheitsabschaltung aktiv: Der Heizstab ist gesperrt, bis die Temperatur wieder unter {{ c.failsafe.release }} °C liegt.</p> }
       @if (c.log_error) { <p class="alert">{{ c.log_error }}</p> }
       @if (c.demo) { <p class="alert">Demo-Modus: Es werden keine echten Geräte geschaltet.</p> }
     }

@@ -89,7 +89,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
     .alert { padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .alert.warn { border-color: var(--warn); }
     .card { margin-bottom: 18px; }
-    .tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 18px; }
+    .tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-bottom: 18px; }
     .tile { display: grid; gap: 2px; padding: 16px; margin: 0; }
     .tile strong { font-family: var(--font-display); font-size: 1.9rem; letter-spacing: -0.02em; }
     .tile small { font-size: 0.95rem; font-weight: 500; color: var(--muted); }

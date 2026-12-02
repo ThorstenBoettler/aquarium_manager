@@ -114,7 +114,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
     .when { max-width: 260px; }
     .err { margin: 0; color: var(--alarm); }
     .small { font-size: 0.85rem; margin: 8px 0 0; }
-    .tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin-bottom: 18px; }
+    .tiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin-bottom: 18px; }
     .tile { display: grid; gap: 2px; text-align: left; padding: 14px 16px; margin: 0; cursor: pointer; color: var(--text);
       border-left: 5px solid var(--card-edge); }
     .tile[data-status='ok'] { border-left-color: var(--accent); }

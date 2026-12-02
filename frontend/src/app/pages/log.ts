@@ -153,7 +153,7 @@ export class LogPage implements OnInit {
   hours(s: number) { return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} Std.`; }
   share(s: number, tl: Timeline) { return `${Math.round((s * 1000 / (tl.end - tl.start)) * 100)} %`; }
   verb(e: LogEvent) {
-    if (e.device === 'feeding') return e.on ? 'gestartet' : 'beendet';
+    if (e.device === 'feeding' || e.device === 'waterchange') return e.on ? 'gestartet' : 'beendet';
     return e.on ? 'eingeschaltet' : 'ausgeschaltet';
   }
 }

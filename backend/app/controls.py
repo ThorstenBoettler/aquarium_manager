@@ -16,6 +16,12 @@ from .iobroker import Backend, DemoIoBroker, IoBroker
 
 log = logging.getLogger("aquarium.controls")
 FEEDING = "feeding"
+WATERCHANGE = "waterchange"
+
+
+class Blocked(Exception):
+    """Befehl wurde durch die Sicherheitsabschaltung abgelehnt."""
+
 ACTION_WINDOW_S = 30  # Statuswechsel bis 30 s nach einem App-Befehl gelten als "App"
 
 
@@ -38,6 +44,8 @@ class Controls:
         self.pump_speed: float | None = None
         self.feed_active: bool | None = None
         self.feed_remaining: int | None = None
+        self.wc_active: bool | None = None
+        self.wc_changed: int | None = None
         self.io_ok = False
         self.log_error: str | None = None
         self.updated = 0.0
@@ -55,6 +63,8 @@ class Controls:
         if self.cfg.feeding:
             ids["feed_active"] = self.cfg.feeding.active_id
             ids["feed_remaining"] = self.cfg.feeding.remaining_id
+        if self.cfg.waterchange:
+            ids["wc_active"] = self.cfg.waterchange.active_id
         return ids
 
     async def refresh(self) -> None:
@@ -90,6 +100,12 @@ class Controls:
                     self.feed_remaining = None
                 if self.feed_active is not None:
                     known[FEEDING] = self.feed_active
+            if self.cfg.waterchange:
+                w = get("wc_active")
+                self.wc_active = _bool(w["val"]) if w else None
+                self.wc_changed = w.get("lc") if w else None
+                if self.wc_active is not None:
+                    known[WATERCHANGE] = self.wc_active
             await self._detect_changes(known)
 
     async def _detect_changes(self, known: dict[str, bool]) -> None:
@@ -154,6 +170,10 @@ class Controls:
     # --------------------------------------------------------- Schreiben
     async def set_device(self, key: str, on: bool, source: str = "app") -> None:
         dev = self.cfg.devices[key]
+        from .failsafe import get_failsafe
+
+        if on and source != "failsafe" and get_failsafe().blocks(key):
+            raise Blocked("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden.")
         self._actions[key] = (time.time(), source, on)
         await self.io.set(dev.switch_id, on)
         await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
@@ -180,6 +200,19 @@ class Controls:
         await self.refresh()
         return True
 
+    async def waterchange(self, start: bool) -> bool:
+        """Wasserwechsel-Modus starten/beenden. False, wenn nichts zu tun war."""
+        wc = self.cfg.waterchange
+        assert wc
+        await self.refresh()
+        if self.wc_active is not None and self.wc_active == start:
+            return False
+        self._actions[WATERCHANGE] = (time.time(), "app", start)
+        await self.io.set(wc.trigger_id, start)
+        await asyncio.sleep(0.8)
+        await self.refresh()
+        return True
+
     # ----------------------------------------------------------- Ansicht
     def snapshot(self) -> dict:
         cfg = self.cfg
@@ -192,11 +225,19 @@ class Controls:
             "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
             if cfg.pump else None,
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
+            "waterchange": {"active": self.wc_active, "since": self.wc_changed} if cfg.waterchange else None,
+            "failsafe": self._failsafe(),
             "iobroker_ok": self.io_ok,
             "log_error": self.log_error,
             "demo": cfg.app.demo,
             "server_time": int(time.time() * 1000),
         }
+
+    @staticmethod
+    def _failsafe() -> dict:
+        from .failsafe import get_failsafe
+
+        return get_failsafe().snapshot()
 
     @staticmethod
     def _sched(key: str) -> dict | None:
@@ -209,6 +250,8 @@ class Controls:
         n = {k: d.name for k, d in self.cfg.devices.items()}
         if self.cfg.feeding:
             n[FEEDING] = "Fütterung"
+        if self.cfg.waterchange:
+            n[WATERCHANGE] = "Wasserwechsel-Modus"
         return n
 
     async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:

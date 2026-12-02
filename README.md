@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 7**
+**Stand: Phase 1 bis 8 (Konzept vollständig umgesetzt)**
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -20,7 +20,9 @@ Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, 
   Parameter und Sollbereiche in der App verwalten
 - **Erinnerungen (Phase 7):** Karte „Fälligkeiten“ auf dem Dashboard (Messungen und Wasserwechsel),
   Warnbanner bei Wasserwerten außerhalb des Bereichs, rotes Badge am Menüpunkt „Wasser“ bei überfälligen Aufgaben
-- Noch offen: Feinschliff, PWA/Installierbarkeit, Animationen (8)
+- **Wasserwechsel-Modus:** Knopf unter Wasser > Wasserwechsel startet/beendet den Modus in ioBroker (kein Timer)
+- **Feinschliff (Phase 8):** installierbar als App (PWA), sanfte Animationen, Lade-Skelett, Hinweis bei
+  verlorener Verbindung, optimierte Kacheln für kleine Displays, optionaler Heizstab-Failsafe
 
 ## Erinnerungen
 
@@ -89,7 +91,7 @@ cat > /tmp/demo.yaml <<'YAML'
 app: { demo: true }
 auth: { mode: none }
 YAML
-AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --port 8080
+AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
 ```
 
 Dann `http://localhost:8080` öffnen. Der Ordner `frontend/dist` ist bereits gebaut beigelegt.
@@ -156,3 +158,34 @@ config/     Beispiel-config.yaml und aquarium.env
 deploy/     systemd-Service und install.sh
 scripts/    hash_pin.py, build_frontend.sh
 ```
+
+
+## Wasserwechsel-Modus
+
+- Datenpunkte in der `config.yaml` unter `waterchange`: `trigger_id` (Schalter) und `active_id` (Status).
+- Der Knopf schreibt `true` (starten) bzw. `false` (beenden) in den Trigger und prüft vorher den Status,
+  damit nichts doppelt ausgelöst wird. Es gibt keinen Timer: Der Modus läuft, bis du ihn beendest.
+- Das Dashboard zeigt ein Banner, solange der Modus aktiv ist, und fragt nach 2 Stunden, ob du das Beenden vergessen hast.
+- Start und Ende stehen im Schaltprotokoll. Das Eintragen der Menge (Liter/Prozent) bleibt ein getrennter Schritt.
+
+## Als App installieren (PWA)
+
+- **iPhone/iPad (Safari):** Teilen > „Zum Home-Bildschirm“. **Android (Chrome):** Menü > „Zum Startbildschirm“ bzw. „App installieren“.
+  Die App öffnet danach ohne Browserleiste.
+- Der Service Worker (App-Hülle offline, nie die API) funktioniert nur über **HTTPS** oder `localhost`. Im Heimnetz über
+  reines `http://<LXC-IP>:8080` funktioniert das Hinzufügen zum Home-Bildschirm, aber ohne Offline-Hülle.
+  Wer HTTPS möchte, setzt einen Reverse Proxy davor (z. B. Caddy oder Nginx Proxy Manager mit lokalem Zertifikat).
+- Änderungen am Frontend erscheinen nach dem Neuladen automatisch; `index.html` und der Service Worker werden nie dauerhaft zwischengespeichert.
+
+## Failsafe für den Heizstab (optional)
+
+Standardmäßig **aus** (`failsafe.enabled: false`). Aktiviert prüft die App alle 30 Sekunden die Temperatur:
+
+- ab `max_temp` wird der Heizstab ausgeschaltet und gesperrt (auch gegen Zeitpläne, die App und Schalten von außen);
+- freigegeben wird er erst wieder unterhalb `release_temp` (Hysterese gegen ständiges Schalten);
+- optional `off_if_no_data_min`: auch abschalten, wenn so lange kein Temperaturwert kommt (z. B. Sensorausfall);
+- Meldung als Banner auf Dashboard und Steuerung; im Schaltprotokoll mit Quelle „Sicherheit“.
+
+**Wichtig:** Das ist eine zusätzliche Absicherung. Sie läuft nur, solange die App, die InfluxDB und ioBroker laufen.
+Der eigentliche Schutz gehört in die Hardware (Heizstab-Thermostat) und direkt in den Shelly bzw. ein ioBroker-Skript.
+Teste den Failsafe einmal gezielt, indem du `max_temp` kurz knapp unter die aktuelle Temperatur setzt.

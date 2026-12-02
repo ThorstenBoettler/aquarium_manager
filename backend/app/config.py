@@ -87,6 +87,21 @@ class FeedingCfg(BaseModel):
     remaining_id: str
 
 
+class WaterchangeCfg(BaseModel):
+    trigger_id: str  # true = Wasserwechsel-Modus starten, false = beenden
+    active_id: str   # Status (wird nicht automatisch zurückgesetzt, kein Timer)
+
+
+class FailsafeCfg(BaseModel):
+    """Zusätzliche Software-Absicherung des Heizstabs. Ersetzt NICHT den Hardware-Schutz (Thermostat/Shelly/ioBroker)."""
+    enabled: bool = False
+    device: str = "heater"           # Schlüssel in "devices"
+    max_temp: float = 28.0           # ab hier wird abgeschaltet
+    release_temp: float = 27.5       # erst darunter ist der Heizstab wieder freigegeben
+    off_if_no_data_min: int | None = None  # Messwert so lange fehlt -> abschalten (leer = aus)
+    interval_s: int = 30
+
+
 class SchedulerCfg(BaseModel):
     interval_s: int = 30  # so oft wird Soll- mit Ist-Zustand abgeglichen
     # true: Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt.
@@ -105,6 +120,8 @@ class Config(BaseModel):
     devices: dict[str, DeviceCfg] = Field(default_factory=dict)
     pump: PumpCfg | None = None
     feeding: FeedingCfg | None = None
+    waterchange: WaterchangeCfg | None = None
+    failsafe: FailsafeCfg = FailsafeCfg()
     scheduler: SchedulerCfg = SchedulerCfg()
     electricity_price_eur_kwh: float = 0.35
     tank: TankCfg = TankCfg()
@@ -141,6 +158,7 @@ def get_config() -> Config:
         if not cfg.devices:
             cfg.devices = dict(DEMO_DEVICES)
         cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump", power=MeterCfg(measurement="demo"))
+        cfg.waterchange = cfg.waterchange or WaterchangeCfg(trigger_id="demo.wc.trigger", active_id="demo.wc.active")
         cfg.feeding = cfg.feeding or FeedingCfg(trigger_id="demo.feed.trigger", active_id="demo.feed.active", remaining_id="demo.feed.remaining")
     return cfg
 

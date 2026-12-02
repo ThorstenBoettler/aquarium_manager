@@ -98,3 +98,18 @@ electricity_price_eur_kwh: 0.35
 # ---------------------------------------------------------------- Phase 6
 tank:
   volume_l: 450             # Beckeninhalt (Standard 450 l): die App rechnet Liter und Prozent beim Wasserwechsel um
+
+# ---------------------------------------------------------------- Phase 8
+# Wasserwechsel-Modus (Wasser > Wasserwechsel): Start/Beenden per Knopf, ohne Timer.
+waterchange:
+  trigger_id: 0_userdata.0.Aquarium.waterchange.waterchange_trigger   # true = starten, false = beenden
+  active_id:  0_userdata.0.Aquarium.waterchange.waterchange_active    # Status, wird nicht automatisch zurückgesetzt
+
+# Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur (standardmäßig AUS).
+# Sie ersetzt nicht den Schutz in Hardware (Thermostat, Shelly-Schutzfunktionen, ioBroker-Skript).
+failsafe:
+  enabled: false
+  device: heater            # Schlüssel aus "devices"
+  max_temp: 28.0            # ab dieser Temperatur wird der Heizstab ausgeschaltet und gesperrt
+  release_temp: 27.5        # erst darunter ist er wieder freigegeben
+  #off_if_no_data_min: 30   # optional: auch abschalten, wenn so lange kein Temperaturwert kommt
