@@ -17,7 +17,7 @@ export const routes: Routes = [
         path: 'strom',
         loadComponent: () => import('./pages/power-shell').then((m) => m.PowerShell),
         children: [
-          { path: '', loadComponent: () => import('./pages/power').then((m) => m.PowerPage), title: 'Strom' },
+          { path: '', loadComponent: () => import('./pages/power').then((m) => m.PowerPage), title: 'Verbrauch' },
           { path: 'kosten', loadComponent: () => import('./pages/costs').then((m) => m.CostsPage), title: 'Gesamtkosten' },
         ],
       },

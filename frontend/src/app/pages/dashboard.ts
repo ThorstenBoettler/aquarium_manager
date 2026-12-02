@@ -1,16 +1,17 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
-import { ApiService, Dashboard as DashboardData, PowerOverview, fmt, fmtEur } from '../core/api';
+import { ApiService, Dashboard as DashboardData, fmt } from '../core/api';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
 import { remText } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { DeviceList } from '../ui/device-list';
+import { PowerCard } from '../ui/power-card';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [TankGauge, TempChart, DeviceList, RouterLink],
+  imports: [TankGauge, TempChart, DeviceList, PowerCard, RouterLink],
   template: `
     <h1>Übersicht</h1>
 
@@ -89,14 +90,7 @@ import { TempChart } from '../ui/temp-chart';
           }
         }
 
-        @if (power(); as p) {
-          <article class="card power">
-            <h2>Strom</h2>
-            <div class="pw"><span class="num">{{ p.total_w === null ? '–' : fmtN(p.total_w, 0) }}</span><span class="muted"> W aktuell</span></div>
-            <p class="muted small">Heute {{ fmtN(p.periods.today.kwh, 2) }} kWh · {{ eur(p.periods.today.cost) }}
-              · <a routerLink="/strom">Details</a></p>
-          </article>
-        }
+        <app-power-card class="power" />
 
         @if (controls.data(); as c) {
           <article class="card devices">
@@ -131,8 +125,6 @@ import { TempChart } from '../ui/temp-chart';
     .reminders li[data-state='soon'] .when { color: var(--warn); }
     .reminders li[data-state='overdue'] .when { color: var(--alarm); font-weight: 500; }
     .reminders .when { text-align: right; font-size: 0.92rem; }
-    .pw .num { font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: -0.02em; color: var(--accent); }
-    .power a { color: var(--accent); }
     .feeding { margin: 8px 0 0; color: var(--accent); font-weight: 500; }
     .feeding a { color: inherit; }
     .state { margin: 18px 0 4px; font-weight: 700; font-size: 1.1rem; }
@@ -160,8 +152,6 @@ export class Dashboard implements OnInit {
   data = signal<DashboardData | null>(null);
   failed = signal(false);
   fmtN = fmt;
-  eur = fmtEur;
-  power = signal<PowerOverview | null>(null);
 
   ngOnInit() {
     this.controls.watch(this.destroyRef);
@@ -172,7 +162,6 @@ export class Dashboard implements OnInit {
   }
 
   private load() {
-    this.api.powerOverview().subscribe({ next: (o) => this.power.set(o.configured ? o : null), error: () => this.power.set(null) });
     this.api.dashboard().subscribe({
       next: (d) => { this.data.set(d); this.failed.set(false); },
       error: () => this.failed.set(true),

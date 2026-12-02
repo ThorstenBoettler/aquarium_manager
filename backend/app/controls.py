@@ -254,7 +254,7 @@ class Controls:
         if self.cfg.feeding:
             n[FEEDING] = "Fütterung"
         if self.cfg.waterchange:
-            n[WATERCHANGE] = "Wasserwechsel-Modus"
+            n[WATERCHANGE] = "Wasserwechsel"
         return n
 
     async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:

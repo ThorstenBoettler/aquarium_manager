@@ -304,3 +304,13 @@ aquarium.heim.lan {
   Die Auswahl „Uhrzeit / Sonnenaufgang / Sonnenuntergang“ erscheint nur, wenn ein Standort eingetragen ist.
 - Der Salzrechner rechnet automatisch, sobald oben die Wechselmenge eingegeben ist (Liter oder Prozent). Fehlen Angaben
   (Leitungswasser, Salz-Dosierung, KH/GH-Messung), nennt er genau, was fehlt.
+
+
+## Version 1.3
+
+- Menüpunkt „Strom“ heißt jetzt **„Kosten“** (enthält Verbrauch und Gesamtkosten für Strom und Wasser). „Einstellungen“ steht am Ende der Liste.
+- Im Schaltprotokoll heißt der Eintrag jetzt „Wasserwechsel“ statt „Wasserwechsel-Modus“ (auch für bereits gespeicherte Ereignisse).
+- Übersicht: Das Panel „Strom“ ist durch eine **Stromverbrauch-Karte** ersetzt: Ring mit der aktuellen Gesamtleistung, zusammengesetzt aus den
+  Anteilen der Geräte in ihren Farben (dieselben Farben wie auf der Kosten-Seite), Aufschlüsselung je Gerät, 24-Stunden-Verlauf und
+  der Tagesverbrauch in kWh und Euro. Die Skala des Rings richtet sich nach der Spitzenleistung der letzten 24 Stunden und springt
+  daher nicht bei jedem Heizvorgang. Die Karte erscheint nur, wenn Leistungswerte konfiguriert sind.
