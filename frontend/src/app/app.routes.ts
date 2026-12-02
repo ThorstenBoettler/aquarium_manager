@@ -16,9 +16,12 @@ export const routes: Routes = [
       { path: 'protokoll', loadComponent: () => import('./pages/log').then((m) => m.LogPage), title: 'Schaltprotokoll' },
       {
         path: 'wasser',
-        loadComponent: () => import('./pages/soon').then((m) => m.Soon),
-        title: 'Wasser',
-        data: { heading: 'Wasserwerte', text: 'Messwerte, Wasserwechsel und Erinnerungen folgen in Phase 6 und 7.' },
+        loadComponent: () => import('./pages/water').then((m) => m.WaterPage),
+        children: [
+          { path: '', loadComponent: () => import('./pages/water-values').then((m) => m.WaterValues), title: 'Wasserwerte' },
+          { path: 'wechsel', loadComponent: () => import('./pages/water-changes').then((m) => m.WaterChangesPage), title: 'Wasserwechsel' },
+          { path: 'parameter', loadComponent: () => import('./pages/water-params').then((m) => m.WaterParams), title: 'Parameter' },
+        ],
       },
     ],
   },

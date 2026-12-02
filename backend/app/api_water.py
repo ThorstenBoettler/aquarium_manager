@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+
+from . import auth
+from .config import get_config
+from .db import WaterChange, WaterParameter, get_setting, session, set_setting
+from .water import get_store, reminder, value_status
+
+log = logging.getLogger("aquarium.water")
+router = APIRouter(prefix="/api/water", dependencies=[Depends(auth.require_auth)])
+RANGES = {"30d": timedelta(days=30), "90d": timedelta(days=90), "1y": timedelta(days=365), "all": timedelta(days=1095)}
+INFLUX_ERR = "Die Wasserwerte konnten nicht aus der InfluxDB gelesen/geschrieben werden (Bucket, Token mit Schreibrecht prüfen)."
+
+
+def _ms(dt: datetime) -> int:
+    return int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def _from_ms(ms: int) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc)
+
+
+async def _store(fn, *args):
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except Exception:  # noqa: BLE001
+        log.exception("InfluxDB-Zugriff für Wasserwerte fehlgeschlagen")
+        raise HTTPException(502, INFLUX_ERR)
+
+
+# ----------------------------------------------------------- Parameter
+class ParamIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    unit: str = Field("", max_length=20)
+    decimals: int = Field(1, ge=0, le=4)
+    target_min: float | None = None
+    target_max: float | None = None
+    interval_days: int | None = Field(None, ge=1, le=365)
+    enabled: bool = True
+
+    @field_validator("target_max")
+    @classmethod
+    def _range(cls, v, info):
+        lo = info.data.get("target_min")
+        if v is not None and lo is not None and v < lo:
+            raise ValueError("Maximum darf nicht kleiner als das Minimum sein")
+        return v
+
+
+def _slug(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:40] or "wert"
+
+
+def _param_out(p: WaterParameter, last: tuple[int, float] | None) -> dict:
+    return {
+        "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals,
+        "target_min": p.target_min, "target_max": p.target_max, "interval_days": p.interval_days, "enabled": p.enabled,
+        "last": {"t": last[0], "value": last[1]} if last else None,
+        "status": value_status(last[1], p.target_min, p.target_max) if last else "none",
+        "reminder": reminder(last[0] if last else None, p.interval_days) if p.enabled else None,
+    }
+
+
+def _load_params() -> list[WaterParameter]:
+    with session() as s:
+        return list(s.scalars(select(WaterParameter).order_by(WaterParameter.sort, WaterParameter.id)))
+
+
+@router.get("/parameters")
+async def parameters():
+    params = await asyncio.to_thread(_load_params)
+    try:
+        latest = await asyncio.to_thread(get_store().latest)
+    except Exception:  # noqa: BLE001 - Parameter bleiben bearbeitbar, auch wenn die Influx fehlt
+        log.exception("Letzte Wasserwerte nicht lesbar")
+        latest = {}
+    return [_param_out(p, latest.get(p.key)) for p in params]
+
+
+@router.post("/parameters", status_code=201)
+def create_param(body: ParamIn):
+    with session() as s:
+        base = key = _slug(body.name)
+        n = 2
+        while s.scalars(select(WaterParameter).where(WaterParameter.key == key)).first():
+            key, n = f"{base}_{n}", n + 1
+        count = len(list(s.scalars(select(WaterParameter))))
+        p = WaterParameter(key=key, sort=count, **body.model_dump())
+        s.add(p)
+        s.flush()
+        return _param_out(p, None)
+
+
+@router.put("/parameters/{key}")
+def update_param(key: str, body: ParamIn):
+    with session() as s:
+        p = s.scalars(select(WaterParameter).where(WaterParameter.key == key)).first()
+        if not p:
+            raise HTTPException(404, "Parameter nicht gefunden")
+        for k, v in body.model_dump().items():
+            setattr(p, k, v)
+        return _param_out(p, None)
+
+
+@router.delete("/parameters/{key}", status_code=204)
+def delete_param(key: str):
+    """Löscht nur die Definition. Bereits gespeicherte Messwerte bleiben in der InfluxDB erhalten."""
+    with session() as s:
+        p = s.scalars(select(WaterParameter).where(WaterParameter.key == key)).first()
+        if not p:
+            raise HTTPException(404, "Parameter nicht gefunden")
+        s.delete(p)
+
+
+# --------------------------------------------------------------- Werte
+class ValuesIn(BaseModel):
+    t: int | None = None  # ms, leer = jetzt
+    values: dict[str, float] = Field(min_length=1)
+
+
+class ValueEdit(BaseModel):
+    value: float
+    t: int | None = None  # neuer Zeitpunkt, leer = unverändert
+
+
+def _check_time(t: int | None) -> datetime:
+    when = _from_ms(t) if t else datetime.now(timezone.utc)
+    if when > datetime.now(timezone.utc) + timedelta(minutes=5):
+        raise HTTPException(400, "Der Zeitpunkt liegt in der Zukunft.")
+    return when
+
+
+def _check_value(v: float) -> float:
+    if not math.isfinite(v) or abs(v) > 1_000_000:
+        raise HTTPException(400, "Ungültiger Zahlenwert.")
+    return v
+
+
+@router.post("/values", status_code=201)
+async def add_values(body: ValuesIn):
+    when = _check_time(body.t)
+    known = {p.key for p in await asyncio.to_thread(_load_params)}
+    unknown = [k for k in body.values if k not in known]
+    if unknown:
+        raise HTTPException(400, f"Unbekannter Parameter: {', '.join(unknown)}")
+    await _store(get_store().write, {k: _check_value(v) for k, v in body.values.items()}, when)
+    return {"saved": len(body.values), "t": int(when.timestamp() * 1000)}
+
+
+@router.put("/values/{key}/{t}")
+async def edit_value(key: str, t: int, body: ValueEdit):
+    when = _check_time(body.t or t)
+    store = get_store()
+    await _store(store.delete, key, t)
+    await _store(store.write, {key: _check_value(body.value)}, when)
+    return {"ok": True}
+
+
+@router.delete("/values/{key}/{t}", status_code=204)
+async def delete_value(key: str, t: int):
+    await _store(get_store().delete, key, t)
+
+
+@router.get("/values/{key}")
+async def values(key: str, range: str = "90d"):
+    if range not in RANGES:
+        raise HTTPException(400, f"Unbekannter Bereich. Erlaubt: {', '.join(RANGES)}")
+    params = {p.key: p for p in await asyncio.to_thread(_load_params)}
+    if key not in params:
+        raise HTTPException(404, "Parameter nicht gefunden")
+    now = datetime.now(timezone.utc)
+    pts = await _store(get_store().series, key, now - RANGES[range], now)
+    vals = [v for _, v in pts]
+    p = params[key]
+    return {
+        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals,
+        "target_min": p.target_min, "target_max": p.target_max,
+        "points": [[t, v] for t, v in pts],
+        "stats": {"min": min(vals), "max": max(vals), "avg": sum(vals) / len(vals)} if vals else None,
+    }
+
+
+@router.get("/entries")
+async def entries(key: str | None = None, limit: int = Query(10, ge=1, le=200)):
+    rows = await _store(get_store().entries, limit, key)
+    names = {p.key: p.name for p in await asyncio.to_thread(_load_params)}
+    return [{**r, "name": names.get(r["key"], r["key"])} for r in rows]
+
+
+# ------------------------------------------------------- Wasserwechsel
+class ChangeIn(BaseModel):
+    t: int | None = None
+    liters: float | None = Field(None, gt=0, le=100_000)
+    percent: float | None = Field(None, gt=0, le=100)
+    note: str = Field("", max_length=200)
+
+
+class SettingsIn(BaseModel):
+    water_change_interval_days: int = Field(ge=1, le=365)
+
+
+def _change_out(c: WaterChange) -> dict:
+    return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note}
+
+
+@router.get("/changes")
+def changes(limit: int = Query(100, ge=1, le=500)):
+    with session() as s:
+        rows = list(s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(limit)))
+    interval = int(get_setting("water_change_interval_days"))
+    last = _ms(rows[0].time) if rows else None
+    return {
+        "volume_l": get_config().tank.volume_l,
+        "interval_days": interval,
+        "reminder": reminder(last, interval),
+        "changes": [_change_out(c) for c in rows],
+    }
+
+
+@router.post("/changes", status_code=201)
+def add_change(body: ChangeIn):
+    when = _check_time(body.t)
+    vol = get_config().tank.volume_l
+    liters, percent = body.liters, body.percent
+    if vol and liters and not percent:
+        percent = round(liters / vol * 100, 1)
+    if vol and percent and not liters:
+        liters = round(vol * percent / 100, 1)
+    with session() as s:
+        row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip())
+        s.add(row)
+        s.flush()
+        return _change_out(row)
+
+
+@router.delete("/changes/{cid}", status_code=204)
+def delete_change(cid: int):
+    with session() as s:
+        row = s.get(WaterChange, cid)
+        if not row:
+            raise HTTPException(404, "Eintrag nicht gefunden")
+        s.delete(row)
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn):
+    set_setting("water_change_interval_days", str(body.water_change_interval_days))
+    return {"water_change_interval_days": body.water_change_interval_days}

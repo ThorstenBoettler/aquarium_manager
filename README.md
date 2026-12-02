@@ -2,7 +2,7 @@
 
 Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
 
-**Stand: Phase 1 bis 5**
+**Stand: Phase 1 bis 6**
 
 - Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
 - Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
@@ -15,7 +15,23 @@ Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, 
   nach Neustart, Stromausfall oder Verbindungsproblemen wird der Soll-Zustand wieder hergestellt.
 - **Strom (Phase 5):** aktuelle Gesamtleistung, kWh und Kosten für heute/gestern/7 Tage/Monat inklusive
   Monatsprognose, Leistungsverlauf (gestapelt je Gerät), Verbrauch pro Tag, Anteil je Gerät
-- Noch offen: Wasserwerte (6), Erinnerungen (7)
+- **Wasser (Phase 6):** Wasserwerte eintragen (mehrere gleichzeitig, auch nachträglich), aktueller Wert mit
+  Ampelfarbe, Verlauf je Parameter, Einträge korrigieren/löschen, Wasserwechsel mit Menge und Notiz,
+  Parameter und Sollbereiche in der App verwalten
+- Noch offen: Erinnerungen als Übersicht auf dem Dashboard (7), Feinschliff/PWA (8)
+
+## Wasserwerte und Wasserwechsel
+
+- Startparameter: KH, GH, pH, Leitwert, Nitrat, Nitrit, Phosphat (Süßwasser, tropisch). Die Sollbereiche
+  und Intervalle sind nur Startwerte: Tab „Parameter“ in der App, dort lassen sich auch eigene Werte
+  (z. B. Eisen, Kalium) anlegen.
+- **Ampel:** grün = im Sollbereich, gelb = knapp daneben (bis 25 % der Bereichsbreite), rot = weiter weg.
+- Messwerte stehen in der InfluxDB (Bucket `aquarium`, Measurement `water_values`, Tag `parameter`).
+  Parameter-Definitionen und Wasserwechsel stehen in SQLite.
+- Das Korrigieren und Löschen einzelner Messwerte nutzt die Delete-API der InfluxDB; der Token braucht dafür
+  Schreibrecht auf den Bucket `aquarium`.
+- Erinnerung = letzter Eintrag + Intervall. „Bald fällig“ gilt in den letzten 15 % (mindestens 1 Tag) vor Fälligkeit.
+- Beckeninhalt optional: `tank.volume_l` in der `config.yaml`, dann rechnet die App Liter und Prozent um.
 
 ## Strom
 

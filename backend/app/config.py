@@ -93,6 +93,10 @@ class SchedulerCfg(BaseModel):
     external_overrides: bool = True
 
 
+class TankCfg(BaseModel):
+    volume_l: float | None = None
+
+
 class Config(BaseModel):
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
@@ -102,6 +106,7 @@ class Config(BaseModel):
     feeding: FeedingCfg | None = None
     scheduler: SchedulerCfg = SchedulerCfg()
     electricity_price_eur_kwh: float = 0.35
+    tank: TankCfg = TankCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
 

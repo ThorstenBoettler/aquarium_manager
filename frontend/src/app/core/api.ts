@@ -73,6 +73,24 @@ export interface PowerHistory {
   start: number; end: number; window_s: number;
   series: { key: string; name: string; points: [number, number][] }[];
 }
+export interface Reminder { due: number | null; state: 'ok' | 'soon' | 'overdue'; never: boolean }
+export type WaterStatus = 'ok' | 'warn' | 'alarm' | 'none';
+export interface WaterParam {
+  id: number; key: string; name: string; unit: string; decimals: number;
+  target_min: number | null; target_max: number | null; interval_days: number | null; enabled: boolean;
+  last: { t: number; value: number } | null; status: WaterStatus; reminder: Reminder | null;
+}
+export interface ParamDraft {
+  name: string; unit: string; decimals: number; target_min: number | null; target_max: number | null;
+  interval_days: number | null; enabled: boolean;
+}
+export interface WaterSeries {
+  key: string; name: string; unit: string; decimals: number; target_min: number | null; target_max: number | null;
+  points: [number, number][]; stats: Stats | null;
+}
+export interface WaterEntry { key: string; name: string; t: number; value: number }
+export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string }
+export interface WaterChanges { volume_l: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
@@ -105,6 +123,19 @@ export class ApiService {
   deleteSchedule(id: number): Observable<void> { return this.http.delete<void>(`/api/schedules/${id}`); }
   powerOverview(): Observable<PowerOverview> { return this.http.get<PowerOverview>('/api/power/overview'); }
   powerHistory(range: string): Observable<PowerHistory> { return this.http.get<PowerHistory>('/api/power/history', { params: { range } }); }
+  waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }
+  createParam(b: ParamDraft): Observable<WaterParam> { return this.http.post<WaterParam>('/api/water/parameters', b); }
+  updateParam(key: string, b: ParamDraft): Observable<WaterParam> { return this.http.put<WaterParam>(`/api/water/parameters/${key}`, b); }
+  deleteParam(key: string): Observable<void> { return this.http.delete<void>(`/api/water/parameters/${key}`); }
+  addValues(t: number | null, values: Record<string, number>): Observable<unknown> { return this.http.post('/api/water/values', { t, values }); }
+  editValue(key: string, t: number, value: number, newT: number): Observable<unknown> { return this.http.put(`/api/water/values/${key}/${t}`, { value, t: newT }); }
+  deleteValue(key: string, t: number): Observable<void> { return this.http.delete<void>(`/api/water/values/${key}/${t}`); }
+  waterSeries(key: string, range: string): Observable<WaterSeries> { return this.http.get<WaterSeries>(`/api/water/values/${key}`, { params: { range } }); }
+  waterEntries(key: string, limit: number): Observable<WaterEntry[]> { return this.http.get<WaterEntry[]>('/api/water/entries', { params: { key, limit } }); }
+  waterChanges(): Observable<WaterChanges> { return this.http.get<WaterChanges>('/api/water/changes'); }
+  addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
+  deleteChange(id: number): Observable<void> { return this.http.delete<void>(`/api/water/changes/${id}`); }
+  setChangeInterval(days: number): Observable<unknown> { return this.http.put('/api/water/settings', { water_change_interval_days: days }); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },

@@ -71,6 +71,9 @@ pump:
   speed_id: shelly.0.shelly0-10v#EEEEEE#1.Light0.Brightness     # ANPASSEN (Wertebereich 0-100)
   speed_min: 0                       # z. B. 20, falls die Pumpe nie darunter laufen soll
   speed_max: 100
+  # Eigener Zähler der Pumpe (z. B. Shelly-Plug in der Zuleitung). Nur eintragen, wenn vorhanden.
+  power:  { measurement: "shelly.0.shellyplug-s#FFFFFF#1.Relay0.Power" }     # ANPASSEN
+  energy: { measurement: "shelly.0.shellyplug-s#FFFFFF#1.Relay0.Energy", unit: Wh }
 
 feeding:
   trigger_id:   0_userdata.0.Aquarium.tunze.feed_trigger        # true = starten, false = abbrechen
@@ -90,3 +93,7 @@ scheduler:
 #   bucket (Standard: Bucket der Temperatur), field (Standard: value), filter_tags, unit (Wh | kWh).
 # Auch die Strömungspumpe kann power/energy bekommen, falls sie einen eigenen Zähler hat.
 electricity_price_eur_kwh: 0.35
+
+# ---------------------------------------------------------------- Phase 6
+tank:
+  volume_l: 450             # optional: Beckeninhalt, dann rechnet die App Liter und Prozent beim Wasserwechsel um
