@@ -5,13 +5,13 @@ import { ControlStore } from '../core/controls';
 import { remText } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { DeviceList } from '../ui/device-list';
-import { PowerCard } from '../ui/power-card';
+import { PowerNow } from '../ui/power-now';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [TankGauge, TempChart, DeviceList, PowerCard, RouterLink],
+  imports: [TankGauge, TempChart, DeviceList, PowerNow, RouterLink],
   template: `
     <h1>Übersicht</h1>
 
@@ -39,7 +39,8 @@ import { TempChart } from '../ui/temp-chart';
     @if (data(); as d) {
       <section class="grid">
         @if (d.temperature; as t) {
-          <article class="card tank">
+          <div class="left">
+          <article class="card tankcard">
             <app-tank-gauge [value]="t.value" [min]="t.limits.min" [max]="t.limits.max" [state]="t.status" />
             <p class="state" [attr.data-state]="t.status">
               @switch (t.status) {
@@ -53,6 +54,8 @@ import { TempChart } from '../ui/temp-chart';
               {{ trendText(t.trend, t.trend_delta_per_h) }} · gemessen {{ ageText(t.age_s) }}
             </p>
           </article>
+          <app-power-now />
+          </div>
 
           <article class="card stats">
             <h2>Letzte 24 Stunden</h2>
@@ -90,7 +93,6 @@ import { TempChart } from '../ui/temp-chart';
           }
         }
 
-        <app-power-card class="power" />
 
         @if (controls.data(); as c) {
           <article class="card devices">
@@ -112,12 +114,12 @@ import { TempChart } from '../ui/temp-chart';
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
     .alert a { color: var(--accent); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank chart' 'tank devices' 'tank power'; align-items: start; }
-    .tank { grid-area: tank; text-align: center; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank chart' 'tank devices'; align-items: start; }
+    .left { grid-area: tank; display: grid; gap: 14px; align-content: start; }
+    .tankcard { text-align: center; }
     .stats { grid-area: stats; }
     .chart { grid-area: chart; }
     .devices { grid-area: devices; }
-    .power { grid-area: power; }
     .reminders { grid-area: reminders; }
     .reminders ul { list-style: none; margin: 0; padding: 0; }
     .reminders li a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; color: var(--text); text-decoration: none; border-top: 1px solid var(--card-edge); }
@@ -138,7 +140,7 @@ import { TempChart } from '../ui/temp-chart';
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'chart' 'devices' 'power'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'chart' 'devices'; }
       dd { font-size: 1.25rem; }
     }
   `,

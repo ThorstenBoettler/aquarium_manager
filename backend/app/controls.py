@@ -42,6 +42,9 @@ class Controls:
         self.on: dict[str, bool | None] = {}
         self.changed: dict[str, int | None] = {}
         self.pump_speed: float | None = None
+        self._pump_prev: float | None = None
+        self._pump_action: tuple[float, str, int] | None = None
+        self.on_pump_change = None  # Hook (percent, source), vom Zeitplan gesetzt
         self.feed_active: bool | None = None
         self.feed_remaining: int | None = None
         self.wc_active: bool | None = None
@@ -65,6 +68,11 @@ class Controls:
             ids["feed_remaining"] = self.cfg.feeding.remaining_id
         if self.cfg.waterchange:
             ids["wc_active"] = self.cfg.waterchange.active_id
+        from .prices import KINDS, get_prices
+
+        for kind in KINDS:
+            if (pid := get_prices().source_id(kind)):
+                ids["price:" + kind] = pid
         return ids
 
     async def refresh(self) -> None:
@@ -91,6 +99,7 @@ class Controls:
                     self.pump_speed = float(st["val"])
                 except (TypeError, ValueError):
                     self.pump_speed = None
+                self._detect_pump_change(self.pump_speed)
             if self.cfg.feeding:
                 a, r = get("feed_active"), get("feed_remaining")
                 self.feed_active = _bool(a["val"]) if a else None
@@ -106,6 +115,12 @@ class Controls:
                 self.wc_changed = w.get("lc") if w else None
                 if self.wc_active is not None:
                     known[WATERCHANGE] = self.wc_active
+            from .prices import KINDS, get_prices
+
+            for kind in KINDS:
+                st = get("price:" + kind)
+                if st is not None:
+                    await get_prices().update(kind, st.get("val"))
             await self._detect_changes(known)
 
     async def _detect_changes(self, known: dict[str, bool]) -> None:
@@ -182,12 +197,30 @@ class Controls:
         await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
         await self.refresh()
 
-    async def set_speed(self, percent: float) -> int:
+    def _detect_pump_change(self, new: float | None) -> None:
+        """Drehzahl wurde von außen (Shelly-App, ioBroker) verändert: dem Pumpenplan melden."""
+        prev, self._pump_prev = self._pump_prev, new
+        if new is None or prev is None or abs(new - prev) <= 1.0:
+            return
+        act = self._pump_action
+        if act and time.time() - act[0] < ACTION_WINDOW_S and abs(act[2] - new) <= 1:
+            self._pump_action = None
+            return  # eigener Befehl (App oder Plan), schon behandelt
+        if self.feed_active or self.wc_active:
+            return  # Fütterung/Wasserwechsel stellen die Pumpe selbst um: kein Eingriff in den Plan
+        if self.on_pump_change:
+            self.on_pump_change(new, "extern")
+
+    async def set_speed(self, percent: float, source: str = "app") -> int:
         pump = self.cfg.pump
         assert pump
         value = int(round(min(pump.speed_max, max(pump.speed_min, percent))))
+        self._pump_action = (time.time(), source, value)
         await self.io.set(pump.speed_id, value)
         self.pump_speed = value
+        self._pump_prev = value
+        if source == "app" and self.on_pump_change:
+            self.on_pump_change(value, "app")
         return value
 
     async def feeding(self, start: bool) -> bool:
@@ -227,6 +260,7 @@ class Controls:
             ],
             "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
             if cfg.pump else None,
+            "pump_schedule": self._pump_sched(),
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
             "waterchange": {"active": self.wc_active, "since": self.wc_changed} if cfg.waterchange else None,
             "failsafe": self._failsafe(),
@@ -235,6 +269,13 @@ class Controls:
             "demo": cfg.app.demo,
             "server_time": int(time.time() * 1000),
         }
+
+    @staticmethod
+    def _pump_sched() -> dict | None:
+        from .schedules import get_scheduler
+
+        st = get_scheduler().pump_status
+        return {"override": st["override"], "next_change": st["next_change"], "next_percent": st["next_percent"]} if st else None
 
     @staticmethod
     def _failsafe() -> dict:

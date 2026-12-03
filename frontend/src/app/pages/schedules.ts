@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { PumpSchedulesCard } from '../ui/pump-schedules';
 import { ApiService, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -12,7 +13,7 @@ interface Draft extends ScheduleDraft { id?: number }
 
 @Component({
   selector: 'app-schedules',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, PumpSchedulesCard],
   template: `
     <h1>Zeitpläne</h1>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
@@ -86,6 +87,8 @@ interface Draft extends ScheduleDraft { id?: number }
     } @empty {
       @if (loaded()) { <p class="card muted">Kein Gerät ist für Zeitpläne vorgesehen. In der config.yaml bei dem Gerät <code>schedulable: true</code> setzen.</p> }
     }
+
+    <app-pump-schedules />
 
     <ng-template #editor>
       @if (draft(); as d) {

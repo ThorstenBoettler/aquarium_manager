@@ -81,6 +81,28 @@ class PushSubscription(Base):
     created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
 
+class PumpStep(Base):
+    __tablename__ = "pump_steps"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("pump_profiles.id", ondelete="CASCADE"))
+    time: Mapped[str] = mapped_column(String(5))  # "HH:MM"
+    percent: Mapped[int]
+
+
+class PumpProfile(Base):
+    """Pumpenplan: ab jeder Uhrzeit gilt der Prozentwert, bis der nächste Schritt kommt."""
+    __tablename__ = "pump_profiles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    enabled: Mapped[bool] = mapped_column(default=True)
+    days: Mapped[str] = mapped_column(String(20), default="0,1,2,3,4,5,6")
+    steps: Mapped[list[PumpStep]] = relationship(cascade="all, delete-orphan", order_by=PumpStep.time, lazy="selectin")
+
+    @property
+    def day_list(self) -> list[int]:
+        return [int(d) for d in self.days.split(",") if d != ""]
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)

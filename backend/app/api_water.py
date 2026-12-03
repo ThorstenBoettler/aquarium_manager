@@ -212,9 +212,13 @@ class SettingsIn(BaseModel):
     water_change_interval_days: int = Field(ge=1, le=365)
 
 
-def _change_out(c: WaterChange) -> dict:
-    per_m3 = water_price_per_m3()
-    liters = c.liters or (get_config().tank.volume_l * c.percent / 100 if c.percent and get_config().tank.volume_l else None)
+def _change_out(c: WaterChange, lookup=None) -> dict:
+    from .costs import water_price_lookup
+
+    lookup = lookup or water_price_lookup()
+    vol = get_config().tank.volume_l
+    liters = c.liters or (vol * c.percent / 100 if c.percent and vol else None)
+    per_m3 = lookup(_ms(c.time))
     return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note,
             "cost": round(liters / 1000 * per_m3, 4) if liters and per_m3 is not None else None}
 
@@ -223,6 +227,9 @@ def _change_out(c: WaterChange) -> dict:
 def changes(limit: int = Query(100, ge=1, le=500)):
     with session() as s:
         rows = list(s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(limit)))
+    from .costs import water_price_lookup
+
+    lookup = water_price_lookup()
     interval = int(get_setting("water_change_interval_days"))
     last = _ms(rows[0].time) if rows else None
     return {
@@ -230,7 +237,7 @@ def changes(limit: int = Query(100, ge=1, le=500)):
         "price_per_m3": water_price_per_m3(),
         "interval_days": interval,
         "reminder": reminder(last, interval),
-        "changes": [_change_out(c) for c in rows],
+        "changes": [_change_out(c, lookup) for c in rows],
     }
 
 

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import api_control, api_costs, api_power, api_push, api_schedules, api_settings, api_water, auth
+from . import api_control, api_costs, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
 from .db import init_db
 from .failsafe import get_failsafe
 from .notifier import get_notifier
@@ -27,6 +27,7 @@ async def lifespan(_: FastAPI):
     init_db()
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
+    ctl.on_pump_change = sched.note_pump_change
     from . import statelog
 
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run())]
@@ -181,6 +182,7 @@ app.include_router(api_schedules.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
 app.include_router(api_push.router)
+app.include_router(api_pump.router)
 app.include_router(api_costs.router)
 app.include_router(api_settings.router)
 

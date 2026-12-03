@@ -122,6 +122,15 @@ failsafe:
   release_temp: 27.5        # erst darunter ist er wieder freigegeben
   #off_if_no_data_min: 30   # optional: auch abschalten, wenn so lange kein Temperaturwert kommt
 
+# ---------------------------------------------------------------- Preise von außen über ioBroker (optional)
+# Mit einem Datenpunkt übernimmt die App den aktuellen Preis (z. B. dynamischer Strompreis), schreibt jede Änderung in die
+# InfluxDB mit und bewertet Verbrauch stundengenau. Ohne Datenpunkt gelten die festen Preise von oben.
+price_sources:
+  electricity_id:             # z. B. 0_userdata.0.Preise.strom_aktuell   (Wert in €/kWh oder ct/kWh)
+  electricity_unit: EUR       # EUR = €/kWh, ct = ct/kWh
+  water_id:                   # €/m³
+  sewage_id:                  # €/m³ (optional, wird zum Wasserpreis addiert)
+
 # ---------------------------------------------------------------- Erweiterungen (alles auch in der App einstellbar)
 # Standort für Zeitpläne nach Sonnenauf-/untergang (leer lassen = Funktion aus)
 location:

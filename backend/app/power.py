@@ -22,6 +22,7 @@ class Provider(Protocol):
     def last_power(self, key: str) -> tuple[int, float] | None: ...
     def power_series(self, key: str, start: datetime, stop: datetime, every_s: int) -> dict[int, float]: ...
     def daily_kwh(self, key: str, first: date, last: date) -> dict[str, float]: ...
+    def hourly_kwh(self, key: str, first: date, last: date) -> dict[int, float]: ...
 
 
 def consumers() -> dict[str, str]:
@@ -117,6 +118,32 @@ class InfluxProvider:
                     out[d.isoformat()] = out.get(d.isoformat(), 0.0) + float(rec.get_value())
         return out
 
+    def hourly_kwh(self, key: str, first: date, last: date) -> dict[int, float]:
+        """kWh je Stunde (Schlüssel = Stundenbeginn in ms), für die Bewertung mit dynamischen Strompreisen."""
+        _, energy = meters(key)
+        if not energy:
+            return {}
+        tz = ZoneInfo(self.tz)
+        start = datetime.combine(first - timedelta(days=1), datetime.min.time(), tz)
+        stop = datetime.now(timezone.utc) + timedelta(minutes=5)
+        factor = 1.0 if energy.unit.lower() == "kwh" else 0.001
+        flux = (
+            self._base(energy, _ts(start), _ts(stop))
+            + '|> sort(columns: ["_time"]) |> difference(nonNegative: true) '
+            + f"|> map(fn: (r) => ({{r with _value: r._value * {factor}}})) "
+            + '|> aggregateWindow(every: 1h, fn: sum, timeSrc: "_start", createEmpty: false)'
+        )
+        out: dict[int, float] = {}
+        for table in self.client.query_api().query(flux):
+            for rec in table.records:
+                if rec.get_value() is None:
+                    continue
+                t = rec.get_time()
+                if first <= t.astimezone(tz).date() <= last:
+                    ms = int(t.timestamp() * 1000)
+                    out[ms] = out.get(ms, 0.0) + float(rec.get_value())
+        return out
+
 
 class DemoProvider:
     """Glaubwürdige Verbrauchskurven für den Demo-Modus."""
@@ -165,6 +192,19 @@ class DemoProvider:
             d += timedelta(days=1)
         return out
 
+    def hourly_kwh(self, key: str, first: date, last: date) -> dict[int, float]:
+        t = datetime.combine(first, datetime.min.time(), self.tz).timestamp()
+        end = min(datetime.combine(last + timedelta(days=1), datetime.min.time(), self.tz).timestamp(), time.time())
+        out: dict[int, float] = {}
+        while t < end:
+            wh, u = 0.0, t
+            while u < min(t + 3600, end):
+                wh += self._w(key, u) * 1800 / 3600
+                u += 1800
+            out[int(t * 1000)] = wh / 1000
+            t += 3600
+        return out
+
 
 @lru_cache
 def get_provider() -> Provider:
@@ -176,6 +216,8 @@ _cache: dict[str, tuple[float, dict]] = {}
 
 
 def _overview() -> dict:
+    from . import costs, prices
+
     cfg = get_config()
     tz = ZoneInfo(cfg.app.timezone)
     prov = get_provider()
@@ -183,10 +225,19 @@ def _overview() -> dict:
     now = datetime.now(tz)
     today = now.date()
     first = today - timedelta(days=DAILY_DAYS)  # 31 Tage, damit der Monatsanfang immer enthalten ist
-    price = cfg.electricity_price_eur_kwh
+    pb = prices.get_prices()
+    dynamic = pb.dynamic("electricity")
+    fixed = pb.current("electricity") or 0.0
+    ed = costs.electricity_data() if dynamic else None  # stundengenaue Kosten bei dynamischem Preis
 
     def fetch(key: str):
-        return key, prov.last_power(key), prov.daily_kwh(key, first, today)
+        if ed is not None:
+            kwh = {d: per[key] for d, per in ed["kwh"].items() if key in per and d >= first.isoformat()}
+            cst = {d: per[key] for d, per in ed["cost"].items() if key in per and d >= first.isoformat()}
+        else:
+            kwh = prov.daily_kwh(key, first, today)
+            cst = {d: v * fixed for d, v in kwh.items()}
+        return key, prov.last_power(key), kwh, cst
 
     with ThreadPoolExecutor(max_workers=max(1, len(names))) as pool:
         results = list(pool.map(fetch, names))
@@ -195,46 +246,48 @@ def _overview() -> dict:
     week_start = today - timedelta(days=6)
     rows, total_w, any_power = [], 0.0, False
     daily_keys = [(today - timedelta(days=i)).isoformat() for i in range(DAILY_DAYS - 1, -1, -1)]
-    daily = [{"date": d, "devices": {}} for d in daily_keys]
+    daily = [{"date": d, "devices": {}, "cost": 0.0} for d in daily_keys]
     totals = {"today": 0.0, "yesterday": 0.0, "week": 0.0, "month": 0.0}
+    tcosts = {"today": 0.0, "yesterday": 0.0, "week": 0.0, "month": 0.0}
+    preds = {
+        "today": lambda d: d == today, "yesterday": lambda d: d == today - timedelta(days=1),
+        "week": lambda d: d >= week_start, "month": lambda d: d >= month_start,
+    }
 
-    for key, last, kwh in results:
+    for key, last, kwh, cst in results:
         w = None
         if last and time.time() - last[0] / 1000 <= STALE_POWER_S:
             w = last[1]
             total_w += w
             any_power = True
 
-        def s(pred) -> float:
-            return sum(v for d, v in kwh.items() if pred(date.fromisoformat(d)))
+        def s(src: dict[str, float], pred) -> float:
+            return sum(v for d, v in src.items() if pred(date.fromisoformat(d)))
 
-        row = {
-            "key": key, "name": names[key], "power_w": w,
-            "today": s(lambda d: d == today),
-            "yesterday": s(lambda d: d == today - timedelta(days=1)),
-            "week": s(lambda d: d >= week_start),
-            "month": s(lambda d: d >= month_start),
-            "has_energy": bool(meters(key)[1]),
-        }
-        for k in totals:
-            totals[k] += row[k]
-        row["month_cost"] = row["month"] * price
+        row = {"key": key, "name": names[key], "power_w": w, "has_energy": bool(meters(key)[1])}
+        for name, pred in preds.items():
+            row[name] = s(kwh, pred)
+            totals[name] += row[name]
+            tcosts[name] += s(cst, pred)
+        row["month_cost"] = s(cst, preds["month"])
         rows.append(row)
         for entry in daily:
             if entry["date"] in kwh:
                 entry["devices"][key] = round(kwh[entry["date"]], 3)
+                entry["cost"] += cst.get(entry["date"], 0.0)
 
     projection = None
     elapsed = today.day - 1 + (now.hour + now.minute / 60) / 24
     if today.day >= 2 and elapsed > 0:
-        kwh_month = totals["month"] / elapsed * monthrange(today.year, today.month)[1]
-        projection = {"kwh": kwh_month, "cost": kwh_month * price}
+        factor = monthrange(today.year, today.month)[1] / elapsed
+        projection = {"kwh": totals["month"] * factor, "cost": tcosts["month"] * factor}
 
     return {
         "configured": bool(names),
-        "price": price,
+        "price": pb.current("electricity"),
+        "price_dynamic": dynamic,
         "total_w": total_w if any_power else None,
-        "periods": {k: {"kwh": v, "cost": v * price} for k, v in totals.items()},
+        "periods": {k: {"kwh": v, "cost": tcosts[k]} for k, v in totals.items()},
         "projection": projection,
         "devices": rows,
         "daily": daily,

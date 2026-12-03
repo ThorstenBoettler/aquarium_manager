@@ -102,6 +102,10 @@ class DemoIoBroker:
                 val = self._feed_remaining()
             elif i == self.feed.trigger_id:
                 val = self._feed_remaining() > 0
+            elif i == "demo.price.electricity":
+                from .prices import demo_price
+
+                val = demo_price(int(time.time() * 1000))
             elif self.wc and i == self.wc.trigger_id:
                 val = self.values.get(self.wc.active_id, False)
             else:

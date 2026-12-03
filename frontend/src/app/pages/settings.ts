@@ -48,8 +48,21 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label>Längengrad <input type="number" step="any" name="lon" placeholder="z. B. 9.42" [(ngModel)]="g.lon" /></label>
           </div>
           <p class="muted hint">Wasser- und Abwasserpreis (zu finden auf der Wasserrechnung) werden für die Kosten jedes Wasserwechsels und die Gesamtkosten gebraucht. 1 m³ sind 1000 Liter. Der Abwasserpreis wird zum Wasserpreis addiert; wer keine Abwassergebühr nach Frischwassermaßstab zahlt, lässt ihn leer.</p>
+          <h3>Preise von außen über ioBroker (optional)</h3>
+          <div class="grid">
+            <div class="wide meter">
+              <label>Strompreis-Datenpunkt<input name="psE" [(ngModel)]="g.psElec" placeholder="leer = fester Preis von oben" /></label>
+              <label>Einheit <select name="psU" [(ngModel)]="g.psUnit"><option value="EUR">€/kWh</option><option value="ct">ct/kWh</option></select></label>
+            </div>
+            <div class="testrow wide"><button type="button" class="link" (click)="testState('psE', g.psElec || '')">Datenpunkt testen</button><span class="res" [attr.data-ok]="ok('psE')">{{ tests()['psE'] }}</span></div>
+            <label class="wide">Wasserpreis-Datenpunkt (€ pro m³)<input name="psW" [(ngModel)]="g.psWater" placeholder="leer = fester Preis von oben" /></label>
+            <div class="testrow wide"><button type="button" class="link" (click)="testState('psW', g.psWater || '')">Datenpunkt testen</button><span class="res" [attr.data-ok]="ok('psW')">{{ tests()['psW'] }}</span></div>
+            <label class="wide">Abwasserpreis-Datenpunkt (€ pro m³, optional)<input name="psS" [(ngModel)]="g.psSewage" placeholder="leer = fester Preis von oben" /></label>
+            <div class="testrow wide"><button type="button" class="link" (click)="testState('psS', g.psSewage || '')">Datenpunkt testen</button><span class="res" [attr.data-ok]="ok('psS')">{{ tests()['psS'] }}</span></div>
+          </div>
+          <p class="muted hint">Mit einem Datenpunkt übernimmt die App den aktuellen Preis aus ioBroker, z. B. einen dynamischen Strompreis. Sie schreibt jede Preisänderung mit und bewertet den Verbrauch stundengenau mit dem jeweils gültigen Preis, Wasserwechsel mit dem Preis zum Zeitpunkt des Wechsels. Vor dem ersten mitgeschriebenen Wert und bei Ausfall gilt der feste Preis von oben.</p>
           <p class="muted hint">Der Standort wird nur für Zeitpläne nach Sonnenauf- und -untergang gebraucht. Beide Felder leer lassen schaltet das ab. Koordinaten findest du z. B. per Rechtsklick in Online-Karten.</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'water', 'location'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'water', 'price_sources', 'location'] }" />
         }
       </section>
 
@@ -349,7 +362,7 @@ export class SettingsPage implements OnInit {
 
   private fill(d: SettingsResponse) {
     const s = structuredClone(d.sections);
-    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, lat: s['location'].latitude, lon: s['location'].longitude };
+    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, psElec: s['price_sources'].electricity_id ?? '', psUnit: s['price_sources'].electricity_unit ?? 'EUR', psWater: s['price_sources'].water_id ?? '', psSewage: s['price_sources'].sewage_id ?? '', lat: s['location'].latitude, lon: s['location'].longitude };
     this.t = { series: s['temperature_series'], limits: s['temperature_limits'], failsafe: s['failsafe'] };
     this.devices = Object.entries<any>(s['devices']).map(([key, v]) => ({
       key, isNew: false, name: v.name, switch_id: v.switch_id, confirm_off: v.confirm_off, schedulable: v.schedulable,
@@ -420,6 +433,8 @@ export class SettingsPage implements OnInit {
       await this.put('tank', { volume_l: this.g.volume });
       await this.put('electricity', { price_eur_kwh: this.g.price });
       await this.put('water', { price_eur_m3: this.g.waterPrice, sewage_eur_m3: this.g.sewagePrice });
+      const id = (v: string) => (v ?? '').trim() || null;
+      await this.put('price_sources', { electricity_id: id(this.g.psElec), electricity_unit: this.g.psUnit, water_id: id(this.g.psWater), sewage_id: id(this.g.psSewage) });
       await this.put('location', { latitude: this.g.lat, longitude: this.g.lon });
     })();
   }

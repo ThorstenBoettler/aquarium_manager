@@ -11,7 +11,8 @@ from sqlalchemy import select
 
 from .config import get_config
 from .controls import get_controls
-from .db import Schedule, session
+from . import pump_plan
+from .db import PumpProfile, Schedule, session
 
 log = logging.getLogger("aquarium.scheduler")
 
@@ -135,6 +136,9 @@ class Scheduler:
         self.last_desired: dict[str, bool] = {}
         self.override: set[str] = set()
         self.status: dict[str, dict] = {}
+        self.pump_last: int | None = None
+        self.pump_override = False
+        self.pump_status: dict | None = None
 
     def local_now(self) -> datetime:
         return datetime.now(self.tz).replace(tzinfo=None, microsecond=0)
@@ -154,6 +158,40 @@ class Scheduler:
         if source == "app" or (source == "extern" and self.cfg.scheduler.external_overrides):
             self.override.add(key)
             self.status.setdefault(key, {})["override"] = True
+
+    def load_pump(self) -> list[PumpProfile]:
+        with session() as s:
+            return list(s.scalars(select(PumpProfile).order_by(PumpProfile.id)))
+
+    def note_pump_change(self, percent: float, source: str) -> None:
+        """Drehzahl manuell verstellt: übersteuert den Pumpenplan bis zum nächsten Schritt."""
+        if self.pump_status is None:
+            return
+        if source == "app" or (source == "extern" and self.cfg.scheduler.external_overrides):
+            self.pump_override = True
+            self.pump_status["override"] = True
+
+    def compute_pump(self) -> int | None:
+        """Aktualisiert den Pumpen-Status für die Anzeige und gibt die Soll-Drehzahl zurück (None = kein aktiver Plan)."""
+        pump = self.cfg.pump
+        profiles = self.load_pump() if pump else []
+        now = self.local_now()
+        want = pump_plan.pump_percent(profiles, now) if pump and any(p.enabled for p in profiles) else None
+        if want is None:
+            self.pump_status, self.pump_last, self.pump_override = None, None, False
+            return None
+        want = max(pump.speed_min, min(pump.speed_max, want))  # type: ignore[union-attr]
+        if self.pump_last != want:  # nächster Schritt erreicht: Übersteuerung endet
+            self.pump_override = False
+        self.pump_last = want
+        nxt = pump_plan.next_pump_change(profiles, now)
+        self.pump_status = {
+            "desired": want, "override": self.pump_override, "now_min": now.hour * 60 + now.minute,
+            "next_change": int(nxt[0].replace(tzinfo=self.tz).timestamp() * 1000) if nxt else None,
+            "next_percent": nxt[1] if nxt else None,
+            "curve": pump_plan.day_curve(profiles, now),
+        }
+        return want
 
     def compute_status(self) -> dict[str, tuple[bool, list[Schedule]]]:
         """Aktualisiert Status/Anzeige und gibt für jedes Gerät mit aktiven Zeitplänen den Soll-Zustand zurück."""
@@ -196,11 +234,26 @@ class Scheduler:
             except Exception as e:  # noqa: BLE001 - nächster Durchlauf versucht es erneut
                 log.warning("Zeitplan konnte %s nicht schalten: %s", key, e)
 
+    async def tick_pump(self) -> None:
+        ctl = get_controls()
+        want = await asyncio.to_thread(self.compute_pump)
+        speed = ctl.pump_speed
+        if want is None or self.pump_override or speed is None or abs(speed - want) <= 1:
+            return
+        if ctl.feed_active or ctl.wc_active:
+            return  # während Fütterung/Wasserwechsel nicht eingreifen; danach stellt der Plan die Drehzahl wieder her
+        log.info("Pumpenplan: %s %% -> %s %%", round(speed), want)
+        try:
+            await ctl.set_speed(want, source="zeitplan")
+        except Exception as e:  # noqa: BLE001 - nächster Durchlauf versucht es erneut
+            log.warning("Pumpenplan konnte die Drehzahl nicht setzen: %s", e)
+
     async def run(self) -> None:
         await asyncio.sleep(3)  # erst den ersten Status von ioBroker abwarten
         while True:
             try:
                 await self.tick()
+                await self.tick_pump()
             except Exception:  # noqa: BLE001
                 log.exception("Zeitplan-Abgleich fehlgeschlagen")
             await asyncio.sleep(max(5, self.cfg.scheduler.interval_s))

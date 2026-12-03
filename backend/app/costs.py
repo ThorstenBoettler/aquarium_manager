@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
-from . import power
+from . import power, prices
 from .config import get_config
 from .db import WaterChange, session
 
@@ -27,69 +27,124 @@ def today() -> date:
     return datetime.now(_tz()).date()
 
 
-def water_price_per_m3() -> float | None:
-    """Frischwasser + Abwasser je m³; None, wenn kein Wasserpreis hinterlegt ist."""
-    w = get_config().water
-    return None if w.price_eur_m3 is None else w.price_eur_m3 + (w.sewage_eur_m3 or 0.0)
-
-
-def electricity_daily() -> tuple[dict[str, dict[str, float]], dict[str, str]]:
-    """{Datum: {Gerät: kWh}} und {Gerät: Name} für die letzten HISTORY_DAYS Tage (kurz zwischengespeichert)."""
-    hit = _cache.get("elec")
+def _cached(key: str, fn):
+    hit = _cache.get(key)
     if hit and time.time() - hit[0] < CACHE_S:
-        return hit[1]  # type: ignore[return-value]
+        return hit[1]
+    val = fn()
+    _cache[key] = (time.time(), val)
+    return val
+
+
+def water_price_per_m3() -> float | None:
+    """Aktueller Preis je m³ (Frischwasser + Abwasser); None, wenn nirgends ein Wasserpreis vorliegt."""
+    pb = prices.get_prices()
+    w = pb.current("water")
+    return None if w is None else w + (pb.current("sewage") or 0.0)
+
+
+def water_price_lookup():
+    """Funktion ms -> Preis je m³ zum Zeitpunkt eines Wasserwechsels (bei dynamischen Preisen aus dem Verlauf)."""
+    pb = prices.get_prices()
+    if not (pb.dynamic("water") or pb.dynamic("sewage")):
+        const = water_price_per_m3()
+        return lambda ms: const
+    now = int(time.time() * 1000)
+    first = now - 5 * 365 * 86_400_000
+    sw = _cached("steps:water", lambda: pb.steps("water", first, now)) if pb.dynamic("water") else []
+    ss = _cached("steps:sewage", lambda: pb.steps("sewage", first, now)) if pb.dynamic("sewage") else []
+
+    def lookup(ms: int) -> float | None:
+        w = prices.price_at(sw, ms, pb.fixed("water")) if pb.dynamic("water") else pb.fixed("water")
+        if w is None:
+            return None
+        sew = prices.price_at(ss, ms, pb.fixed("sewage")) if pb.dynamic("sewage") else pb.fixed("sewage")
+        return w + (sew or 0.0)
+
+    return lookup
+
+
+def electricity_data() -> dict:
+    """Verbrauch und Kosten je Tag und Gerät für die letzten HISTORY_DAYS Tage (kurz zwischengespeichert).
+
+    Feste Preise: kWh je Tag mal Preis. Dynamische Preise (aus ioBroker): kWh je Stunde mal Preis der Stunde."""
+    return _cached("elec", _electricity_data)
+
+
+def _electricity_data() -> dict:
+    cfg = get_config()
     names = power.consumers()
     prov = power.get_provider()
+    tz = _tz()
     first, last = today() - timedelta(days=HISTORY_DAYS), today()
+    kwh: dict[str, dict[str, float]] = {}
+    cost: dict[str, dict[str, float]] = {}
+    fixed = cfg.electricity_price_eur_kwh
+    dynamic = prices.is_dynamic("electricity")
+
     with ThreadPoolExecutor(max_workers=max(1, len(names))) as pool:
-        res = dict(pool.map(lambda k: (k, prov.daily_kwh(k, first, last)), names))
-    daily: dict[str, dict[str, float]] = {}
-    for key, days in res.items():
-        for d, v in days.items():
-            daily.setdefault(d, {})[key] = v
-    _cache["elec"] = (time.time(), (daily, names))
-    return daily, names
+        if dynamic:
+            res = dict(pool.map(lambda k: (k, prov.hourly_kwh(k, first, last)), names))
+            steps = prices.get_prices().steps("electricity", int(datetime.combine(first, datetime.min.time(), tz).timestamp() * 1000), int(time.time() * 1000))
+            times = [x[0] for x in steps]
+            for key, hours in res.items():
+                for ms, v in hours.items():
+                    d = datetime.fromtimestamp(ms / 1000, tz).date().isoformat()
+                    price = prices.price_at(steps, ms, fixed, times) or 0.0
+                    kwh.setdefault(d, {})[key] = kwh.get(d, {}).get(key, 0.0) + v
+                    cost.setdefault(d, {})[key] = cost.get(d, {}).get(key, 0.0) + v * price
+        else:
+            res = dict(pool.map(lambda k: (k, prov.daily_kwh(k, first, last)), names))
+            for key, days in res.items():
+                for d, v in days.items():
+                    kwh.setdefault(d, {})[key] = v
+                    cost.setdefault(d, {})[key] = v * fixed
+    return {"kwh": kwh, "cost": cost, "names": names, "dynamic": dynamic}
 
 
-def water_daily() -> tuple[dict[str, tuple[float, int]], int]:
-    """{Datum: (Liter, Anzahl Wechsel)} und die Zahl der Wechsel ohne Mengenangabe (nicht berechenbar)."""
+def water_daily() -> tuple[dict[str, tuple[float, int, float]], int]:
+    """{Datum: (Liter, Anzahl Wechsel, Kosten)} und die Zahl der Wechsel ohne Mengenangabe (nicht berechenbar)."""
     cfg = get_config()
     vol, tz = cfg.tank.volume_l, _tz()
+    lookup = water_price_lookup()
     with session() as s:
         rows = list(s.scalars(select(WaterChange)))
-    out: dict[str, tuple[float, int]] = {}
+    out: dict[str, tuple[float, int, float]] = {}
     unknown = 0
     for c in rows:
         liters = c.liters if c.liters else (vol * c.percent / 100 if vol and c.percent else None)
         if liters is None:
             unknown += 1
             continue
-        d = c.time.replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat()
-        l, n = out.get(d, (0.0, 0))
-        out[d] = (l + liters, n + 1)
+        t = c.time.replace(tzinfo=timezone.utc)
+        per_m3 = lookup(int(t.timestamp() * 1000))
+        d = t.astimezone(tz).date().isoformat()
+        l, n, k = out.get(d, (0.0, 0, 0.0))
+        out[d] = (l + liters, n + 1, k + (liters / 1000 * per_m3 if per_m3 is not None else 0.0))
     return out, unknown
 
 
 def summarize(first: date, last: date) -> dict:
-    cfg = get_config()
-    daily, names = electricity_daily()
-    wdaily, unknown = water_daily()
+    ed = electricity_data()
+    wdaily, _ = water_daily()
+    names = ed["names"]
     f, l = first.isoformat(), last.isoformat()  # ISO-Daten lassen sich als Text vergleichen
     kwh = {k: 0.0 for k in names}
-    for d, per in daily.items():
+    ecost = {k: 0.0 for k in names}
+    for d, per in ed["kwh"].items():
         if f <= d <= l:
             for k, v in per.items():
                 kwh[k] += v
-    price = cfg.electricity_price_eur_kwh
+                ecost[k] += ed["cost"][d].get(k, 0.0)
     liters = sum(v[0] for d, v in wdaily.items() if f <= d <= l)
     changes = sum(v[1] for d, v in wdaily.items() if f <= d <= l)
-    per_m3 = water_price_per_m3()
-    elec_cost = sum(kwh.values()) * price
-    water_cost = liters / 1000 * per_m3 if per_m3 is not None else None
+    has_price = water_price_per_m3() is not None
+    water_cost = sum(v[2] for d, v in wdaily.items() if f <= d <= l) if has_price else None
+    elec_cost = sum(ecost.values())
     return {
         "from": f, "to": l, "days": (last - first).days + 1,
         "electricity": {"kwh": sum(kwh.values()), "cost": elec_cost,
-                        "devices": [{"key": k, "name": names[k], "kwh": v, "cost": v * price} for k, v in kwh.items()]},
+                        "devices": [{"key": k, "name": names[k], "kwh": v, "cost": ecost[k]} for k, v in kwh.items()]},
         "water": {"liters": liters, "cost": water_cost, "changes": changes},
         "total": elec_cost + (water_cost or 0.0),
     }
@@ -118,8 +173,10 @@ def _overview() -> dict:
     cfg = get_config()
     _, unknown = water_daily()
     return {
-        "prices": {"electricity_kwh": cfg.electricity_price_eur_kwh, "water_m3": cfg.water.price_eur_m3,
-                   "sewage_m3": cfg.water.sewage_eur_m3, "water_total_m3": water_price_per_m3()},
+        "prices": {"electricity_kwh": prices.get_prices().current("electricity"), "water_m3": prices.get_prices().current("water"),
+                   "sewage_m3": prices.get_prices().current("sewage"), "water_total_m3": water_price_per_m3(),
+                   "electricity_dynamic": prices.is_dynamic("electricity"),
+                   "water_dynamic": prices.is_dynamic("water") or prices.is_dynamic("sewage")},
         "periods": {k: summarize(a, b) for k, (a, b) in periods.items()},
         "months": months,
         "unknown_changes": unknown,

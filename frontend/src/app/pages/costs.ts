@@ -55,9 +55,14 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
               </tbody>
             </table>
           </div>
-          <p class="muted small">Strom: {{ fmtN(o.prices.electricity_kwh * 100, 1) }} ct/kWh aus den Energiezählern.
-            @if (o.prices.water_total_m3 !== null) { Wasser: {{ eur(o.prices.water_total_m3) }} pro m³ (Frischwasser{{ o.prices.sewage_m3 ? ' + Abwasser' : '' }}) aus den eingetragenen Wasserwechseln. }
-            Es gilt immer der aktuelle Preis, auch für zurückliegende Zeiträume.</p>
+          <p class="muted small">
+            @if (o.prices.electricity_kwh !== null) {
+              Strom: {{ fmtN(o.prices.electricity_kwh * 100, 1) }} ct/kWh{{ o.prices.electricity_dynamic ? ' aktuell (dynamischer Preis aus ioBroker, jede Stunde mit ihrem Preis bewertet)' : '' }}, Verbrauch aus den Energiezählern.
+            }
+            @if (o.prices.water_total_m3 !== null) { Wasser: {{ eur(o.prices.water_total_m3) }} pro m³ (Frischwasser{{ o.prices.sewage_m3 ? ' + Abwasser' : '' }}){{ o.prices.water_dynamic ? ' aktuell, aus ioBroker' : '' }}, aus den eingetragenen Wasserwechseln. }
+            @if (o.prices.electricity_dynamic || o.prices.water_dynamic) {
+              Dynamische Preise gelten ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor wird der feste Preis aus den Einstellungen verwendet.
+            } @else { Es gilt der eingestellte Preis, auch für zurückliegende Zeiträume. }</p>
         </section>
       }
 

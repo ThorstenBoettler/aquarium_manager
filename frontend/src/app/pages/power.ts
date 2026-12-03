@@ -75,7 +75,9 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
               </tbody>
             </table>
           </div>
-          <p class="muted small">Strompreis {{ fmtN(o.price * 100, 1) }} ct/kWh (config.yaml). Verbrauch aus den Energiezählern, Tage nach lokaler Zeit.</p>
+          <p class="muted small">
+            @if (o.price !== null) { Strompreis {{ fmtN(o.price * 100, 1) }} ct/kWh{{ o.price_dynamic ? ' aktuell (dynamisch aus ioBroker, Kosten stundengenau bewertet)' : ' (fest, config.yaml)' }}. }
+            Verbrauch aus den Energiezählern, Tage nach lokaler Zeit.</p>
         </section>
       }
     } @else if (!error()) {
@@ -199,7 +201,7 @@ export class PowerPage implements OnInit {
         formatter: (ps: any[]) => {
           const total = ps.reduce((a, p) => a + (p.value ?? 0), 0);
           return `${ps[0].axisValueLabel}<br/>` + ps.filter((p) => p.value > 0).map((p) => `${p.marker}${p.seriesName}: <b>${fmt(p.value, 2)} kWh</b>`).join('<br/>') +
-            `<br/>Summe: <b>${fmt(total, 2)} kWh</b> (${fmtEur(total * o.price)})`;
+            `<br/>Summe: <b>${fmt(total, 2)} kWh</b> (${fmtEur(o.daily[ps[0].dataIndex]?.cost ?? 0)})`;
         },
       },
       xAxis: { type: 'category', data: o.daily.map((d) => dayFmt.format(new Date(d.date + 'T12:00:00'))), axisTick: { show: false },

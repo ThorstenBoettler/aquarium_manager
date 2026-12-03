@@ -40,6 +40,9 @@ import { RouterLink } from '@angular/router';
               }
             </div>
             <p class="muted small">Der Wert wird beim Loslassen gesendet.</p>
+            @if (c.pump_schedule; as ps) {
+              <p class="muted small plan">Pumpenplan{{ ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : ' aktiv' }}{{ ps.override ? ' · manuell übersteuert' : '' }} · <a routerLink="/zeitplaene">Zeitpläne</a></p>
+            }
           </section>
         }
 
@@ -80,6 +83,7 @@ import { RouterLink } from '@angular/router';
     .feed.active { border-color: var(--accent); }
     .btn.stop { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     a { color: var(--accent); }
+    .plan { margin-top: 4px; }
   `,
 })
 export class Control implements OnInit {
@@ -107,6 +111,11 @@ export class Control implements OnInit {
     this.drag.set(v);
     this.store.setSpeed(v);
     setTimeout(() => this.drag.set(null), 1500);
+  }
+
+  planWhen(ms: number) {
+    const t = new Date(ms), tm = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    return t.toDateString() === new Date().toDateString() ? `um ${tm}` : `am ${t.toLocaleDateString('de-DE', { weekday: 'short' })} ${tm}`;
   }
 
   presets(min: number, max: number) {

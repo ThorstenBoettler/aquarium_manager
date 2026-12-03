@@ -35,7 +35,7 @@ import { TempState, fmt } from '../core/api';
   `,
   styles: `
     :host { display: block; }
-    .wrap { --water: var(--accent); position: relative; max-width: 270px; margin: 0 auto; }
+    .wrap { --water: var(--accent); position: relative; max-width: 220px; margin: 0 auto; }
     .wrap[data-state='warn'] { --water: var(--warn); }
     .wrap[data-state='alarm'] { --water: var(--alarm); }
     svg { width: 100%; height: auto; display: block; overflow: visible; }
@@ -50,8 +50,8 @@ import { TempState, fmt } from '../core/api';
     .reading { position: absolute; left: 0; width: 66%; top: 50%; transform: translateY(-50%); text-align: center;
       color: #fff; text-shadow: 0 2px 18px rgba(0, 20, 30, 0.55); font-family: var(--font-display); }
     :host-context([data-theme='light']) .reading { color: var(--text); text-shadow: 0 1px 12px rgba(255, 255, 255, 0.9); }
-    .num { font-size: clamp(2.6rem, 9vw, 3.6rem); font-weight: 700; letter-spacing: -0.03em; }
-    .unit { font-size: 1.3rem; font-weight: 500; margin-left: 3px; opacity: 0.85; }
+    .num { font-size: clamp(2.2rem, 8vw, 3rem); font-weight: 700; letter-spacing: -0.03em; }
+    .unit { font-size: 1.1rem; font-weight: 500; margin-left: 3px; opacity: 0.85; }
   `,
 })
 export class TankGauge {

@@ -149,6 +149,14 @@ class WaterCostCfg(BaseModel):
     sewage_eur_m3: float | None = Field(None, ge=0)  # Abwasser pro m³ (optional, wird addiert)
 
 
+class PriceSourcesCfg(BaseModel):
+    """Preise von außen über ioBroker (z. B. dynamischer Strompreis). Leer = fester Preis aus der Konfiguration."""
+    electricity_id: str | None = None
+    electricity_unit: str = Field("EUR", pattern="^(EUR|ct)$")  # EUR = €/kWh, ct = ct/kWh
+    water_id: str | None = None    # €/m³
+    sewage_id: str | None = None   # €/m³ (wird zum Wasserpreis addiert)
+
+
 class NotificationsCfg(BaseModel):
     contact: str = "mailto:admin@example.com"  # Pflichtangabe für Push-Dienste (VAPID), bitte eigene Adresse eintragen
     temperature: bool = True       # Temperatur außerhalb des Bereichs / veralteter Messwert
@@ -184,6 +192,7 @@ class Config(BaseModel):
     electricity_price_eur_kwh: float = 0.35
     tank: TankCfg = TankCfg()
     water: WaterCostCfg = WaterCostCfg()
+    price_sources: PriceSourcesCfg = PriceSourcesCfg()
     location: LocationCfg = LocationCfg()
     tapwater: TapwaterCfg = TapwaterCfg()
     salt: SaltCfg = SaltCfg()
@@ -217,6 +226,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "electricity": (("electricity_price_eur_kwh",), True),
     "location": (("location",), True),
     "water": (("water",), True),
+    "price_sources": (("price_sources",), True),
     "tapwater": (("tapwater",), True),
     "salt": (("salt",), True),
     "notifications": (("notifications",), True),
@@ -314,6 +324,8 @@ def _finish(cfg: Config, data: dict) -> Config:
         if not cfg.devices:
             cfg.devices = dict(DEMO_DEVICES)
         cfg.pump = cfg.pump or PumpCfg(speed_id="demo.pump", power=MeterCfg(measurement="demo"))
+        if not cfg.price_sources.electricity_id:  # Demo: dynamischer Strompreis zum Ausprobieren
+            cfg.price_sources = PriceSourcesCfg(electricity_id="demo.price.electricity")
         if cfg.water.price_eur_m3 is None:
             cfg.water = WaterCostCfg(price_eur_m3=2.1, sewage_eur_m3=2.8)
         cfg.waterchange = cfg.waterchange or WaterchangeCfg(trigger_id="demo.wc.trigger", active_id="demo.wc.active")

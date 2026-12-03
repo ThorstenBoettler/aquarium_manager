@@ -314,3 +314,39 @@ aquarium.heim.lan {
   Anteilen der Geräte in ihren Farben (dieselben Farben wie auf der Kosten-Seite), Aufschlüsselung je Gerät, 24-Stunden-Verlauf und
   der Tagesverbrauch in kWh und Euro. Die Skala des Rings richtet sich nach der Spitzenleistung der letzten 24 Stunden und springt
   daher nicht bei jedem Heizvorgang. Die Karte erscheint nur, wenn Leistungswerte konfiguriert sind.
+
+
+---
+
+# Version 1.4
+
+## Übersicht
+
+- Die Stromanzeige auf der Übersicht ist jetzt eine kleine Zeile **unter der Wassertemperatur** mit nur dem aktuellen Gesamtverbrauch in Watt
+  (ein Tipp darauf öffnet die Kosten-Seite). Die Wassersäule ist etwas kleiner, damit beides gut auf den Bildschirm passt.
+
+## Preise von außen über ioBroker (auch dynamische Strompreise)
+
+- Einstellungen > Allgemein > „Preise von außen über ioBroker“: Datenpunkte für Strompreis (€/kWh oder ct/kWh), Wasserpreis (€/m³)
+  und optional Abwasserpreis (€/m³). Die Knöpfe „Datenpunkt testen“ zeigen den aktuellen Wert. Ohne Datenpunkt gelten die festen Preise.
+- Die App liest den Preis alle paar Sekunden und **schreibt jede Änderung mit** (InfluxDB, Bucket `aquarium`, Measurement `price`).
+  Daraus ergibt sich der Preisverlauf, der für die Kosten verwendet wird:
+  - **Strom:** Der Verbrauch wird je Stunde (aus den Energiezählern) mit dem Preis dieser Stunde bewertet. Dadurch stimmen auch
+    stark schwankende Preise. Kosten-Seite, Verbrauchs-Seite und Monatsdiagramm nutzen dieselbe Berechnung.
+  - **Wasser:** Jeder Wasserwechsel wird mit dem Preis zum Zeitpunkt des Wechsels bewertet.
+- Wichtig: Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt. Davor und bei Ausfall des Datenpunkts
+  wird der feste Preis verwendet. Werte außerhalb des plausiblen Bereichs (über 10 €/kWh bzw. 100 €/m³, negativ) werden ignoriert.
+- Der Influx-Token braucht Schreibrecht auf den Bucket `aquarium` (wie für das Schaltprotokoll).
+- Hinweis: Bei vielen Geräten und dynamischem Strompreis werden Stundenwerte über bis zu 400 Tage abgefragt (kurz zwischengespeichert).
+  Die Kosten-Seite kann dadurch beim ersten Öffnen etwas länger laden.
+
+## Pumpenplan (Seite „Zeitpläne“)
+
+- Neue Karte „Strömungspumpe“ unter den Licht-Zeitplänen: Mehrere **Schritte aus Uhrzeit und Drehzahl in Prozent**, pro Plan mit Wochentagen.
+  Ab jeder Uhrzeit gilt der Wert, bis der nächste Schritt kommt, auch über Mitternacht und an Tagen ohne Plan (dann gilt der letzte Wert weiter).
+- Oben zeigt ein **Liniendiagramm den Tagesverlauf** (Zeit/Prozent) als Treppenkurve, mit Markierung für „jetzt“ und der tatsächlichen Drehzahl.
+- Pro Wochentag darf nur ein Plan aktiv sein; die Werte müssen im Bereich der Pumpe liegen (Einstellungen > Pumpe: Minimum/Maximum).
+- **Manuell übersteuern:** Wer die Drehzahl in der App (oder von außen, je nach `external_overrides`) verstellt, übersteuert den Plan bis zum nächsten Schritt.
+  Bei laufender Fütterung oder laufendem Wasserwechsel greift der Plan nicht ein; danach stellt er die geplante Drehzahl wieder her.
+- Auf der Seite „Steuerung“ steht bei der Pumpe der nächste geplante Schritt.
+- Die Pläne liegen in der SQLite-Datenbank. Ohne aktiven Plan stellt die App die Drehzahl nie selbst ein.

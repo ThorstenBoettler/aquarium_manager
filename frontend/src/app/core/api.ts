@@ -43,6 +43,7 @@ export interface Controls {
   devices: DeviceInfo[]; pump: PumpInfo | null; feeding: FeedingInfo | null;
   waterchange: { active: boolean | null; since: number | null } | null;
   failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null };
+  pump_schedule: { override: boolean; next_change: number | null; next_percent: number | null } | null;
   iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
 }
 export interface TimelineRow {
@@ -67,11 +68,11 @@ export interface PowerRow {
 }
 export interface PowerPeriod { kwh: number; cost: number }
 export interface PowerOverview {
-  configured: boolean; price: number; total_w: number | null; demo: boolean;
+  configured: boolean; price: number | null; price_dynamic: boolean; total_w: number | null; demo: boolean;
   periods: { today: PowerPeriod; yesterday: PowerPeriod; week: PowerPeriod; month: PowerPeriod };
   projection: PowerPeriod | null;
   devices: PowerRow[];
-  daily: { date: string; devices: Record<string, number> }[];
+  daily: { date: string; devices: Record<string, number>; cost: number }[];
 }
 export interface PowerHistory {
   start: number; end: number; window_s: number;
@@ -172,6 +173,10 @@ export class ApiService {
   pushTest(): Observable<{ sent: number }> { return this.http.post<{ sent: number }>('/api/push/test', {}); }
   costsOverview(): Observable<CostsOverview> { return this.http.get<CostsOverview>('/api/costs/overview'); }
   costsRange(start: string, end: string): Observable<CostSummary> { return this.http.get<CostSummary>('/api/costs/range', { params: { start, end } }); }
+  pumpSchedules(): Observable<PumpSchedules> { return this.http.get<PumpSchedules>('/api/pump/schedules'); }
+  createPumpProfile(b: PumpProfileDraft): Observable<PumpProfile> { return this.http.post<PumpProfile>('/api/pump/schedules', b); }
+  updatePumpProfile(id: number, b: PumpProfileDraft): Observable<PumpProfile> { return this.http.put<PumpProfile>(`/api/pump/schedules/${id}`, b); }
+  deletePumpProfile(id: number): Observable<void> { return this.http.delete<void>(`/api/pump/schedules/${id}`); }
   historyCustom(start: Date, end: Date): Observable<History> {
     return this.http.get<History>('/api/temperature/history', {
       params: { start: start.toISOString(), end: end.toISOString() },
@@ -208,8 +213,23 @@ export interface CostSummary {
 }
 export interface CostMonth { month: string; electricity_cost: number; kwh: number; water_cost: number | null; liters: number; total: number }
 export interface CostsOverview {
-  prices: { electricity_kwh: number; water_m3: number | null; sewage_m3: number | null; water_total_m3: number | null };
+  prices: {
+    electricity_kwh: number | null; water_m3: number | null; sewage_m3: number | null; water_total_m3: number | null;
+    electricity_dynamic: boolean; water_dynamic: boolean;
+  };
   periods: Record<'today' | 'week' | 'month' | 'last30' | 'year', CostSummary>;
   months: CostMonth[];
   unknown_changes: number; has_power: boolean; demo: boolean;
+}
+
+// ---- Pumpenplan ----
+export interface PumpStep { time: string; percent: number }
+export interface PumpProfileDraft { name: string; enabled: boolean; days: number[]; steps: PumpStep[] }
+export interface PumpProfile extends PumpProfileDraft { id: number }
+export interface PumpStatus {
+  desired: number; override: boolean; now_min: number; next_change: number | null; next_percent: number | null; curve: [number, number][];
+}
+export interface PumpSchedules {
+  configured: boolean; pump: { name: string; min: number; max: number; speed: number | null } | null;
+  profiles: PumpProfile[]; status: PumpStatus | null;
 }
