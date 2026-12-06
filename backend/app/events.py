@@ -15,7 +15,7 @@ from .config import get_config
 log = logging.getLogger("aquarium.events")
 MEASUREMENT = "device_state"
 
-Event = dict  # {"t": ms, "device": str, "on": bool, "source": str}
+Event = dict  # {"t": ms, "device": str, "on": bool, "source": str, "user": str (optional, Schalten in der App)}
 
 
 class EventStore(Protocol):
@@ -56,6 +56,8 @@ class InfluxEventStore:
             .field("on", int(ev["on"]))
             .time(datetime.fromtimestamp(ev["t"] / 1000, timezone.utc), WritePrecision.MS)
         )
+        if ev.get("user"):
+            p = p.tag("user", ev["user"])
         self.client.write_api(write_options=SYNCHRONOUS).write(bucket=self.cfg.app_bucket, record=p)
 
     async def write(self, ev: Event) -> None:
@@ -84,12 +86,12 @@ class InfluxEventStore:
         flux = self._flux_base(fmt(start), fmt(stop))
         if device:
             flux += f'|> filter(fn: (r) => r.device == "{device}") '
-        flux += '|> keep(columns: ["_time", "_value", "device", "source"]) |> sort(columns: ["_time"])'
+        flux += '|> keep(columns: ["_time", "_value", "device", "source", "user"]) |> sort(columns: ["_time"])'
         out: list[Event] = []
         for table in self.client.query_api().query(flux):
             for rec in table.records:
                 out.append({"t": int(rec.get_time().timestamp() * 1000), "device": rec["device"],
-                            "on": bool(rec.get_value()), "source": rec["source"]})
+                            "on": bool(rec.get_value()), "source": rec["source"], "user": rec.values.get("user")})
         out.sort(key=lambda e: e["t"])
         return out
 
@@ -130,7 +132,7 @@ class MemoryEventStore:
                 self.events.append({"t": ms(start), "device": key, "on": True, "source": "unbekannt"})
         for d in range(8):
             t = start + timedelta(days=d, hours=18)
-            self.events.append({"t": ms(t), "device": "feeding", "on": True, "source": "app"})
+            self.events.append({"t": ms(t), "device": "feeding", "on": True, "source": "app", "user": "admin"})
             self.events.append({"t": ms(t + timedelta(minutes=10)), "device": "feeding", "on": False, "source": "extern"})
         now_ms = int(time.time() * 1000)
         self.events = sorted((e for e in self.events if e["t"] < now_ms - 60_000), key=lambda e: e["t"])

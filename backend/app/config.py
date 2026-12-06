@@ -41,7 +41,9 @@ class TemperatureLimits(BaseModel):
 
 
 class AuthCfg(BaseModel):
-    mode: str = "pin"  # pin | none
+    # users = Anmeldung mit Benutzerkonto ("pin" aus 1.x gilt genauso). none = ohne gespeicherte Einstellung ist der
+    # Gastzugang an (ansehen ohne Anmeldung); Schalten braucht trotzdem ein Konto. Gastzugang ist in der App umschaltbar.
+    mode: str = Field("users", pattern="^(users|pin|none)$")
     token_days: int = 90
     max_attempts: int = 5
     lockout_min: int = 5

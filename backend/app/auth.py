@@ -1,4 +1,8 @@
-"""PIN-Login mit langlebigem, signiertem Token; jedes Token gehört zu einer widerrufbaren Sitzung in der Datenbank."""
+"""Anmeldung mit Benutzername und Passwort, Rollen und langlebige, signierte Token.
+
+Jedes Token gehört zu einer widerrufbaren Sitzung (auth_sessions) eines Benutzers. Rollen: viewer (nur ansehen),
+user (schalten und Daten pflegen), admin (alles). Der Server prüft die Rolle bei jeder Anfrage über `guard`.
+"""
 from __future__ import annotations
 from .i18n import _
 
@@ -10,6 +14,7 @@ import logging
 import os
 import secrets
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -22,20 +27,20 @@ from .config import _db_path, get_config, get_secrets, raw_yaml
 
 log = logging.getLogger("aquarium")
 
-# scrypt-Parameter (müssen zu scripts/hash_pin.py passen)
+# scrypt-Parameter für Passwort-Hashes
 _N, _R, _P = 2**14, 8, 1
 _TOUCH_SECONDS = 300  # „zuletzt aktiv“ höchstens alle 5 Minuten schreiben
 MIN_SECRET_LEN = 32  # kürzere Secret Keys werden akzeptiert, aber im Log bemängelt
 SECRET_FILE = "secret_key"  # Ersatzschlüssel neben der Datenbank, falls AQUARIUM_SECRET_KEY fehlt
 
 
-def hash_pin(pin: str, salt: bytes | None = None) -> str:
+def hash_password(password: str, salt: bytes | None = None) -> str:
     salt = salt or os.urandom(16)
-    digest = hashlib.scrypt(pin.encode(), salt=salt, n=_N, r=_R, p=_P)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=_N, r=_R, p=_P)
     return f"scrypt${base64.b64encode(salt).decode()}${base64.b64encode(digest).decode()}"
 
 
-def verify_pin(pin: str, stored: str) -> bool:
+def verify_password(password: str, stored: str) -> bool:
     try:
         scheme, salt_b64, digest_b64 = stored.split("$")
         if scheme != "scrypt":
@@ -44,9 +49,11 @@ def verify_pin(pin: str, stored: str) -> bool:
         expected = base64.b64decode(digest_b64)
     except ValueError:
         return False
-    actual = hashlib.scrypt(pin.encode(), salt=salt, n=_N, r=_R, p=_P)
+    actual = hashlib.scrypt(password.encode(), salt=salt, n=_N, r=_R, p=_P)
     return hmac.compare_digest(actual, expected)
 
+
+_DUMMY_HASH = hash_password("x" * 12)  # gleiche Rechenzeit bei unbekanntem Benutzernamen
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)  # wie überall in der DB: UTC ohne Zeitzone
@@ -92,22 +99,22 @@ def signing_secret() -> str:
 
 
 def _key() -> bytes:
-    """Signierschlüssel. Der PIN-Hash fließt mit ein: neue PIN oder neuer Secret Key macht alle Token ungültig."""
-    return hashlib.sha256(f"{signing_secret()}\0{get_secrets().pin_hash}".encode()).digest()
+    """Signierschlüssel. Neuer Secret Key macht alle Token ungültig; „users“ trennt ihn von den PIN-Token bis 1.9."""
+    return hashlib.sha256(f"{signing_secret()}\0users".encode()).digest()
 
 
 def _sign(payload: str) -> str:
     return hmac.new(_key(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def create_token(user_agent: str = "") -> str:
+def create_token(user_id: int, user_agent: str = "") -> str:
     """Neue Sitzung anlegen; Token-Form `<Sitzungs-ID>.<Ablauf>.<HMAC>`."""
     now = _utcnow()
     expires = int(time.time()) + get_config().auth.token_days * 86400
     sid = secrets.token_urlsafe(24)
     with db.session() as s:
         s.execute(delete(db.AuthSession).where(db.AuthSession.expires < now))  # Abgelaufenes aufräumen
-        s.add(db.AuthSession(sid=sid, created=now, last_seen=now, user_agent=user_agent[:200],
+        s.add(db.AuthSession(sid=sid, user_id=user_id, created=now, last_seen=now, user_agent=user_agent[:200],
                              expires=datetime.fromtimestamp(expires, timezone.utc).replace(tzinfo=None)))
     payload = f"{sid}.{expires}"
     return f"{payload}.{_sign(payload)}"
@@ -124,8 +131,8 @@ def _parse(token: str) -> str | None:
         return None
 
 
-def token_session(token: str) -> str | None:
-    """Sitzungs-ID, wenn das Token gültig und nicht widerrufen ist, sonst None."""
+def token_session(token: str) -> Principal | None:
+    """Angemeldeter Benutzer, wenn das Token gültig, nicht widerrufen und das Konto aktiv ist, sonst None."""
     sid = _parse(token)
     if sid is None:
         return None
@@ -134,9 +141,12 @@ def token_session(token: str) -> str | None:
         row = s.scalars(select(db.AuthSession).where(db.AuthSession.sid == sid)).first()
         if row is None or row.expires < now:
             return None
+        user = s.get(db.User, row.user_id)
+        if user is None or not user.active or user.deleted is not None:
+            return None
         if (now - row.last_seen).total_seconds() > _TOUCH_SECONDS:
             row.last_seen = now
-    return sid
+        return Principal(user.id, user.username, user.role, user.must_change_password, sid)
 
 
 def token_valid(token: str) -> bool:
@@ -148,30 +158,36 @@ def revoke(sid: str) -> None:
         s.execute(delete(db.AuthSession).where(db.AuthSession.sid == sid))
 
 
-def revoke_all(keep_sid: str | None = None) -> int:
-    """Alle Sitzungen widerrufen (optional außer `keep_sid`); liefert die Anzahl."""
+def revoke_all(user_id: int | None = None, keep_sid: str | None = None) -> int:
+    """Sitzungen widerrufen – eines Benutzers oder (user_id None) aller, optional außer `keep_sid`; liefert die Anzahl."""
     with db.session() as s:
         stmt = delete(db.AuthSession)
+        if user_id is not None:
+            stmt = stmt.where(db.AuthSession.user_id == user_id)
         if keep_sid:
             stmt = stmt.where(db.AuthSession.sid != keep_sid)
         return s.execute(stmt).rowcount or 0
 
 
-def list_sessions(current_sid: str | None) -> list[dict]:
+def list_sessions(current_sid: str | None, user_id: int | None) -> list[dict]:
+    """Angemeldete Geräte eines Benutzers (user_id None = aller Benutzer, für Admins)."""
     now = _utcnow()
     ms = lambda d: int(d.replace(tzinfo=timezone.utc).timestamp() * 1000)  # noqa: E731
     with db.session() as s:
-        rows = s.scalars(select(db.AuthSession).where(db.AuthSession.expires >= now)
-                         .order_by(db.AuthSession.last_seen.desc())).all()
-        return [{"id": r.id, "user_agent": r.user_agent, "created": ms(r.created), "last_seen": ms(r.last_seen),
-                 "expires": ms(r.expires), "current": r.sid == current_sid} for r in rows]
+        stmt = (select(db.AuthSession, db.User.username).join(db.User, db.User.id == db.AuthSession.user_id)
+                .where(db.AuthSession.expires >= now).order_by(db.AuthSession.last_seen.desc()))
+        if user_id is not None:
+            stmt = stmt.where(db.AuthSession.user_id == user_id)
+        return [{"id": r.id, "user": name, "user_agent": r.user_agent, "created": ms(r.created),
+                 "last_seen": ms(r.last_seen), "expires": ms(r.expires), "current": r.sid == current_sid}
+                for r, name in s.execute(stmt).all()]
 
 
-def revoke_id(session_id: int) -> str | None:
-    """Sitzung per Datenbank-ID widerrufen; liefert ihre Sitzungs-ID (None = nicht gefunden)."""
+def revoke_id(session_id: int, user_id: int | None = None) -> str | None:
+    """Sitzung per Datenbank-ID widerrufen (nur eigene, außer user_id None); liefert ihre Sitzungs-ID oder None."""
     with db.session() as s:
         row = s.get(db.AuthSession, session_id)
-        if row is None:
+        if row is None or (user_id is not None and row.user_id != user_id):
             return None
         sid = row.sid
         s.delete(row)
@@ -181,10 +197,6 @@ def revoke_id(session_id: int) -> str | None:
 def bearer(request: Request) -> str:
     header = request.headers.get("authorization", "")
     return header[7:] if header.startswith("Bearer ") else ""
-
-
-def auth_required() -> bool:
-    return get_config().auth.mode == "pin"
 
 
 @lru_cache
@@ -244,20 +256,98 @@ def clear_failures(client: str) -> None:
         s.execute(delete(db.LoginFailure).where(db.LoginFailure.client == client))
 
 
-def current_session(request: Request) -> str | None:
-    """Sitzungs-ID der Anfrage (einmal je Anfrage ermittelt)."""
-    if not hasattr(request.state, "auth_sid"):
+# ----------------------------------------------------------------- Rollen
+ROLES = ("viewer", "user", "admin")
+RANK = {r: i for i, r in enumerate(ROLES)}
+PASSWORD_CHANGE = "password_change_required"  # Wert des Headers X-Auth-Reason bei erzwungenem Passwortwechsel
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Wer eine Anfrage stellt: ein angemeldeter Benutzer oder ein Gast (user_id None, Rolle viewer)."""
+    user_id: int | None
+    username: str | None
+    role: str
+    must_change_password: bool = False
+    sid: str | None = None
+
+    @property
+    def guest(self) -> bool:
+        return self.user_id is None
+
+    def can(self, role: str) -> bool:
+        return RANK[self.role] >= RANK[role]
+
+
+GUEST = Principal(None, None, "viewer")
+
+
+def guest_access() -> bool:
+    """Ansehen ohne Anmeldung (Rolle viewer). Schalter in der Benutzerverwaltung; ohne gespeicherten Wert gilt
+    `auth.mode: none` aus der config.yaml als „an“ (so verhält sich eine 1.x-Installation ohne PIN weiter offen)."""
+    value = db.get_setting("guest_access")
+    if value == "":
+        return get_config().auth.mode == "none"
+    return value == "1"
+
+
+def current_user(request: Request) -> Principal | None:
+    """Angemeldeter Benutzer der Anfrage (einmal je Anfrage ermittelt), ohne Gast."""
+    if not hasattr(request.state, "auth_user"):
         token = bearer(request)
-        request.state.auth_sid = token_session(token) if token else None
-    return request.state.auth_sid
+        request.state.auth_user = token_session(token) if token else None
+    return request.state.auth_user
 
 
-def is_authenticated(request: Request) -> bool:
-    if not auth_required():
-        return True
-    return current_session(request) is not None
+def current_session(request: Request) -> str | None:
+    p = current_user(request)
+    return p.sid if p else None
 
 
-def require_auth(request: Request) -> None:
-    if not is_authenticated(request):
+def principal(request: Request) -> Principal | None:
+    """Benutzer oder Gast (wenn Gastzugang an); None = nicht angemeldet."""
+    return current_user(request) or (GUEST if guest_access() else None)
+
+
+def min_role(role: str):
+    """Decorator für Endpunkte, die eine andere Rolle brauchen als die Regel in `guard`."""
+    def deco(fn):
+        fn._min_role = role
+        return fn
+    return deco
+
+
+def allow_pending(fn):
+    """Endpunkt ist auch erlaubt, solange das Passwort noch geändert werden muss."""
+    fn._allow_pending = True
+    return fn
+
+
+def check(request: Request, role: str, allow_pending_change: bool = False) -> Principal:
+    p = principal(request)
+    if p is None:
         raise HTTPException(status_code=401, detail=_("Nicht angemeldet"))
+    if p.must_change_password and not allow_pending_change:
+        raise HTTPException(status_code=403, detail=_("Bitte zuerst das Passwort ändern."),
+                            headers={"X-Auth-Reason": PASSWORD_CHANGE})
+    if not p.can(role):
+        raise HTTPException(status_code=403, detail=_("Dafür fehlt die Berechtigung."))
+    return p
+
+
+def guard(read: str = "viewer", write: str = "user"):
+    """Abhängigkeit für einen ganzen Router: Lesen (GET) braucht `read`, alles andere `write`. Ein Endpunkt kann
+    mit @min_role eine andere Rolle verlangen. So ist jeder neue schreibende Endpunkt automatisch geschützt."""
+    def dependency(request: Request) -> Principal:
+        endpoint = request.scope.get("endpoint")
+        role = getattr(endpoint, "_min_role", None) or (read if request.method in ("GET", "HEAD") else write)
+        return check(request, role, getattr(endpoint, "_allow_pending", False))
+    dependency.read, dependency.write = read, write  # für Tests
+    return dependency
+
+
+def user_of(request: Request) -> Principal:
+    """Der von `guard` bereits geprüfte Aufrufer (für Endpunkte, die den Benutzernamen protokollieren)."""
+    p = principal(request)
+    assert p is not None
+    return p

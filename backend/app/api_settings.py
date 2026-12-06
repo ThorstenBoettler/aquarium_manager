@@ -19,7 +19,7 @@ from .config import (
 from .controls import get_controls
 
 log = logging.getLogger("aquarium.settings")
-router = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api", dependencies=[Depends(auth.guard(read="admin", write="admin"))])
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 GERMAN = {"Field required": "Pflichtfeld", "Input should be a valid number": "Zahl erwartet",
           "Input should be a valid string": "Text erwartet", "Input should be a valid boolean": "Ja/Nein erwartet"}

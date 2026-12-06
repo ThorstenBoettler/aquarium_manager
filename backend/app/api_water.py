@@ -8,7 +8,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
@@ -19,7 +19,7 @@ from .costs import water_price_per_m3
 from .water import get_store, reminder, value_status
 
 log = logging.getLogger("aquarium.water")
-router = APIRouter(prefix="/api/water", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/water", dependencies=[Depends(auth.guard())])
 RANGES = {"30d": timedelta(days=30), "90d": timedelta(days=90), "1y": timedelta(days=365), "all": timedelta(days=1095)}
 def _influx_err() -> str:
     return _("Die Wasserwerte konnten nicht aus der InfluxDB gelesen/geschrieben werden (Bucket, Token mit Schreibrecht prüfen).")
@@ -214,14 +214,17 @@ class SettingsIn(BaseModel):
     water_change_interval_days: int = Field(ge=1, le=365)
 
 
-def _change_out(c: WaterChange, lookup=None) -> dict:
+def _change_out(c: WaterChange, lookup=None, gone: set[str] | None = None) -> dict:
     from .costs import water_price_lookup
+    from .users import deleted_names
 
     lookup = lookup or water_price_lookup()
     vol = get_config().tank.volume_l
     liters = c.liters or (vol * c.percent / 100 if c.percent and vol else None)
     per_m3 = lookup(_ms(c.time))
+    gone = deleted_names() if gone is None else gone
     return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note,
+            "user": c.user or None, "user_deleted": bool(c.user) and c.user in gone,
             "cost": round(liters / 1000 * per_m3, 4) if liters and per_m3 is not None else None}
 
 
@@ -231,7 +234,9 @@ def changes(limit: int = Query(100, ge=1, le=500)):
         rows = list(s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(limit)))
     from .costs import water_price_lookup
 
-    lookup = water_price_lookup()
+    from .users import deleted_names
+
+    lookup, gone = water_price_lookup(), deleted_names()
     interval = int(get_setting("water_change_interval_days"))
     last = _ms(rows[0].time) if rows else None
     return {
@@ -239,12 +244,12 @@ def changes(limit: int = Query(100, ge=1, le=500)):
         "price_per_m3": water_price_per_m3(),
         "interval_days": interval,
         "reminder": reminder(last, interval),
-        "changes": [_change_out(c, lookup) for c in rows],
+        "changes": [_change_out(c, lookup, gone) for c in rows],
     }
 
 
 @router.post("/changes", status_code=201)
-def add_change(body: ChangeIn):
+def add_change(body: ChangeIn, request: Request):
     when = _check_time(body.t)
     vol = get_config().tank.volume_l
     liters, percent = body.liters, body.percent
@@ -253,7 +258,8 @@ def add_change(body: ChangeIn):
     if vol and percent and not liters:
         liters = round(vol * percent / 100, 1)
     with session() as s:
-        row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip())
+        row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip(),
+                         user=auth.user_of(request).username or "")
         s.add(row)
         s.flush()
         return _change_out(row)
@@ -336,6 +342,7 @@ class SaltIn(BaseModel):
 
 
 @router.post("/salt-calc")
+@auth.min_role("viewer")  # reine Berechnung, ändert nichts
 async def salt_calc(body: SaltIn):
     """Mineralsalz für den Wasserwechsel. Fehlende Vorwerte (KH/GH) werden mit der letzten Messung ergänzt."""
     from .salt import salt_plan

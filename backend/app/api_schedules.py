@@ -13,7 +13,7 @@ from .controls import get_controls
 from .db import Schedule, Slot, session
 from .schedules import get_scheduler, sun_times
 
-router = APIRouter(prefix="/api/schedules", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/schedules", dependencies=[Depends(auth.guard())])
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 

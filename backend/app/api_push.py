@@ -11,7 +11,7 @@ from . import auth, push
 from .config import get_config
 from .db import PushSubscription, session
 
-router = APIRouter(prefix="/api/push", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/push", dependencies=[Depends(auth.guard(read="viewer", write="viewer"))])
 
 
 class Keys(BaseModel):
@@ -39,13 +39,16 @@ def push_config(endpoint: str | None = None):
 
 @router.post("/subscribe", status_code=201)
 def subscribe(body: SubscribeIn, request: Request):
+    """Push für dieses Gerät – jede Rolle, auch Gäste. Das Abo gehört dem angemeldeten Benutzer."""
     ua = (request.headers.get("user-agent") or "")[:200]
+    uid = auth.user_of(request).user_id
     with session() as s:
         row = s.scalars(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint)).first()
         if row:
-            row.p256dh, row.auth, row.user_agent = body.keys.p256dh, body.keys.auth, ua
+            row.p256dh, row.auth, row.user_agent, row.user_id = body.keys.p256dh, body.keys.auth, ua, uid
         else:
-            s.add(PushSubscription(endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth, user_agent=ua))
+            s.add(PushSubscription(endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth, user_agent=ua,
+                                   user_id=uid))
     return {"ok": True}
 
 
@@ -57,11 +60,21 @@ def unsubscribe(body: EndpointIn):
             s.delete(row)
 
 
+class TestIn(BaseModel):
+    endpoint: str | None = None
+
+
 @router.post("/test")
-async def test():
-    if not await asyncio.to_thread(push.subscription_count):
+async def test(request: Request, body: TestIn | None = None):
+    """Testnachricht an dieses Gerät (endpoint), sonst an alle Geräte des angemeldeten Benutzers."""
+    p = auth.user_of(request)
+    endpoint = body.endpoint if body else None
+    if endpoint is None and p.guest:
         raise HTTPException(400, _("Auf keinem Gerät sind Benachrichtigungen aktiviert."))
-    sent = await push.send_all("Aquarium", "Testnachricht: Benachrichtigungen funktionieren.", tag="test")
+    if not await asyncio.to_thread(push.subscription_count, endpoint, None if endpoint else p.user_id):
+        raise HTTPException(400, _("Auf keinem Gerät sind Benachrichtigungen aktiviert."))
+    sent = await push.send_all("Aquarium", "Testnachricht: Benachrichtigungen funktionieren.", tag="test",
+                               endpoint=endpoint, user_id=None if endpoint else p.user_id)
     if not sent:
         raise HTTPException(502, _("Die Nachricht konnte nicht zugestellt werden (Push-Dienst nicht erreichbar oder Abo ungültig)."))
     return {"sent": sent}

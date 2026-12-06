@@ -2,8 +2,6 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth
-
 
 @pytest.fixture
 def client_factory(make_config):
@@ -28,10 +26,11 @@ def test_health(client_factory):
     assert c.get("/api/health").json() == {"ok": True}
 
 
-def test_ohne_pin_offen(client_factory):
+def test_gastzugang_bei_auth_none(client_factory):
     c = client_factory()
     status = c.get("/api/auth/status").json()
-    assert status["auth_required"] is False and status["authenticated"] is True
+    assert status["guest_access"] is True and status["authenticated"] is True and status["user"] is None
+    assert status["role"] == "viewer"
     r = c.get("/api/dashboard")
     assert r.status_code == 200
     body = r.json()
@@ -40,29 +39,62 @@ def test_ohne_pin_offen(client_factory):
     assert body["history_24h"]
 
 
-def test_pin_anmeldung(client_factory):
-    c = client_factory({"auth": {"mode": "pin", "max_attempts": 2}},
-                       AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="test-schluessel")
-    assert c.get("/api/dashboard").status_code == 401
-    assert c.post("/api/auth/login", json={"pin": "0000"}).status_code == 401
-
-    r = c.post("/api/auth/login", json={"pin": "2468"})
-    assert r.status_code == 200
-    headers = {"Authorization": f"Bearer {r.json()['token']}"}
-    assert c.get("/api/auth/status", headers=headers).json()["authenticated"] is True
-    assert c.get("/api/dashboard", headers=headers).status_code == 200
-    assert c.get("/api/dashboard", headers={"Authorization": "Bearer falsch.token"}).status_code == 401
+def _users_client(client_factory, **auth_cfg):
+    return client_factory({"auth": {"mode": "users", **auth_cfg}}, AQUARIUM_SECRET_KEY="test-schluessel")
 
 
-def _login(c, pin="2468", ua="testclient"):
-    r = c.post("/api/auth/login", json={"pin": pin}, headers={"User-Agent": ua})
-    assert r.status_code == 200
+def _login(c, username="admin", password="aquarium", ua="testclient"):
+    r = c.post("/api/auth/login", json={"username": username, "password": password}, headers={"User-Agent": ua})
+    assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"}
 
 
+def _admin(c, ua="testclient"):
+    """Anmelden als Standard-Admin und das Standardpasswort ändern (sonst ist alles andere gesperrt)."""
+    h = _login(c, ua=ua)
+    if c.get("/api/auth/me", headers=h).json()["must_change_password"]:
+        r = c.post("/api/auth/password", json={"current": "aquarium", "new": "neues-passwort"}, headers=h)
+        assert r.status_code == 200, r.text
+    return h
+
+
+def test_anmeldung(client_factory):
+    c = _users_client(client_factory, max_attempts=3)
+    assert c.get("/api/dashboard").status_code == 401
+    assert c.get("/api/auth/status").json()["authenticated"] is False
+    assert c.post("/api/auth/login", json={"username": "admin", "password": "falsch!!"}).status_code == 401
+    assert c.post("/api/auth/login", json={"username": "niemand", "password": "aquarium"}).status_code == 401
+
+    r = c.post("/api/auth/login", json={"username": " Admin ", "password": "aquarium"})  # Groß/klein egal
+    assert r.status_code == 200
+    assert r.json()["user"] == {"id": 1, "username": "admin", "role": "admin", "must_change_password": True}
+    headers = {"Authorization": f"Bearer {r.json()['token']}"}
+    status = c.get("/api/auth/status", headers=headers).json()
+    assert status["authenticated"] is True and status["user"]["username"] == "admin"
+    assert c.get("/api/dashboard", headers={"Authorization": "Bearer falsch.token"}).status_code == 401
+
+
+def test_standardpasswort_muss_geaendert_werden(client_factory):
+    c = _users_client(client_factory)
+    h = _login(c)
+    r = c.get("/api/dashboard", headers=h)
+    assert r.status_code == 403 and r.headers["x-auth-reason"] == "password_change_required"
+    assert c.get("/api/users", headers=h).status_code == 403
+    assert c.get("/api/auth/me", headers=h).json()["must_change_password"] is True
+    bad = c.post("/api/auth/password", json={"current": "aquarium", "new": "kurz"}, headers=h)
+    assert bad.status_code == 422 and "8" in bad.json()["detail"]
+    assert c.post("/api/auth/password", json={"current": "aquarium", "new": "aquarium"}, headers=h).status_code == 422
+    assert c.post("/api/auth/password", json={"current": "falsch", "new": "neues-passwort"}, headers=h).status_code == 400
+    assert c.post("/api/auth/password", json={"current": "aquarium", "new": "neues-passwort"}, headers=h).status_code == 200
+    assert c.get("/api/dashboard", headers=h).status_code == 200  # dieses Gerät bleibt angemeldet
+    assert c.post("/api/auth/login", json={"username": "admin", "password": "aquarium"}).status_code == 401
+    _login(c, password="neues-passwort")
+
+
 def test_abmelden_widerruft_token(client_factory):
-    c = client_factory({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="k")
-    h1, h2 = _login(c, ua="Handy"), _login(c, ua="PC")
+    c = _users_client(client_factory)
+    h1 = _admin(c, ua="Handy")
+    h2 = _login(c, password="neues-passwort", ua="PC")
     assert c.post("/api/auth/logout", headers=h1).json() == {"ok": True}
     assert c.get("/api/dashboard", headers=h1).status_code == 401
     assert c.get("/api/dashboard", headers=h2).status_code == 200
@@ -70,9 +102,10 @@ def test_abmelden_widerruft_token(client_factory):
 
 
 def test_geraete_verwalten(client_factory):
-    c = client_factory({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="k")
+    c = _users_client(client_factory)
     assert c.get("/api/auth/sessions").status_code == 401
-    me, handy, tablet = _login(c, ua="PC"), _login(c, ua="Handy"), _login(c, ua="Tablet")
+    me = _admin(c, ua="PC")
+    handy, tablet = _login(c, password="neues-passwort", ua="Handy"), _login(c, password="neues-passwort", ua="Tablet")
     sessions = c.get("/api/auth/sessions", headers=me).json()
     assert {s["user_agent"]: s["current"] for s in sessions} == {"PC": True, "Handy": False, "Tablet": False}
 
@@ -88,17 +121,16 @@ def test_geraete_verwalten(client_factory):
     assert c.get("/api/dashboard", headers=me).status_code == 401
 
 
-def test_geraeteliste_ohne_pin_leer(client_factory):
+def test_geraeteliste_fuer_gast_leer(client_factory):
     c = client_factory()
     assert c.get("/api/auth/sessions").json() == []
 
 
-def test_pin_sperre(client_factory):
-    c = client_factory({"auth": {"mode": "pin", "max_attempts": 2}},
-                       AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="test-schluessel")
+def test_login_sperre(client_factory):
+    c = _users_client(client_factory, max_attempts=2)
     for _ in range(2):
-        assert c.post("/api/auth/login", json={"pin": "0000"}).status_code == 401
-    assert c.post("/api/auth/login", json={"pin": "2468"}).status_code == 429
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "falsch!!"}).status_code == 401
+    assert c.post("/api/auth/login", json={"username": "admin", "password": "aquarium"}).status_code == 429
 
 
 def test_temperaturverlauf(client_factory):
@@ -113,6 +145,6 @@ def test_temperaturverlauf(client_factory):
 
 
 def test_sprache_ueber_header(client_factory):
-    c = client_factory({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("1"), AQUARIUM_SECRET_KEY="k")
+    c = _users_client(client_factory)
     assert c.get("/api/dashboard", headers={"X-Lang": "de"}).json()["detail"] == "Nicht angemeldet"
     assert c.get("/api/dashboard", headers={"X-Lang": "en"}).json()["detail"] != "Nicht angemeldet"

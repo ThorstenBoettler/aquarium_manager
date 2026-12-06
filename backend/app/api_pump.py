@@ -13,7 +13,7 @@ from .controls import get_controls
 from .db import PumpProfile, PumpStep, session
 from .schedules import get_scheduler
 
-router = APIRouter(prefix="/api/pump/schedules", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/pump/schedules", dependencies=[Depends(auth.guard())])
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 

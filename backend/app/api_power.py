@@ -10,7 +10,7 @@ from . import auth, power
 from .temperature import PRESETS
 
 log = logging.getLogger("aquarium.power")
-router = APIRouter(prefix="/api/power", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/power", dependencies=[Depends(auth.guard())])
 RANGES = {k: v for k, v in PRESETS.items() if k in ("24h", "7d", "30d")}
 
 
