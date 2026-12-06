@@ -171,6 +171,13 @@ notifications:
   reminder_time: "09:00"    # tägliche Übersicht fälliger Aufgaben
   # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection (true/false)
 
+# Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins
+# sehen ihn). Bei privatem Repository AQUARIUM_GITHUB_TOKEN in aquarium.env setzen oder enabled: false.
+updates:
+  enabled: true
+  repo: ThorstenBoettler/aquarium_manager
+  interval_h: 12
+
 # Lücken im Schaltprotokoll füllen: pro Gerät den von ioBroker geloggten Schaltzustand angeben, z. B.
 #   light:
 #     ...

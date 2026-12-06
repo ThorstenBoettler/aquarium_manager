@@ -9,10 +9,13 @@ import re
 import signal
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
-from . import auth
+from . import auth, backup, updates
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, write_override, _yaml_path,
 )
@@ -145,6 +148,10 @@ async def test_series(body: SeriesTest):
     return {"ok": True, "value": round(res[0], 3), "age_min": int((time.time() * 1000 - res[1]) / 60000)}
 
 
+def _schedule_exit() -> None:
+    asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
+
+
 @router.post("/system/restart")
 async def restart():
     """Beendet den Dienst; systemd (Restart=always) bzw. Docker (restart: unless-stopped) startet ihn neu."""
@@ -152,5 +159,82 @@ async def restart():
     if cfg.app.demo:
         return {"ok": True, "restarting": False, "note": "Demo-Modus: kein Neustart"}
     log.warning("Neustart angefordert")
-    asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
+    _schedule_exit()
     return {"ok": True, "restarting": True, "supervised": _supervised()}
+
+
+# ------------------------------------------------------------------ Sicherung und Wiederherstellung
+def _backup_call(fn, *args):  # noqa: ANN001, ANN202
+    try:
+        return fn(*args)
+    except backup.BackupError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@router.get("/system/backups")
+def list_backups():
+    if get_config().app.db_path == ":memory:":
+        return {"available": False, "backups": [], "folder": None, "db_size": None,
+                "note": _("Im Demo-Modus liegt die Datenbank nur im Speicher – Sicherungen sind nicht möglich.")}
+    db = backup.db_path()
+    return {"available": True, "backups": _backup_call(backup.list_backups), "folder": str(backup.folder()),
+            "db_size": db.stat().st_size if db.is_file() else None, "supervised": _supervised()}
+
+
+@router.post("/system/backups", status_code=201)
+async def create_backup():
+    return await asyncio.to_thread(_backup_call, backup.create)
+
+
+@router.get("/system/backups/{name}")
+def download_backup(name: str):
+    path = _backup_call(backup.resolve, name)
+    return FileResponse(path, media_type="application/vnd.sqlite3", filename=name,
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.delete("/system/backups/{name}")
+def delete_backup(name: str):
+    _backup_call(backup.delete, name)
+    return {"ok": True}
+
+
+async def _restore(path: Path) -> dict:
+    res = await asyncio.to_thread(_backup_call, backup.restore, path)
+    restarting = _supervised() and not get_config().app.demo
+    if restarting:
+        _schedule_exit()
+    return {"ok": True, **res, "restarting": restarting, "supervised": _supervised()}
+
+
+@router.post("/system/backups/{name}/restore")
+async def restore_backup(name: str):
+    return await _restore(_backup_call(backup.resolve, name))
+
+
+@router.post("/system/restore")
+async def restore_upload(request: Request):
+    """Wiederherstellen aus einer hochgeladenen Datei (Rohdaten im Body, keine Formular-Kodierung nötig)."""
+    target = _backup_call(backup.upload_target)
+    size = 0
+    try:
+        with open(target, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > backup.MAX_UPLOAD:
+                    raise HTTPException(413, _("Die Datei ist zu groß (höchstens {n} MB).", n=backup.MAX_UPLOAD // 2**20))
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(422, _("Keine Datei erhalten."))
+        result = await _restore(target)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    backup.prune_uploads()
+    return result
+
+
+# ------------------------------------------------------------------ Hinweis auf neue Versionen
+@router.get("/system/update")
+async def update_status(force: bool = False):
+    return await updates.status(force)

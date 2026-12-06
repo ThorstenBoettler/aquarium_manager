@@ -1,10 +1,11 @@
-import { Component, DestroyRef, inject } from '@angular/core';
+import { Component, DestroyRef, effect, inject } from '@angular/core';
 import { t, tl, I18n } from '../core/i18n';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api';
 import { Connection } from '../core/connection';
 import { ReminderStore } from '../core/reminders';
 import { Session, ThemeService } from '../core/session';
+import { UpdateStore } from '../core/updates';
 
 @Component({
   selector: 'app-shell',
@@ -48,6 +49,14 @@ import { Session, ThemeService } from '../core/session';
         @if (conn.down()) {
           <p class="offline" role="status">{{ tr('shell.keine_verbindung_zum_server') }} <button type="button" (click)="reload()">{{ tr('shell.neu_laden') }}</button></p>
         }
+        @if (session.isAdmin() && updates.banner(); as u) {
+          <p class="update" role="status">
+            <span>{{ tr('update.banner', { v: u.latest, c: u.current }) }}</span>
+            @if (u.url) { <a [href]="u.url" target="_blank" rel="noopener">{{ tr('update.ansehen') }}</a> }
+            <a routerLink="/einstellungen" [queryParams]="{ bereich: 'system' }">{{ tr('update.anleitung') }}</a>
+            <button type="button" (click)="updates.dismiss()" [attr.aria-label]="tr('update.ausblenden')" [title]="tr('update.ausblenden')">✕</button>
+          </p>
+        }
         <router-outlet />
       </main>
     </div>
@@ -76,6 +85,11 @@ import { Session, ThemeService } from '../core/session';
     .tools button:hover { color: var(--text); }
     .offline { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .offline button { margin-left: 8px; background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px; min-height: 32px; }
+    .update { margin: 0 0 16px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--accent);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; max-width: 820px; }
+    .update span { flex: 1 1 260px; }
+    .update a { color: var(--accent); }
+    .update button { background: none; border: 0; color: var(--muted); min-width: 36px; min-height: 36px; font-size: 1rem; }
     main { padding: 32px clamp(16px, 3vw, 40px) 48px; min-width: 0; }
 
     @media (max-width: 860px) {
@@ -117,7 +131,12 @@ export class Shell {
     { path: '/einstellungen', label: 'nav.settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', desktopOnly: true },
   ];
 
-  constructor() { this.reminders.watch(this.destroyRef); }
+  updates = inject(UpdateStore);
+
+  constructor() {
+    this.reminders.watch(this.destroyRef);
+    effect(() => { if (this.session.isAdmin()) this.updates.loadOnce(); });
+  }
 
   reload() { location.reload(); }
 
