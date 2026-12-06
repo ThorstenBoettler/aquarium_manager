@@ -277,7 +277,7 @@ auth_sessions
 | `INFLUX_TOKEN` | Token der InfluxDB |
 | `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
 | `AQUARIUM_PIN_HASH` | scrypt-Hash der PIN (`scripts/hash_pin.py`) |
-| `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token |
+| `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token (mind. 32 Zeichen). `install.sh` trägt ihn ein, wenn er fehlt; fehlt er trotzdem, erzeugt die App einen und speichert ihn in `secret_key` neben der Datenbank |
 
 ### 5.2 Abschnitte der Einstellungsseite
 
