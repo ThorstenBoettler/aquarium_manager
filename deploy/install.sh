@@ -43,6 +43,29 @@ python3 -m venv /opt/aquarium/venv
 [ -f /etc/aquarium/aquarium.env ] || install -m 600 -o root -g aquarium "$SRC/config/aquarium.env.example" /etc/aquarium/aquarium.env
 chgrp aquarium /etc/aquarium/aquarium.env; chmod 640 /etc/aquarium/aquarium.env
 
+# Secret Key zum Signieren der Anmelde-Token: fehlt er, einen erzeugen (übernimmt einen schon vom Dienst
+# erzeugten Ersatzschlüssel, damit niemand erneut abgemeldet wird). Ein vorhandener Schlüssel bleibt unangetastet.
+python3 - /etc/aquarium/aquarium.env /var/lib/aquarium/secret_key <<'PY'
+import re, secrets, sys
+from pathlib import Path
+env, fallback = Path(sys.argv[1]), Path(sys.argv[2])
+lines = env.read_text(encoding="utf-8").splitlines()
+pat = re.compile(r"^\s*(?:export\s+)?AQUARIUM_SECRET_KEY\s*=\s*(.*)$")
+values = [m.group(1).strip().strip("'\"").strip() for m in map(pat.match, lines) if m]
+if values and values[-1]:
+    sys.exit(0)
+key = (fallback.read_text(encoding="utf-8").strip() if fallback.is_file() else "") or secrets.token_hex(32)
+hits = [i for i, l in enumerate(lines) if pat.match(l)]
+line = f"AQUARIUM_SECRET_KEY={key}"
+if hits:
+    lines[hits[0]] = line
+    lines = [l for i, l in enumerate(lines) if i not in hits[1:]]
+else:
+    lines.append(line)
+env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("Secret Key in /etc/aquarium/aquarium.env eingetragen.")
+PY
+
 install -m 644 "$SRC/deploy/aquarium.service" /etc/systemd/system/aquarium.service
 systemctl daemon-reload
 systemctl enable aquarium >/dev/null
@@ -53,7 +76,7 @@ cat <<MSG
 
 Installation fertig. Noch zu tun:
   1. PIN erzeugen:        python3 $SRC/scripts/hash_pin.py
-  2. Eintragen:           nano /etc/aquarium/aquarium.env   (Influx-Token, PIN-Hash, Secret Key)
+  2. Eintragen:           nano /etc/aquarium/aquarium.env   (Influx-Token, PIN-Hash; Secret Key ist schon gesetzt)
   3. Anpassen:            nano /etc/aquarium/config.yaml    (Influx-URL, Bucket, Measurement ...)
   4. Starten:             systemctl restart aquarium
   5. Log ansehen:         journalctl -u aquarium -f

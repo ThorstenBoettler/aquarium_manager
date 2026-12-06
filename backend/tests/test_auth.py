@@ -132,3 +132,98 @@ def test_alte_fehlversuche_verfallen(make_config):
     make_config({"auth": {"mode": "pin", "max_attempts": 2, "lockout_min": 1}})
     auth._failures["ip"] = [time.time() - 120, time.time() - 90]
     assert auth.check_lockout("ip") == 0
+
+
+# ------------------------------------------------------------ Secret Key
+_PIN_HASH = auth.hash_pin("1234")
+
+
+def _pin_ohne_key(make_config, tmp_path):
+    return make_config({"app": {"db_path": str(tmp_path / "daten" / "aquarium.db")}, "auth": {"mode": "pin"}},
+                       AQUARIUM_PIN_HASH=_PIN_HASH)
+
+
+def test_fehlender_key_wird_erzeugt_und_gespeichert(make_config, tmp_path):
+    _pin_ohne_key(make_config, tmp_path)
+    key = auth.signing_secret()
+    assert len(key) == 64
+    datei = tmp_path / "daten" / auth.SECRET_FILE
+    assert datei.read_text().strip() == key
+    assert datei.stat().st_mode & 0o777 == 0o600
+    token = auth.create_token()
+    # Neustart: derselbe Schlüssel aus der Datei, das Token bleibt gültig
+    _pin_ohne_key(make_config, tmp_path)
+    assert auth.signing_secret() == key
+    assert auth.token_valid(token)
+
+
+def test_ohne_key_nicht_mit_leerem_schluessel_signiert(make_config, tmp_path):
+    """Ein mit leerem Secret Key gefälschtes Token (Lücke bis 1.8.1) wird nicht mehr angenommen."""
+    import hashlib
+    import hmac as _hmac
+
+    _pin_ohne_key(make_config, tmp_path)
+    sid = auth.create_token().split(".")[0]
+    payload = f"{sid}.{int(time.time()) + 3600}"
+    leer = hashlib.sha256(f"\0{auth.get_secrets().pin_hash}".encode()).digest()
+    gefaelscht = f"{payload}.{_hmac.new(leer, payload.encode(), hashlib.sha256).hexdigest()}"
+    assert not auth.token_valid(gefaelscht)
+
+
+def test_env_key_hat_vorrang(make_config, tmp_path):
+    make_config({"app": {"db_path": str(tmp_path / "aquarium.db")}, "auth": {"mode": "pin"}},
+                AQUARIUM_SECRET_KEY="  " + "k" * 40 + " ", AQUARIUM_PIN_HASH=auth.hash_pin("1234"))
+    assert auth.signing_secret() == "k" * 40
+    assert not (tmp_path / auth.SECRET_FILE).exists()
+
+
+def test_kurzer_key_warnt(make_config, caplog):
+    _pin_config(make_config, key="kurz")
+    assert auth.signing_secret() == "kurz"
+    assert "kürzer als" in caplog.text
+
+
+def test_leerzeichen_key_gilt_als_fehlend(make_config, tmp_path):
+    make_config({"app": {"db_path": str(tmp_path / "aquarium.db")}, "auth": {"mode": "pin"}},
+                AQUARIUM_SECRET_KEY="   ", AQUARIUM_PIN_HASH=auth.hash_pin("1234"))
+    assert auth.signing_secret().strip()
+    assert (tmp_path / auth.SECRET_FILE).exists()
+
+
+def test_demo_ohne_key_zufallsschluessel_im_speicher(make_config):
+    make_config({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("1234"))  # Demo: Datenbank im Speicher
+    assert auth.secret_file() is None
+    assert len(auth.signing_secret()) == 64
+
+
+def test_nicht_beschreibbares_verzeichnis_startet_trotzdem(make_config, tmp_path, caplog):
+    (tmp_path / "blockiert").write_text("eine Datei, kein Verzeichnis")
+    make_config({"app": {"db_path": str(tmp_path / "blockiert" / "aquarium.db")}, "auth": {"mode": "pin"}},
+                AQUARIUM_PIN_HASH=auth.hash_pin("1234"))
+    assert len(auth.signing_secret()) == 64
+    assert "nicht nutzbar" in caplog.text
+
+
+def test_start_ohne_key_mit_pin(make_config, tmp_path):
+    """Die App startet ohne Secret Key und legt den Ersatzschlüssel an."""
+    from fastapi.testclient import TestClient
+
+    _pin_ohne_key(make_config, tmp_path)
+    from app.main import app
+
+    with TestClient(app) as client:
+        r = client.post("/api/auth/login", json={"pin": "1234"})
+        assert r.status_code == 200
+        assert client.get("/api/dashboard", headers={"Authorization": f"Bearer {r.json()['token']}"}).status_code == 200
+    assert (tmp_path / "daten" / auth.SECRET_FILE).exists()
+
+
+def test_auth_none_braucht_keinen_key(make_config, tmp_path):
+    from fastapi.testclient import TestClient
+
+    make_config({"app": {"db_path": str(tmp_path / "aquarium.db")}})
+    from app.main import app
+
+    with TestClient(app) as client:
+        assert client.get("/api/dashboard").status_code == 200
+    assert not (tmp_path / auth.SECRET_FILE).exists()

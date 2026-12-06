@@ -5,21 +5,28 @@ from .i18n import _
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, select
 
 from . import db
-from .config import get_config, get_secrets
+from .config import _db_path, get_config, get_secrets, raw_yaml
+
+log = logging.getLogger("aquarium")
 
 # scrypt-Parameter (müssen zu scripts/hash_pin.py passen)
 _N, _R, _P = 2**14, 8, 1
 _TOUCH_SECONDS = 300  # „zuletzt aktiv“ höchstens alle 5 Minuten schreiben
+MIN_SECRET_LEN = 32  # kürzere Secret Keys werden akzeptiert, aber im Log bemängelt
+SECRET_FILE = "secret_key"  # Ersatzschlüssel neben der Datenbank, falls AQUARIUM_SECRET_KEY fehlt
 
 _failures: dict[str, list[float]] = defaultdict(list)
 
@@ -47,10 +54,48 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)  # wie überall in der DB: UTC ohne Zeitzone
 
 
+def secret_file() -> Path | None:
+    """Ort des Ersatzschlüssels (neben der Datenbank); None bei Datenbank im Speicher (Demo)."""
+    path = _db_path(raw_yaml())
+    return None if path == ":memory:" else Path(path).parent / SECRET_FILE
+
+
+@lru_cache
+def signing_secret() -> str:
+    """Secret Key zum Signieren der Token – nie leer.
+
+    Reihenfolge: AQUARIUM_SECRET_KEY, sonst ein einmal erzeugter und gespeicherter Zufallsschlüssel neben der
+    Datenbank (`secret_key`, nur für den Dienst lesbar). Geht auch das nicht (Demo mit Datenbank im Speicher,
+    Verzeichnis nicht beschreibbar), gilt ein Zufallsschlüssel nur bis zum nächsten Neustart.
+    """
+    key = get_secrets().secret_key.strip()
+    if key:
+        if len(key) < MIN_SECRET_LEN:
+            log.warning("AQUARIUM_SECRET_KEY ist kürzer als %d Zeichen. Besser: python3 -c "
+                        "'import secrets; print(secrets.token_hex(32))'", MIN_SECRET_LEN)
+        return key
+    path = secret_file()
+    if path is not None:
+        try:
+            stored = path.read_text(encoding="utf-8").strip() if path.exists() else ""
+            if stored:
+                return stored
+            key = secrets.token_hex(32)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(key + "\n")
+            log.warning("AQUARIUM_SECRET_KEY fehlt – Zufallsschlüssel erzeugt und in %s gespeichert", path)
+            return key
+        except OSError as e:
+            log.error("AQUARIUM_SECRET_KEY fehlt und %s ist nicht nutzbar (%s) – Anmeldungen gelten nur bis "
+                      "zum nächsten Neustart", path, e)
+    return secrets.token_hex(32)
+
+
 def _key() -> bytes:
     """Signierschlüssel. Der PIN-Hash fließt mit ein: neue PIN oder neuer Secret Key macht alle Token ungültig."""
-    s = get_secrets()
-    return hashlib.sha256(f"{s.secret_key}\0{s.pin_hash}".encode()).digest()
+    return hashlib.sha256(f"{signing_secret()}\0{get_secrets().pin_hash}".encode()).digest()
 
 
 def _sign(payload: str) -> str:

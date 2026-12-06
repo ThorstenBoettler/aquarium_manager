@@ -28,6 +28,11 @@ log = logging.getLogger("aquarium")
 async def lifespan(_: FastAPI):
     init_db()
     i18n.set_lang(get_setting("language"))
+    if auth.auth_required():
+        auth.signing_secret()  # Secret Key prüfen bzw. erzeugen, bevor das erste Token signiert wird
+        if not get_secrets().pin_hash:
+            log.warning("auth.mode ist pin, aber AQUARIUM_PIN_HASH fehlt – Anmeldung nicht möglich "
+                        "(PIN erzeugen: scripts/hash_pin.py)")
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
     ctl.on_pump_change = sched.note_pump_change

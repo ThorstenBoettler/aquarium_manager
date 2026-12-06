@@ -2,7 +2,22 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [1.8.1] – unveröffentlicht
+## [1.8.2] – unveröffentlicht
+
+### Sicherheit
+- **Fehlender Secret Key:** War `AQUARIUM_SECRET_KEY` leer, wurden die Anmelde-Token mit einem leeren Schlüssel
+  signiert. Jetzt gilt bei PIN-Anmeldung: Fehlt der Schlüssel, erzeugt die App beim Start einen zufälligen und
+  speichert ihn neben der Datenbank (`/var/lib/aquarium/secret_key`, nur für den Dienst lesbar). Die App startet
+  also weiterhin, nur nie mehr mit leerem Schlüssel. Ein Schlüssel unter 32 Zeichen wird im Log bemängelt.
+- `deploy/install.sh` trägt einen fehlenden Secret Key selbst in `/etc/aquarium/aquarium.env` ein (bei Neuinstallation
+  und Update). Ein vorhandener Schlüssel bleibt unverändert.
+- Beim Start mit `auth.mode: pin`, aber ohne `AQUARIUM_PIN_HASH` steht jetzt eine Warnung im Log.
+
+### Upgrade
+- Wer schon einen Secret Key eingetragen hat, merkt nichts.
+- Wer keinen hatte, muss sich nach dem Update **einmal auf jedem Gerät neu anmelden**. Der Dienst startet normal.
+
+## [1.8.1] – 2026-12-06
 
 ### Hinzugefügt
 - Einstellungen → System zeigt die Version. Passt die Oberfläche nicht zur Server-Version (z. B. alter
