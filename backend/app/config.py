@@ -184,6 +184,10 @@ class NotificationsCfg(BaseModel):
     connection: bool = True        # ioBroker oder InfluxDB länger nicht erreichbar
     reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
+    all_clear: bool = True         # Entwarnung senden, sobald ein Alarm vorbei ist
+    connection_after_min: int = Field(10, ge=1, le=1440)  # ioBroker/InfluxDB so lange weg, bevor gemeldet wird
+    # Temperatur-Alarm endet erst, wenn der Wert so weit (°C) wieder innerhalb liegt (verhindert Flattern am Grenzwert)
+    hysteresis_c: float = Field(0.3, ge=0, le=2)
 
     @field_validator("contact")
     @classmethod

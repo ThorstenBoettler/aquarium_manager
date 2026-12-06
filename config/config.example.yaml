@@ -165,6 +165,9 @@ salt:
 notifications:
   contact: du@beispiel.de   # Absender, von manchen Push-Diensten verlangt
   repeat_hours: 6           # Alarm bei anhaltender Störung wiederholen nach ...
+  all_clear: true           # Entwarnung senden, wenn ein Alarm vorbei ist
+  connection_after_min: 10  # ioBroker/InfluxDB so lange nicht erreichbar, bevor gemeldet wird
+  hysteresis_c: 0.3         # Temperaturalarm endet erst, wenn der Wert so weit wieder im Bereich liegt
   reminder_time: "09:00"    # tägliche Übersicht fälliger Aufgaben
   # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection (true/false)
 

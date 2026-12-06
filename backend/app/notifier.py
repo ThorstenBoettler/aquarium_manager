@@ -5,6 +5,7 @@ from .i18n import _
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -15,88 +16,150 @@ from .failsafe import get_failsafe
 from .temperature import get_provider
 
 log = logging.getLogger("aquarium.notifier")
-DOWN_AFTER_S = 600       # Verbindung so lange weg, bevor gemeldet wird
 WC_LONG_S = 2 * 3600     # Wasserwechsel-Modus so lange aktiv, bevor gemeldet wird
 
-Alert = tuple[str, str, str, str]  # (Kategorie, Titel, Text, Link)
+
+@dataclass
+class Alert:
+    category: str
+    title: str
+    body: str
+    url: str = "/"
+    level: int = 1  # höhere Stufe (z. B. Warnung -> Alarm) wird sofort gemeldet
+
+
+@dataclass
+class Sent:
+    at: float
+    level: int
+    category: str
+
+
+def temp_level(value: float, lim, prev: int, hysteresis: float) -> int:  # noqa: ANN001
+    """0 = im Bereich, 1 = knapp außerhalb, 2 = deutlich außerhalb. Eine Stufe wird erst verlassen, wenn der Wert
+    um `hysteresis` °C wieder auf der besseren Seite der Grenze liegt; so meldet ein Wert, der um den Grenzwert
+    pendelt, nicht bei jedem Überschreiten neu."""
+    d = max(lim.min - value, value - lim.max)  # Abstand zur Grenze, negativ = innerhalb
+    raw = 2 if d > lim.warn_margin else 1 if d > 0 else 0
+    if raw >= prev:
+        return raw
+    if prev == 2 and d > lim.warn_margin - hysteresis:
+        return 2
+    if prev >= 1 and d > -hysteresis:
+        return 1
+    return raw
 
 
 class Notifier:
     def __init__(self) -> None:
-        self.sent: dict[str, float] = {}
+        self.sent: dict[str, Sent] = {}
         self.last_digest: str | None = None
         self.io_down_since: float | None = None
         self.influx_down_since: float | None = None
+        self.temp_level = 0
+        self.temp_value: float | None = None
 
     # ------------------------------------------------------------ Lage ermitteln
-    async def gather(self) -> dict[str, Alert]:
+    async def gather(self) -> tuple[dict[str, Alert], set[str]]:
+        """Aktuelle Meldungen und die Schlüssel, deren Zustand gerade unbekannt ist (sie bleiben unverändert,
+        damit z. B. ein InfluxDB-Ausfall keine falsche Temperatur-Entwarnung auslöst)."""
         from .api_water import reminders as water_reminders
 
         cfg = get_config()
         lim = cfg.temperature_limits
+        ncfg = cfg.notifications
+        down_after = ncfg.connection_after_min * 60
         ctl = get_controls()
         now = time.time()
         out: dict[str, Alert] = {}
+        unknown: set[str] = set()
 
         # Temperatur (und InfluxDB-Erreichbarkeit)
         try:
             last = await asyncio.to_thread(get_provider().last)
             self.influx_down_since = None
             if last is None:
-                pass
+                out["temp:stale"] = Alert("temperature", _("Keine Temperaturwerte"), _("Der Sensor hat seit mindestens 7 Tagen keinen Messwert geliefert. Sensor, ioBroker und Messreihe prüfen."))
+                unknown.add("temp")
             else:
                 value, age_min = last[1], (now - last[0] / 1000) / 60
+                self.temp_value = value
                 if age_min > lim.stale_after_min:
-                    out["temp:stale"] = ("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)), "/")
-                off = max(lim.min - value, value - lim.max, 0)
-                if off > lim.warn_margin:
-                    out["temp:alarm"] = ("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), "/")
-                elif off > 0:
-                    out["temp:warn"] = ("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), "/")
+                    out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
+                self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
+                if self.temp_level == 2:
+                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), level=2)
+                elif self.temp_level == 1:
+                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max))
         except Exception:  # noqa: BLE001
+            unknown |= {"temp", "temp:stale"}
             self.influx_down_since = self.influx_down_since or now
-            if now - self.influx_down_since > DOWN_AFTER_S:
-                out["down:influx"] = ("connection", _("InfluxDB nicht erreichbar"), _("Temperatur und Stromdaten sind nicht abrufbar."), "/")
+            if now - self.influx_down_since > down_after:
+                out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), _("Temperatur und Stromdaten sind nicht abrufbar."))
 
         # ioBroker
         if ctl.io_ok or not ctl.updated:
             self.io_down_since = None
         else:
             self.io_down_since = self.io_down_since or now
-            if now - self.io_down_since > DOWN_AFTER_S:
-                out["down:iobroker"] = ("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung")
+            if now - self.io_down_since > down_after:
+                out["down:iobroker"] = Alert("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung")
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
             why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=fs["temp"])
-            out["failsafe"] = ("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why), "/")
+            out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why))
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
-            out["wc:long"] = ("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
+            out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
 
         try:
             for a in (await water_reminders())["alerts"]:
-                out["wv:" + a["text"]] = ("water_values", _("Wasserwert auffällig"), a["text"], "/wasser")
+                out["wv:" + a["text"]] = Alert("water_values", _("Wasserwert auffällig"), a["text"], "/wasser")
         except Exception:  # noqa: BLE001
             log.debug("Wasserwerte für Hinweise nicht lesbar", exc_info=True)
-        return out
+            unknown |= {k for k in self.sent if k.startswith("wv:")}
+        return out, unknown
+
+    def all_clear(self, key: str) -> tuple[str, str, str] | None:
+        """Entwarnung (Titel, Text, Link) für einen beendeten Alarm; None = keine Entwarnung für diese Meldung."""
+        lim = get_config().temperature_limits
+        v = self.temp_value
+        if key == "temp" and v is not None:
+            return (_("Temperatur wieder normal"), _("{v:.1f} °C liegt wieder im Bereich {lo:g}–{hi:g} °C.", v=v, lo=lim.min, hi=lim.max), "/")
+        if key == "temp:stale":
+            text = _("Der Sensor liefert wieder Messwerte ({v:.1f} °C).", v=v) if v is not None else _("Der Sensor liefert wieder Messwerte.")
+            return (_("Temperaturwerte kommen wieder"), text, "/")
+        if key == "down:influx":
+            return (_("InfluxDB wieder erreichbar"), _("Temperatur und Stromdaten sind wieder abrufbar."), "/")
+        if key == "down:iobroker":
+            return (_("ioBroker wieder erreichbar"), _("Geräte können wieder gelesen und geschaltet werden."), "/steuerung")
+        if key == "failsafe":
+            return (_("Sicherheitsabschaltung aufgehoben"), _("Der Heizstab ist wieder freigegeben."), "/")
+        return None
 
     # ------------------------------------------------------------ Versand
     async def tick(self) -> None:
         if not await asyncio.to_thread(push.subscription_count):
             return
         cfg = get_config().notifications
-        active = await self.gather()
+        active, unknown = await self.gather()
         now = time.time()
-        for key, (cat, title, body, url) in active.items():
-            if not getattr(cfg, cat, False):
+        for key, a in active.items():
+            if not getattr(cfg, a.category, False):
                 continue
-            last = self.sent.get(key)
-            if last is None or now - last >= cfg.repeat_hours * 3600:
-                await push.send_all(title, body, tag=key, url=url)
-                self.sent[key] = now
-        for key in [k for k in self.sent if k not in active]:
-            del self.sent[key]  # Zustand behoben: beim nächsten Auftreten wieder melden
+            prev = self.sent.get(key)
+            if prev is None or a.level > prev.level or now - prev.at >= cfg.repeat_hours * 3600:
+                await push.send_all(a.title, a.body, tag=key, url=a.url)
+                self.sent[key] = Sent(now, a.level, a.category)
+            elif a.level < prev.level:
+                prev.level = a.level  # Entschärft (z. B. Alarm -> Warnung): nicht melden, erneute Verschärfung schon
+        for key in [k for k in self.sent if k not in active and k not in unknown]:
+            prev = self.sent.pop(key)  # Zustand behoben: beim nächsten Auftreten wieder melden
+            clear = self.all_clear(key)
+            if clear and cfg.all_clear and getattr(cfg, prev.category, False):
+                title, body, url = clear
+                await push.send_all(title, body, tag=key, url=url)  # gleicher Tag ersetzt die Alarmmeldung
         await self.maintenance_due()
         await self.digest()
 

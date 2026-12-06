@@ -2,6 +2,28 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.2.0] – unveröffentlicht
+
+### Neu: Push-Alarme mit Entwarnung
+- **Entwarnung:** Ist ein Alarm vorbei, kommt eine Push-Nachricht „… wieder normal“ bzw. „… wieder erreichbar“
+  (Temperatur, Sensor liefert wieder Werte, ioBroker, InfluxDB, Sicherheitsabschaltung). Sie ersetzt auf dem Gerät die
+  Alarmmeldung. Abschaltbar unter Einstellungen > Benachrichtigungen.
+- **Hysterese für Temperaturalarme** (Standard 0,3 °C): Ein Alarm endet erst, wenn der Wert so weit wieder im Bereich
+  liegt. Ein Wert, der um den Grenzwert pendelt, löst nicht bei jedem Überschreiten eine neue Nachricht aus.
+- **Verschärfung sofort, Entschärfung still:** Wird aus „knapp außerhalb“ ein Alarm, kommt sofort eine Nachricht; wird
+  es wieder besser, erst die Entwarnung. Anhaltende Alarme wiederholen sich wie bisher nach `repeat_hours`.
+- **Verbindungsalarm einstellbar:** ioBroker/InfluxDB melden sich nach `connection_after_min` Minuten Ausfall
+  (Standard 10, bisher fest).
+- **Sensor ohne Daten:** Findet sich in den letzten 7 Tagen gar kein Messwert, kommt jetzt ebenfalls ein Alarm.
+
+### Behoben
+- Ein InfluxDB-Ausfall löste bisher stillschweigend den Temperaturalarm auf; danach wurde derselbe Alarm erneut
+  gesendet. Während die Werte nicht lesbar sind, bleibt der Alarmzustand jetzt erhalten.
+
+### Hinweise
+- Neue Einstellungen `notifications.all_clear`, `notifications.connection_after_min` und `notifications.hysteresis_c`
+  (alle mit Standardwerten, nur Admins können sie ändern). Keine Datenbank-Migration nötig.
+
 ## [2.1.1] – unveröffentlicht
 
 ### Behoben
