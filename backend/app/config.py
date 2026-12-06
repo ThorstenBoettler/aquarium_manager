@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 import logging
 import os
@@ -44,6 +45,20 @@ class AuthCfg(BaseModel):
     token_days: int = 90
     max_attempts: int = 5
     lockout_min: int = 5
+    # Reverse Proxys (IP oder Netz, z. B. 192.168.1.5 oder 10.0.0.0/24), deren X-Forwarded-For für die
+    # Login-Sperre ausgewertet wird. Leer = Header wird ignoriert (sicher, solange kein Proxy davor steht).
+    trusted_proxies: list[str] = []
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _proxies(cls, v: list[str]) -> list[str]:
+        out = []
+        for entry in v:
+            try:
+                out.append(str(ipaddress.ip_network(str(entry).strip(), strict=False)))
+            except ValueError:
+                raise ValueError(f"keine gültige IP-Adresse oder kein Netz: {entry!r}") from None
+        return out
 
 
 class AppCfg(BaseModel):

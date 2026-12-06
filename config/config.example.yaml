@@ -17,6 +17,10 @@ auth:
   token_days: 90         # so lange bleibt ein Gerät angemeldet
   max_attempts: 5        # Fehlversuche, danach kurze Sperre
   lockout_min: 5
+  # Nur bei einem Reverse Proxy auf einem ANDEREN Rechner/LXC (z. B. Nginx Proxy Manager): dessen IP eintragen,
+  # damit die Login-Sperre die echten Geräte unterscheidet. Ein Proxy im selben LXC (Caddy auf 127.0.0.1)
+  # braucht keinen Eintrag. Leer lassen, wenn kein Proxy davor steht.
+  trusted_proxies: []    # z. B. ["192.168.1.5"] oder ["10.0.0.0/24"]
 
 influx:
   url: http://172.15.0.38:8086

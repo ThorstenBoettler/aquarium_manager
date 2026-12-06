@@ -165,6 +165,51 @@ def test_fehlversuche_ueberstehen_neustart(make_config, tmp_path):
     assert auth.check_lockout("192.0.2.9") == 0
 
 
+# ------------------------------------------------------------ Client-IP hinter Reverse Proxy
+def _request(host: str, *xff: str):
+    from starlette.requests import Request
+
+    headers = [(b"x-forwarded-for", v.encode()) for v in xff]
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": headers, "client": (host, 50000)})
+
+
+def test_ohne_proxy_konfig_zaehlt_verbindungs_ip(make_config):
+    make_config({"auth": {"mode": "pin"}})
+    assert auth.client_key(_request("192.168.1.5", "203.0.113.7")) == "192.168.1.5"  # Header wird ignoriert
+
+
+def test_vertrauenswuerdiger_proxy_liefert_geraete_ip(make_config):
+    make_config({"auth": {"mode": "pin", "trusted_proxies": ["192.168.1.5"]}})
+    assert auth.client_key(_request("192.168.1.5", "192.168.1.40")) == "192.168.1.40"
+    assert auth.client_key(_request("192.168.1.5")) == "192.168.1.5"  # kein Header: Proxy selbst
+    assert auth.client_key(_request("192.168.1.99", "1.2.3.4")) == "192.168.1.99"  # fremder Absender
+
+
+def test_gefaelschter_header_wird_nicht_uebernommen(make_config):
+    make_config({"auth": {"mode": "pin", "trusted_proxies": ["192.168.1.5"]}})
+    # Gerät schickt selbst „X-Forwarded-For: 10.9.9.9“, der Proxy hängt die echte IP an
+    assert auth.client_key(_request("192.168.1.5", "10.9.9.9, 192.168.1.40")) == "192.168.1.40"
+    assert auth.client_key(_request("192.168.1.5", "10.9.9.9", "192.168.1.40")) == "192.168.1.40"
+
+
+def test_proxy_kette_und_netze(make_config):
+    make_config({"auth": {"mode": "pin", "trusted_proxies": ["10.0.0.0/24", "::1"]}})
+    assert auth.client_key(_request("::1", "192.168.1.40, 10.0.0.2")) == "192.168.1.40"
+    assert auth.client_key(_request("10.0.0.3", "10.0.0.1")) == "10.0.0.1"  # nur Proxys: linkester Eintrag
+
+
+def test_ungueltiger_proxy_eintrag_wird_abgelehnt():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.config import AuthCfg
+
+    assert AuthCfg(trusted_proxies=[" 192.168.1.0/24 ", "192.168.1.5"]).trusted_proxies == ["192.168.1.0/24",
+                                                                                            "192.168.1.5/32"]
+    with pytest.raises(ValidationError):
+        AuthCfg(trusted_proxies=["proxy.lan"])
+
+
 # ------------------------------------------------------------ Secret Key
 _PIN_HASH = auth.hash_pin("1234")
 
