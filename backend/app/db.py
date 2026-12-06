@@ -125,6 +125,17 @@ class MaintenanceLog(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
 
 
+class AuthSession(Base):
+    """Angemeldetes Gerät: jedes Token verweist über `sid` auf eine Zeile. Zeile weg = Token widerrufen."""
+    __tablename__ = "auth_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sid: Mapped[str] = mapped_column(String(64), unique=True)  # zufällige Sitzungs-ID, steht im Token
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)  # UTC, ohne Zeitzone
+    expires: Mapped[datetime]
+    last_seen: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)

@@ -1,4 +1,4 @@
-"""PIN-Login mit langlebigem, signiertem Token (ohne Extra-Abhängigkeiten)."""
+"""PIN-Login mit langlebigem, signiertem Token; jedes Token gehört zu einer widerrufbaren Sitzung in der Datenbank."""
 from __future__ import annotations
 from .i18n import _
 
@@ -6,15 +6,20 @@ import base64
 import hashlib
 import hmac
 import os
+import secrets
 import time
 from collections import defaultdict
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request
+from sqlalchemy import delete, select
 
+from . import db
 from .config import get_config, get_secrets
 
 # scrypt-Parameter (müssen zu scripts/hash_pin.py passen)
 _N, _R, _P = 2**14, 8, 1
+_TOUCH_SECONDS = 300  # „zuletzt aktiv“ höchstens alle 5 Minuten schreiben
 
 _failures: dict[str, list[float]] = defaultdict(list)
 
@@ -38,25 +43,101 @@ def verify_pin(pin: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)  # wie überall in der DB: UTC ohne Zeitzone
+
+
+def _key() -> bytes:
+    """Signierschlüssel. Der PIN-Hash fließt mit ein: neue PIN oder neuer Secret Key macht alle Token ungültig."""
+    s = get_secrets()
+    return hashlib.sha256(f"{s.secret_key}\0{s.pin_hash}".encode()).digest()
+
+
 def _sign(payload: str) -> str:
-    key = get_secrets().secret_key.encode()
-    return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_key(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def create_token() -> str:
+def create_token(user_agent: str = "") -> str:
+    """Neue Sitzung anlegen; Token-Form `<Sitzungs-ID>.<Ablauf>.<HMAC>`."""
+    now = _utcnow()
     expires = int(time.time()) + get_config().auth.token_days * 86400
-    payload = str(expires)
+    sid = secrets.token_urlsafe(24)
+    with db.session() as s:
+        s.execute(delete(db.AuthSession).where(db.AuthSession.expires < now))  # Abgelaufenes aufräumen
+        s.add(db.AuthSession(sid=sid, created=now, last_seen=now, user_agent=user_agent[:200],
+                             expires=datetime.fromtimestamp(expires, timezone.utc).replace(tzinfo=None)))
+    payload = f"{sid}.{expires}"
     return f"{payload}.{_sign(payload)}"
 
 
-def token_valid(token: str) -> bool:
+def _parse(token: str) -> str | None:
+    """Sitzungs-ID aus einem echten, nicht abgelaufenen Token (ohne Datenbank-Prüfung)."""
     try:
-        payload, sig = token.split(".")
-        if not hmac.compare_digest(sig, _sign(payload)):
-            return False
-        return int(payload) > time.time()
+        sid, expires, sig = token.split(".")
+        if not sid or not hmac.compare_digest(sig, _sign(f"{sid}.{expires}")):
+            return None
+        return sid if int(expires) > time.time() else None
     except ValueError:
-        return False
+        return None
+
+
+def token_session(token: str) -> str | None:
+    """Sitzungs-ID, wenn das Token gültig und nicht widerrufen ist, sonst None."""
+    sid = _parse(token)
+    if sid is None:
+        return None
+    now = _utcnow()
+    with db.session() as s:
+        row = s.scalars(select(db.AuthSession).where(db.AuthSession.sid == sid)).first()
+        if row is None or row.expires < now:
+            return None
+        if (now - row.last_seen).total_seconds() > _TOUCH_SECONDS:
+            row.last_seen = now
+    return sid
+
+
+def token_valid(token: str) -> bool:
+    return token_session(token) is not None
+
+
+def revoke(sid: str) -> None:
+    with db.session() as s:
+        s.execute(delete(db.AuthSession).where(db.AuthSession.sid == sid))
+
+
+def revoke_all(keep_sid: str | None = None) -> int:
+    """Alle Sitzungen widerrufen (optional außer `keep_sid`); liefert die Anzahl."""
+    with db.session() as s:
+        stmt = delete(db.AuthSession)
+        if keep_sid:
+            stmt = stmt.where(db.AuthSession.sid != keep_sid)
+        return s.execute(stmt).rowcount or 0
+
+
+def list_sessions(current_sid: str | None) -> list[dict]:
+    now = _utcnow()
+    ms = lambda d: int(d.replace(tzinfo=timezone.utc).timestamp() * 1000)  # noqa: E731
+    with db.session() as s:
+        rows = s.scalars(select(db.AuthSession).where(db.AuthSession.expires >= now)
+                         .order_by(db.AuthSession.last_seen.desc())).all()
+        return [{"id": r.id, "user_agent": r.user_agent, "created": ms(r.created), "last_seen": ms(r.last_seen),
+                 "expires": ms(r.expires), "current": r.sid == current_sid} for r in rows]
+
+
+def revoke_id(session_id: int) -> str | None:
+    """Sitzung per Datenbank-ID widerrufen; liefert ihre Sitzungs-ID (None = nicht gefunden)."""
+    with db.session() as s:
+        row = s.get(db.AuthSession, session_id)
+        if row is None:
+            return None
+        sid = row.sid
+        s.delete(row)
+        return sid
+
+
+def bearer(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    return header[7:] if header.startswith("Bearer ") else ""
 
 
 def auth_required() -> bool:
@@ -82,11 +163,18 @@ def clear_failures(ip: str) -> None:
     _failures.pop(ip, None)
 
 
+def current_session(request: Request) -> str | None:
+    """Sitzungs-ID der Anfrage (einmal je Anfrage ermittelt)."""
+    if not hasattr(request.state, "auth_sid"):
+        token = bearer(request)
+        request.state.auth_sid = token_session(token) if token else None
+    return request.state.auth_sid
+
+
 def is_authenticated(request: Request) -> bool:
     if not auth_required():
         return True
-    header = request.headers.get("authorization", "")
-    return header.startswith("Bearer ") and token_valid(header[7:])
+    return current_session(request) is not None
 
 
 def require_auth(request: Request) -> None:

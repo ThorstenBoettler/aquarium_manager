@@ -107,6 +107,7 @@ export interface MaintenanceTask {
 }
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
 export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
+export interface AuthSessionInfo { id: number; user_agent: string; created: number; last_seen: number; expires: number; current: boolean }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
@@ -121,6 +122,15 @@ export class ApiService {
 
   authStatus(): Observable<AuthStatus> { return this.http.get<AuthStatus>('/api/auth/status'); }
   login(pin: string): Observable<{ token: string }> { return this.http.post<{ token: string }>('/api/auth/login', { pin }); }
+  /** Widerruft das Token serverseitig; es wird ausdrücklich mitgegeben, weil die App es lokal gleich danach löscht. */
+  logout(token: string): Observable<{ ok: boolean }> {
+    return this.http.post<{ ok: boolean }>('/api/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } });
+  }
+  authSessions(): Observable<AuthSessionInfo[]> { return this.http.get<AuthSessionInfo[]>('/api/auth/sessions'); }
+  revokeSession(id: number): Observable<{ ok: boolean }> { return this.http.delete<{ ok: boolean }>(`/api/auth/sessions/${id}`); }
+  revokeSessions(keepCurrent: boolean): Observable<{ revoked: number }> {
+    return this.http.delete<{ revoked: number }>('/api/auth/sessions', { params: { keep_current: String(keepCurrent) } });
+  }
   dashboard(): Observable<Dashboard> { return this.http.get<Dashboard>('/api/dashboard'); }
   history(range: string): Observable<History> { return this.http.get<History>('/api/temperature/history', { params: { range } }); }
   controls(): Observable<Controls> { return this.http.get<Controls>('/api/controls'); }

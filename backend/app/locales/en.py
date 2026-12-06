@@ -92,5 +92,6 @@ MESSAGES = {
     "Wartung bald fällig": "Maintenance due soon",
     "{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?": "{name} is due in {n} days. Time to get the materials?",
     "Nicht angemeldet": "Not signed in",
+    "Sitzung nicht gefunden": "Session not found",
     "Mo": "Mon", "Di": "Tue", "Mi": "Wed", "Do": "Thu", "Fr": "Fri", "Sa": "Sat", "So": "Sun",
 }

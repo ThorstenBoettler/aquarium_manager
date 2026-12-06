@@ -87,7 +87,7 @@ Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit I
 Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
 
 ### 2.10 Einstellungen
-Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest.
+Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Bei PIN-Anmeldung listet der Abschnitt „Angemeldete Geräte“ alle Anmeldungen (Browser/System, angemeldet seit, zuletzt aktiv); einzelne Geräte, alle anderen oder alle lassen sich abmelden.
 
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
@@ -166,6 +166,7 @@ Pfad: `app.db_path` (Standard `/var/lib/aquarium/aquarium.db`). Fremdschlüssel 
 schedules 1──n schedule_slots          pump_profiles 1──n pump_steps
 maintenance_tasks 1──n maintenance_log
 water_parameters      water_changes      push_subscriptions      settings      config_overrides
+auth_sessions
 ```
 
 #### `schedules` – Gerätezeitpläne
@@ -222,6 +223,9 @@ water_parameters      water_changes      push_subscriptions      settings      c
 
 #### `push_subscriptions` – Browser-Abonnements
 `id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`. Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
+
+#### `auth_sessions` – angemeldete Geräte
+`id`, `sid` (64, eindeutig; zufällige Sitzungs-ID, steht im Token), `created`, `expires`, `last_seen` (alle UTC), `user_agent` (200). Jede PIN-Anmeldung legt eine Zeile an; Abmelden löscht sie und widerruft damit das Token. `last_seen` wird höchstens alle 5 Minuten aktualisiert, abgelaufene Zeilen werden bei der nächsten Anmeldung entfernt.
 
 #### `settings` – einfache Schlüssel/Wert-Paare
 | Schlüssel | Inhalt |
@@ -438,7 +442,15 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 |---|---|---|
 | GET | `/auth/status` | Ob eine Anmeldung nötig ist, ob der Aufrufer angemeldet ist, App-Titel |
 | POST | `/auth/login` | `{pin}` → `{token}`; 401 bei falscher PIN, 429 bei Sperre |
+| POST | `/auth/logout` | Widerruft das mitgeschickte Token (ohne gültiges Token ohne Wirkung) |
 | GET | `/health` | Lebenszeichen |
+
+### Anmeldung (angemeldet)
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/auth/sessions` | Angemeldete Geräte `[{id, user_agent, created, last_seen, expires, current}]` (leer bei `auth.mode: none`) |
+| DELETE | `/auth/sessions/{id}` | Ein Gerät abmelden; 404, wenn unbekannt |
+| DELETE | `/auth/sessions?keep_current=true` | Alle anderen Geräte abmelden (`false`: auch dieses) → `{revoked}` |
 
 ### Übersicht und Temperatur
 | Methode | Pfad | Zweck |
@@ -575,7 +587,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 ## 10. Sicherheit
 
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
-- **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Ablauf>.<HMAC-SHA256>`, signiert mit `AQUARIUM_SECRET_KEY` (Standardgültigkeit 90 Tage). Es gibt keine Sitzungstabelle; ein Wechsel des Secret Keys macht alle Token ungültig.
+- **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage). Signiert wird mit einem Schlüssel aus `AQUARIUM_SECRET_KEY` **und** `AQUARIUM_PIN_HASH`: eine neue PIN oder ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
 - **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Der Zähler liegt im Speicher und wird beim Neustart geleert.
 - **Geheimnisse** (Influx-Token, ioBroker-Zugang, PIN-Hash, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).

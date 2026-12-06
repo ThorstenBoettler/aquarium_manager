@@ -87,7 +87,38 @@ def login(body: LoginBody, request: Request):
         auth.register_failure(ip)
         raise HTTPException(401, detail=_("PIN falsch"))
     auth.clear_failures(ip)
-    return {"token": auth.create_token()}
+    return {"token": auth.create_token(request.headers.get("user-agent", ""))}
+
+
+@public.post("/auth/logout")
+def logout(request: Request):
+    """Widerruft das mitgeschickte Token (dieses Gerät). Ohne gültiges Token passiert nichts."""
+    sid = auth.current_session(request) if auth.auth_required() else None
+    if sid:
+        auth.revoke(sid)
+    return {"ok": True}
+
+
+@private.get("/auth/sessions")
+def auth_sessions(request: Request):
+    """Angemeldete Geräte (nur bei PIN-Anmeldung, sonst leer)."""
+    if not auth.auth_required():
+        return []
+    return auth.list_sessions(auth.current_session(request))
+
+
+@private.delete("/auth/sessions/{session_id}")
+def revoke_session(session_id: int):
+    if auth.revoke_id(session_id) is None:
+        raise HTTPException(404, detail=_("Sitzung nicht gefunden"))
+    return {"ok": True}
+
+
+@private.delete("/auth/sessions")
+def revoke_sessions(request: Request, keep_current: bool = True):
+    """Alle Geräte abmelden – standardmäßig außer dem aufrufenden."""
+    keep = auth.current_session(request) if keep_current else None
+    return {"revoked": auth.revoke_all(keep)}
 
 
 @public.get("/health")

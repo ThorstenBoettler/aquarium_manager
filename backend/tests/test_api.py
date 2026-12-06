@@ -54,6 +54,45 @@ def test_pin_anmeldung(client_factory):
     assert c.get("/api/dashboard", headers={"Authorization": "Bearer falsch.token"}).status_code == 401
 
 
+def _login(c, pin="2468", ua="testclient"):
+    r = c.post("/api/auth/login", json={"pin": pin}, headers={"User-Agent": ua})
+    assert r.status_code == 200
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
+def test_abmelden_widerruft_token(client_factory):
+    c = client_factory({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="k")
+    h1, h2 = _login(c, ua="Handy"), _login(c, ua="PC")
+    assert c.post("/api/auth/logout", headers=h1).json() == {"ok": True}
+    assert c.get("/api/dashboard", headers=h1).status_code == 401
+    assert c.get("/api/dashboard", headers=h2).status_code == 200
+    assert c.post("/api/auth/logout").status_code == 200  # ohne Token: kein Fehler
+
+
+def test_geraete_verwalten(client_factory):
+    c = client_factory({"auth": {"mode": "pin"}}, AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="k")
+    assert c.get("/api/auth/sessions").status_code == 401
+    me, handy, tablet = _login(c, ua="PC"), _login(c, ua="Handy"), _login(c, ua="Tablet")
+    sessions = c.get("/api/auth/sessions", headers=me).json()
+    assert {s["user_agent"]: s["current"] for s in sessions} == {"PC": True, "Handy": False, "Tablet": False}
+
+    handy_id = next(s["id"] for s in sessions if s["user_agent"] == "Handy")
+    assert c.delete(f"/api/auth/sessions/{handy_id}", headers=me).status_code == 200
+    assert c.delete(f"/api/auth/sessions/{handy_id}", headers=me).status_code == 404
+    assert c.get("/api/dashboard", headers=handy).status_code == 401
+
+    assert c.delete("/api/auth/sessions", headers=me).json() == {"revoked": 1}  # alle außer diesem
+    assert c.get("/api/dashboard", headers=tablet).status_code == 401
+    assert c.get("/api/dashboard", headers=me).status_code == 200
+    assert c.delete("/api/auth/sessions", params={"keep_current": "false"}, headers=me).json() == {"revoked": 1}
+    assert c.get("/api/dashboard", headers=me).status_code == 401
+
+
+def test_geraeteliste_ohne_pin_leer(client_factory):
+    c = client_factory()
+    assert c.get("/api/auth/sessions").json() == []
+
+
 def test_pin_sperre(client_factory):
     c = client_factory({"auth": {"mode": "pin", "max_attempts": 2}},
                        AQUARIUM_PIN_HASH=auth.hash_pin("2468"), AQUARIUM_SECRET_KEY="test-schluessel")
