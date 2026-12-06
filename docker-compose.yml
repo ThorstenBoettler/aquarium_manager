@@ -1,6 +1,7 @@
 # Aquarien Manager mit Docker Compose. Neben dieser Datei:
 #   config/config.yaml   Konfiguration (wird beim ersten Start aus der Vorlage angelegt, danach anpassen)
 #   aquarium.env         Geheimnisse (INFLUX_TOKEN, ggf. IOBROKER_USER/IOBROKER_PASS), Vorlage: config/aquarium.env.example
+#                        (muss vor dem ersten Start existieren, notfalls leer: touch aquarium.env)
 #   data/                Datenbank, secret_key und Sicherungen (in Backups aufnehmen)
 # Start/Update:  docker compose pull && docker compose up -d
 #
@@ -15,9 +16,7 @@ services:
     restart: unless-stopped   # nötig für den Neustart-Knopf unter Einstellungen → System
     ports:
       - "8081:8081"
-    env_file:
-      - path: ./aquarium.env
-        required: false
+    env_file: ./aquarium.env  # muss existieren (darf leer sein): cp config/aquarium.env.example aquarium.env
     environment:
       TZ: Europe/Berlin
     volumes:

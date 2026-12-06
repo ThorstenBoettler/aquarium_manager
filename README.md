@@ -63,7 +63,7 @@ die Installation per `install.sh` bleibt unverändert bestehen. Im Container gel
    # docker-compose.yml hierher kopieren
    ```
 2. Geheimnisse in `aquarium.env` neben der `docker-compose.yml` eintragen (Vorlage: `config/aquarium.env.example`),
-   mindestens `INFLUX_TOKEN`. `AQUARIUM_SECRET_KEY` darf leer bleiben: Die App erzeugt dann einen und speichert ihn in
+   mindestens `INFLUX_TOKEN`. Die Datei muss vor dem ersten Start existieren, sonst bricht `docker compose` ab. `AQUARIUM_SECRET_KEY` darf leer bleiben: Die App erzeugt dann einen und speichert ihn in
    `data/secret_key`.
 3. `docker compose up -d`. Beim ersten Start legt der Container `config/config.yaml` aus der Vorlage an.
 4. `config/config.yaml` anpassen (wie bei der normalen Installation) und `docker compose restart`.
