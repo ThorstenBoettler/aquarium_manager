@@ -103,7 +103,8 @@ export interface WaterSeries {
   points: [number, number][]; stats: Stats | null;
 }
 export interface WaterEntry { key: string; name: string; t: number; value: number }
-export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null; user?: string | null; user_deleted?: boolean }
+export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null; user?: string | null; user_deleted?: boolean;
+  supplies?: { name: string; amount: number; unit: string }[] }
 export interface WaterChanges { volume_l: number | null; price_per_m3: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
 export interface ReminderItem {
   kind: 'measure' | 'water_change' | 'maintenance'; key: string; name: string; last: number | null; interval_days: number | null;
@@ -114,21 +115,23 @@ export interface MaintenanceTask {
   state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string; user?: string | null; user_deleted?: boolean }[];
 }
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
-export type SupplyMode = 'manual' | 'dose' | 'feeding';
-export type SupplyCategory = 'food' | 'fertilizer' | 'other';
+export type SupplyMode = 'manual' | 'dose' | 'feeding' | 'waterchange';
+export type SupplyCategory = 'food' | 'fertilizer' | 'salt' | 'other';
+export type SaltLink = 'salt' | 'salt2';
+export interface SupplyList { items: SupplyItem[]; feeding_available: boolean; salts: { key: SaltLink; name: string }[] }
 export type SupplyState = 'ok' | 'low' | 'empty';
 export type SupplyExpiry = 'soon' | 'expired' | null;
-export interface SupplyLogEntry { id: number; t: number; kind: 'refill' | 'use' | 'set'; amount: number; note: string; user?: string | null; user_deleted?: boolean }
+export interface SupplyLogEntry { id: number; t: number; kind: 'refill' | 'use' | 'set' | 'wc'; amount: number; note: string; user?: string | null; user_deleted?: boolean }
 export interface SupplyItem {
   id: number; name: string; category: SupplyCategory; unit: string; quantity: number; pack_size: number | null; min_quantity: number | null;
   warn_days: number | null; mode: SupplyMode; amount: number | null; interval_days: number; next_dose: number | null; expires: number | null;
-  note: string; enabled: boolean; rate_per_day: number | null; days_left: number | null; state: SupplyState; expiry: SupplyExpiry;
+  salt_link: SaltLink | null; note: string; enabled: boolean; rate_per_day: number | null; days_left: number | null; state: SupplyState; expiry: SupplyExpiry;
   last_refill: number | null; log: SupplyLogEntry[];
 }
 export interface SupplyDraft {
   name: string; category: SupplyCategory; unit: string; pack_size: number | null; min_quantity: number | null; warn_days: number | null;
   mode: SupplyMode; amount: number | null; interval_days: number; next_dose: number | null; expires: number | null; note: string; enabled: boolean;
-  quantity?: number | null;
+  salt_link: SaltLink | null; quantity?: number | null;
 }
 export interface SupplyAttention { id: number; name: string; unit: string; quantity: number; days_left: number | null; state: SupplyState; expiry: SupplyExpiry; category: SupplyCategory }
 export interface Reminders { items: ReminderItem[]; alerts: Alert[]; supplies?: SupplyAttention[] }
@@ -200,7 +203,7 @@ export class ApiService {
   updateMaintenance(id: number, b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.put<MaintenanceTask>(`/api/maintenance/${id}`, b); }
   deleteMaintenance(id: number): Observable<unknown> { return this.http.delete(`/api/maintenance/${id}`); }
   maintenanceDone(id: number, b: { t?: number; note?: string }): Observable<MaintenanceTask> { return this.http.post<MaintenanceTask>(`/api/maintenance/${id}/done`, b); }
-  supplies(): Observable<{ items: SupplyItem[]; feeding_available: boolean }> { return this.http.get<{ items: SupplyItem[]; feeding_available: boolean }>('/api/supplies'); }
+  supplies(): Observable<SupplyList> { return this.http.get<SupplyList>('/api/supplies'); }
   createSupply(b: SupplyDraft): Observable<SupplyItem> { return this.http.post<SupplyItem>('/api/supplies', b); }
   updateSupply(id: number, b: SupplyDraft): Observable<SupplyItem> { return this.http.put<SupplyItem>(`/api/supplies/${id}`, b); }
   deleteSupply(id: number): Observable<unknown> { return this.http.delete(`/api/supplies/${id}`); }
@@ -219,7 +222,7 @@ export class ApiService {
   waterSeries(key: string, range: string): Observable<WaterSeries> { return this.http.get<WaterSeries>(`/api/water/values/${key}`, { params: { range } }); }
   waterEntries(key: string, limit: number): Observable<WaterEntry[]> { return this.http.get<WaterEntry[]>('/api/water/entries', { params: { key, limit } }); }
   waterChanges(): Observable<WaterChanges> { return this.http.get<WaterChanges>('/api/water/changes'); }
-  addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
+  addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string; supplies?: { id: number; amount: number }[] }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
   deleteChange(id: number): Observable<void> { return this.http.delete<void>(`/api/water/changes/${id}`); }
   setChangeInterval(days: number): Observable<unknown> { return this.http.put('/api/water/settings', { water_change_interval_days: days }); }
   saltCalc(b: { liters: number; kh_before?: number | null; gh_before?: number | null; kh_target?: number | null; gh_target?: number | null }): Observable<SaltPlan> {

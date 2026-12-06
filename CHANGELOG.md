@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.6.0] – unveröffentlicht
+
+### Neu: Salze und Wasseraufbereiter im Vorrat, Ausbuchen beim Wasserwechsel
+- Neue Art **Salze & Wasseraufbereitung** und neuer Verbrauch **„Beim Wasserwechsel“**, wahlweise
+  - **fest je Liter** Wechselwasser (z. B. 0,1 ml Aufbereiter je Liter) oder
+  - **Menge aus dem Salzrechner** für Salz 1 oder Salz 2 (Gramm, bei Einheit kg umgerechnet; mit zwei Salzen die
+    berechnete Kombination).
+- **Wasserwechsel eintragen** zeigt „Aus dem Vorrat ausbuchen“ mit vorgeschlagenen Mengen (aus Litern und Salzrechner),
+  die sich vor dem Speichern ändern oder abwählen lassen. Der Verlauf nennt die ausgebuchten Mengen.
+- **Wasserwechsel löschen bucht den Vorrat zurück.**
+- Ohne Angaben (z. B. Eintrag über die API) werden nur die Artikel „je Liter“ ausgebucht.
+- Datenbank: Migration 0004 (`supply_items.salt_link`, `supply_log.water_change_id`).
+
 ## [2.5.0] – unveröffentlicht
 
 ### Neu: Vorrat für Futter, Dünger und Zusätze

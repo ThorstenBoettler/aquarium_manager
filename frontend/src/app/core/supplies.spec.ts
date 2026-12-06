@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lang } from './i18n';
-import { rangeText, supplyStatus } from './supplies';
+import { rangeText, supplyStatus, waterChangeAmount } from './supplies';
 
 const initial = lang();
 beforeEach(() => lang.set('de'));
@@ -41,5 +41,18 @@ describe('rangeText', () => {
     expect(rangeText({ ...x, days_left: 500 })).toBe('reicht über ein Jahr');
     expect(rangeText({ ...x, days_left: null, mode: 'manual' })).toBe('Reichweite: Verbrauch eintragen');
     expect(rangeText({ ...x, quantity: 0 })).toBe('Aufgebraucht');
+  });
+});
+
+describe('waterChangeAmount', () => {
+  const plan = { ready: true, missing: [], kh: { grams: 250 }, gh: { grams: 300 }, combo: null } as never;
+  it('je Liter und aus dem Salzrechner (kg umgerechnet)', () => {
+    expect(waterChangeAmount({ amount: 0.1, salt_link: null, unit: 'ml' }, 120, null)).toBe(12);
+    expect(waterChangeAmount({ amount: 0.1, salt_link: null, unit: 'ml' }, null, null)).toBeNull();
+    expect(waterChangeAmount({ amount: null, salt_link: 'salt', unit: 'kg' }, 120, plan)).toBe(0.25);
+    expect(waterChangeAmount({ amount: null, salt_link: 'salt', unit: 'g' }, 120, plan)).toBe(250);
+    expect(waterChangeAmount({ amount: null, salt_link: 'salt2', unit: 'g' }, 120, plan)).toBeNull();
+    const combo = { ...(plan as object), combo: { salt1: { grams: 100 }, salt2: { grams: 40.04 } } } as never;
+    expect(waterChangeAmount({ amount: null, salt_link: 'salt2', unit: 'g' }, 120, combo)).toBe(40);
   });
 });
