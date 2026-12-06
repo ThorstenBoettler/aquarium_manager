@@ -8,7 +8,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Einstellungen: Der Bereich „Angemeldete Geräte“ ist jetzt immer sichtbar. Ist die PIN-Anmeldung aus
   (`auth.mode: none`), erklärt er, wie man sie einschaltet, statt komplett zu fehlen.
 
-## [1.8.0] – unveröffentlicht
+## [1.8.0] – 2026-12-06
 
 ### Hinzugefügt
 - **Token-Widerruf:** Jede PIN-Anmeldung ist jetzt eine Sitzung in der Datenbank (neue Tabelle `auth_sessions`,
