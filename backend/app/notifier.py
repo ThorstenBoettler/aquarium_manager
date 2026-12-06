@@ -161,6 +161,7 @@ class Notifier:
                 title, body, url = clear
                 await push.send_all(title, body, tag=key, url=url)  # gleicher Tag ersetzt die Alarmmeldung
         await self.maintenance_due()
+        await self.supplies_low()
         await self.digest()
 
     async def maintenance_due(self) -> None:
@@ -175,25 +176,48 @@ class Notifier:
             else:
                 await push.send_all(_("Wartung bald fällig"), _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=name, n=max(days, 0)), tag=f"mt:{name}", url="/wartung")
 
+    async def supplies_low(self) -> None:
+        """Vorrat geht zur Neige oder läuft ab: einmal melden, erneut erst bei einer Verschärfung (danach in der Übersicht)."""
+        if not get_config().notifications.supplies:
+            return
+        from .api_supplies import describe, mark_notified
+
+        for o in await asyncio.to_thread(mark_notified):
+            title = _("Haltbarkeit prüfen") if o["state"] == "ok" else _("Nachkaufen: {name}", name=o["name"])
+            body = f"{o['name']}: {describe(o)}" if o["state"] == "ok" else describe(o)
+            await push.send_all(title, body[:1].upper() + body[1:], tag=f"supply:{o['id']}", url="/vorrat")
+
     async def digest(self) -> None:
-        """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben."""
+        """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben und was nachgekauft werden muss."""
         cfg = get_config()
-        if not cfg.notifications.reminders:
+        ncfg = cfg.notifications
+        if not (ncfg.reminders or ncfg.supplies):
             return
         local = datetime.now(ZoneInfo(cfg.app.timezone))
         today = local.strftime("%Y-%m-%d")
-        if self.last_digest == today or local.strftime("%H:%M") < cfg.notifications.reminder_time:
+        if self.last_digest == today or local.strftime("%H:%M") < ncfg.reminder_time:
             return
+        from .api_supplies import attention_items
         from .api_water import reminders as water_reminders
 
         try:
-            items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"]
+            items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"] if ncfg.reminders else []
+            supplies = [o for o in await asyncio.to_thread(attention_items) if o["state"] != "ok"] if ncfg.supplies else []
         except Exception:  # noqa: BLE001
             return
         self.last_digest = today
+        lines = []
         if items:
-            text = ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
-            await push.send_all(_("Fällige Aufgaben"), text, tag="reminders", url="/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser")
+            lines.append(", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items))
+        if supplies:
+            lines.append(_("Nachkaufen: {list}", list=", ".join(o["name"] for o in supplies)))
+        if not lines:
+            return
+        if not items:
+            title, url = _("Einkaufsliste"), "/vorrat"
+        else:
+            title, url = _("Fällige Aufgaben"), "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
+        await push.send_all(title, "\n".join(lines), tag="reminders", url=url)
 
     async def run(self) -> None:
         await asyncio.sleep(20)

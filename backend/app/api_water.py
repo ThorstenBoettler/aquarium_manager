@@ -340,7 +340,14 @@ async def reminders():
 
     items.extend(await asyncio.to_thread(reminder_items))
     items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))
-    return {"items": items, "alerts": alerts}
+    from .api_supplies import attention_items
+
+    try:
+        supplies = await asyncio.to_thread(attention_items)
+    except Exception:  # noqa: BLE001
+        log.exception("Vorrat nicht lesbar")
+        supplies = []
+    return {"items": items, "alerts": alerts, "supplies": supplies}
 
 
 # ------------------------------------------------------------ Salzrechner

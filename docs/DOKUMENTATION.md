@@ -83,8 +83,11 @@ Zeitleiste und Ereignisliste je Gerät mit Quelle (*App*, *Zeitplan*, *Extern*, 
 ### 2.8 Wartung
 Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit Intervall in Tagen, optionalem **Voralarm** und Notiz. „Erledigt“ startet das Intervall neu, der Verlauf bleibt erhalten.
 
+### 2.8a Vorrat (ab 2.5.0)
+Futter, Dünger & Zusätze und Sonstiges mit Bestand, Einheit, Packungsgröße, optionalem Mindestbestand, Warnschwelle in Tagen und Haltbarkeit. Verbrauch (`mode`): `manual` (nur Buchungen „Verbraucht“), `feeding` (`amount` je Fütterung; gebucht in `api_supplies.note_change`, das in `main.py` an `controls.on_change` hängt und bei jedem Wechsel der Fütterung auf „an“ auslöst, auch von außen) oder `dose` (`amount` alle `interval_days` Tage ab `next_dose`; `api_supplies.run` bucht jede Minute fällige Gaben, nach einer Pause bis zu 400 nachträglich). Reichweite = Bestand / Tagesverbrauch; bei `dose` aus der Einstellung, sonst aus den Buchungen `use`/`auto` der letzten 30 Tage (frühestens nach 2 Tagen). Zustand `ok`/`low`/`empty`, Haltbarkeit `soon` (≤ 14 Tage)/`expired`. Knappe Artikel liefert `/api/water/reminders` unter `supplies` (Übersicht, Menü-Zahl). Push: `Notifier.supplies_low` meldet einmal je Zustand (`supply_items.notified`), die tägliche Übersicht nennt „Nachkaufen: …“. Rechte: Lesen Viewer, Buchen und Pflegen User.
+
 ### 2.9 Benachrichtigungen
-Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
+Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), knappen oder ablaufenden Vorrat, vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
 
 ### 2.10 Einstellungen
 Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Unter „System“ steht die Version; passt die Oberfläche nicht zum Server (alter Frontend-Build), erscheint ein Hinweis. Konfiguration und System sehen nur Admins. Für alle sichtbar: „Konto“ (Rolle, Passwort ändern, Abmelden), „Benachrichtigungen“ (Push für dieses Gerät) und „Angemeldete Geräte“ (eigene Anmeldungen mit Browser/System, angemeldet seit, zuletzt aktiv; einzelne, alle anderen oder alle abmelden; Admins wahlweise die Geräte aller Benutzer).
@@ -154,6 +157,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 | `Scheduler.run` | 3 s | `scheduler.interval_s` (Standard 30 s, mind. 5 s) | Soll-/Ist-Abgleich für Gerätezeitpläne und Pumpenplan |
 | `statelog.run` | 25 s | 6 Std. | Lücken im Schaltprotokoll aus dem ioBroker-Log füllen |
 | `Notifier.run` | 20 s | 60 s | Lage prüfen, Push senden, Wartung, tägliche Übersicht |
+| `api_supplies.run` | sofort | 60 s | Feste Gaben aus dem Vorrat abbuchen |
 | `Failsafe.run` | 5 s | `failsafe.interval_s` (Standard 30 s, mind. 5 s) | Übertemperatur prüfen, Heizstab abschalten |
 
 Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, damit die Ereignisschleife frei bleibt. Jeder Task fängt Fehler selbst ab und läuft nach dem Intervall weiter.
@@ -228,6 +232,9 @@ auth_sessions      login_failures
 
 #### `maintenance_log` – Erledigt-Einträge
 `id`, `task_id` (FK, Cascade), `time` (UTC), `note` (200), `user` (40, Benutzername als Text, leer bei Einträgen vor 2.0.0). Die letzte Erledigung bestimmt die nächste Fälligkeit.
+
+#### `supply_items` und `supply_log` – Vorrat (ab 2.5.0)
+`supply_items`: `name`, `category` (`food`/`fertilizer`/`other`), `unit`, `quantity`, `pack_size`, `min_quantity`, `warn_days`, `mode` (`manual`/`dose`/`feeding`), `amount`, `interval_days`, `next_dose` (UTC), `expires` (UTC), `note`, `enabled`, `created`, `notified` (zuletzt gemeldeter Zustand). `supply_log`: `item_id` (FK, Cascade), `time`, `kind` (`refill`/`use`/`auto`/`set`), `amount` (Änderung, vorzeichenbehaftet), `note`, `user`. Automatische Buchungen (`auto`) werden nach 400 Tagen gelöscht und in der Oberfläche nicht gelistet.
 
 #### `push_subscriptions` – Browser-Abonnements
 `id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`, `user_id` (FK `users`, leer bei Gästen und Abos von vor 2.0.0). Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.

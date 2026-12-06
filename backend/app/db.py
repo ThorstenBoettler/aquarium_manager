@@ -129,6 +129,42 @@ class MaintenanceLog(Base):
     user: Mapped[str] = mapped_column(String(40), default="", server_default="")  # Benutzername (Text)
 
 
+class SupplyItem(Base):
+    """Vorrat (Futter, Dünger, Zusätze ...): Bestand mit Einheit, Verbrauch manuell oder automatisch."""
+    __tablename__ = "supply_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    category: Mapped[str] = mapped_column(String(20), default="food")  # food | fertilizer | other
+    unit: Mapped[str] = mapped_column(String(20), default="g")
+    quantity: Mapped[float] = mapped_column(default=0.0)  # aktueller Bestand
+    pack_size: Mapped[float | None] = mapped_column(default=None)  # Packungsgröße (Vorschlag beim Nachfüllen)
+    min_quantity: Mapped[float | None] = mapped_column(default=None)  # Mindestbestand
+    warn_days: Mapped[int | None] = mapped_column(default=None)  # Hinweis, wenn die Reichweite darunter fällt
+    # manual = nur von Hand, dose = alle interval_days Tage `amount`, feeding = `amount` pro Fütterung
+    mode: Mapped[str] = mapped_column(String(10), default="manual")
+    amount: Mapped[float | None] = mapped_column(default=None)
+    interval_days: Mapped[int] = mapped_column(default=1)
+    next_dose: Mapped[datetime | None] = mapped_column(default=None)  # UTC: nächste automatische Gabe (mode dose)
+    expires: Mapped[datetime | None] = mapped_column(default=None)  # Mindesthaltbarkeit (UTC, Tagesbeginn)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    enabled: Mapped[bool] = mapped_column(default=True)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    notified: Mapped[str | None] = mapped_column(String(20), default=None)  # zuletzt per Push gemeldeter Zustand
+    logs: Mapped[list[SupplyLog]] = relationship(cascade="all, delete-orphan", order_by="SupplyLog.time.desc()", lazy="selectin")
+
+
+class SupplyLog(Base):
+    """Buchung: refill (nachgefüllt), use (verbraucht), auto (automatisch), set (Bestand gesetzt). `amount` = Änderung."""
+    __tablename__ = "supply_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("supply_items.id", ondelete="CASCADE"), index=True)
+    time: Mapped[datetime]  # UTC, ohne Zeitzone
+    kind: Mapped[str] = mapped_column(String(10))
+    amount: Mapped[float]
+    note: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(40), default="", server_default="")  # Benutzername (Text)
+
+
 class User(Base):
     """Benutzerkonto. Gelöschte Konten bleiben als Zeile mit `deleted` stehen, damit der Name gesperrt bleibt."""
     __tablename__ = "users"
@@ -290,6 +326,27 @@ def init_db() -> None:
                 now = datetime.utcnow().replace(hour=10, minute=0, second=0, microsecond=0)
                 for w in range(1, 40):
                     s.add(WaterChange(time=now - timedelta(days=7 * w + 1), liters=112.5, percent=25.0, note="Demo"))
+        with session() as s:
+            if not s.scalars(select(SupplyItem)).first():
+                now = datetime.utcnow()
+                start = now - timedelta(days=20)
+
+                def demo_item(name, category, unit, qty, used_per_day, **kw):  # noqa: ANN001, ANN003
+                    it = SupplyItem(name=name, category=category, unit=unit, created=start, quantity=qty, **kw)
+                    for d in range(20):
+                        it.logs.append(SupplyLog(time=start + timedelta(days=d, hours=9), kind="auto" if kw.get("mode", "manual") != "manual" else "use",
+                                                 amount=-used_per_day, user="" if kw.get("mode", "manual") != "manual" else "admin"))
+                    it.logs.append(SupplyLog(time=start - timedelta(days=3), kind="refill", amount=qty + 20 * used_per_day, note="Demo", user="admin"))
+                    s.add(it)
+
+                demo_item("Granulatfutter", "food", "g", 38.0, 2.0, pack_size=100.0, warn_days=21, mode="feeding", amount=1.0)
+                demo_item("Frostfutter Mysis", "food", "Würfel", 14.0, 1.0, pack_size=40.0, min_quantity=10.0)
+                demo_item("Spurenelemente", "fertilizer", "ml", 420.0, 5.0, pack_size=500.0, warn_days=14, mode="dose", amount=5.0,
+                          interval_days=1, next_dose=now.replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=1),
+                          expires=now + timedelta(days=200))
+                demo_item("Aminosäuren", "fertilizer", "ml", 18.0, 1.5, pack_size=100.0, warn_days=14, mode="dose", amount=3.0,
+                          interval_days=2, next_dose=now + timedelta(hours=20))
+                demo_item("Meersalz", "other", "kg", 9.5, 0.4, pack_size=20.0, min_quantity=4.0, expires=now + timedelta(days=9))
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

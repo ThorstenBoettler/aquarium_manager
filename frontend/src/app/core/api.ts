@@ -114,7 +114,24 @@ export interface MaintenanceTask {
   state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string; user?: string | null; user_deleted?: boolean }[];
 }
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
-export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
+export type SupplyMode = 'manual' | 'dose' | 'feeding';
+export type SupplyCategory = 'food' | 'fertilizer' | 'other';
+export type SupplyState = 'ok' | 'low' | 'empty';
+export type SupplyExpiry = 'soon' | 'expired' | null;
+export interface SupplyLogEntry { id: number; t: number; kind: 'refill' | 'use' | 'set'; amount: number; note: string; user?: string | null; user_deleted?: boolean }
+export interface SupplyItem {
+  id: number; name: string; category: SupplyCategory; unit: string; quantity: number; pack_size: number | null; min_quantity: number | null;
+  warn_days: number | null; mode: SupplyMode; amount: number | null; interval_days: number; next_dose: number | null; expires: number | null;
+  note: string; enabled: boolean; rate_per_day: number | null; days_left: number | null; state: SupplyState; expiry: SupplyExpiry;
+  last_refill: number | null; log: SupplyLogEntry[];
+}
+export interface SupplyDraft {
+  name: string; category: SupplyCategory; unit: string; pack_size: number | null; min_quantity: number | null; warn_days: number | null;
+  mode: SupplyMode; amount: number | null; interval_days: number; next_dose: number | null; expires: number | null; note: string; enabled: boolean;
+  quantity?: number | null;
+}
+export interface SupplyAttention { id: number; name: string; unit: string; quantity: number; days_left: number | null; state: SupplyState; expiry: SupplyExpiry; category: SupplyCategory }
+export interface Reminders { items: ReminderItem[]; alerts: Alert[]; supplies?: SupplyAttention[] }
 export interface AuthSessionInfo { id: number; user: string; user_agent: string; created: number; last_seen: number; expires: number; current: boolean }
 export type Role = 'viewer' | 'user' | 'admin';
 export interface Me { id: number; username: string; role: Role; must_change_password: boolean }
@@ -183,6 +200,14 @@ export class ApiService {
   updateMaintenance(id: number, b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.put<MaintenanceTask>(`/api/maintenance/${id}`, b); }
   deleteMaintenance(id: number): Observable<unknown> { return this.http.delete(`/api/maintenance/${id}`); }
   maintenanceDone(id: number, b: { t?: number; note?: string }): Observable<MaintenanceTask> { return this.http.post<MaintenanceTask>(`/api/maintenance/${id}/done`, b); }
+  supplies(): Observable<{ items: SupplyItem[]; feeding_available: boolean }> { return this.http.get<{ items: SupplyItem[]; feeding_available: boolean }>('/api/supplies'); }
+  createSupply(b: SupplyDraft): Observable<SupplyItem> { return this.http.post<SupplyItem>('/api/supplies', b); }
+  updateSupply(id: number, b: SupplyDraft): Observable<SupplyItem> { return this.http.put<SupplyItem>(`/api/supplies/${id}`, b); }
+  deleteSupply(id: number): Observable<unknown> { return this.http.delete(`/api/supplies/${id}`); }
+  supplyBook(id: number, kind: 'refill' | 'use' | 'set', b: { amount?: number; quantity?: number; note?: string; expires?: number | null }): Observable<SupplyItem> {
+    return this.http.post<SupplyItem>(`/api/supplies/${id}/${kind}`, b);
+  }
+  undoSupplyLog(id: number, logId: number): Observable<SupplyItem> { return this.http.delete<SupplyItem>(`/api/supplies/${id}/log/${logId}`); }
   deleteMaintenanceLog(id: number, logId: number): Observable<MaintenanceTask> { return this.http.delete<MaintenanceTask>(`/api/maintenance/${id}/log/${logId}`); }
   waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }
   createParam(b: ParamDraft): Observable<WaterParam> { return this.http.post<WaterParam>('/api/water/parameters', b); }

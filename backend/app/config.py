@@ -182,6 +182,7 @@ class NotificationsCfg(BaseModel):
     water_values: bool = True      # Wasserwert außerhalb des Sollbereichs
     waterchange_mode: bool = True  # Wasserwechsel-Modus länger als 2 Stunden aktiv
     connection: bool = True        # ioBroker oder InfluxDB länger nicht erreichbar
+    supplies: bool = True          # Vorrat geht zur Neige (Futter, Dünger ...) oder läuft ab
     reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
     all_clear: bool = True         # Entwarnung senden, sobald ein Alarm vorbei ist

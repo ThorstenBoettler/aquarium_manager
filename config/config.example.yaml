@@ -169,7 +169,7 @@ notifications:
   connection_after_min: 10  # ioBroker/InfluxDB so lange nicht erreichbar, bevor gemeldet wird
   hysteresis_c: 0.3         # Temperaturalarm endet erst, wenn der Wert so weit wieder im Bereich liegt
   reminder_time: "09:00"    # tägliche Übersicht fälliger Aufgaben
-  # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection (true/false)
+  # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection, supplies (true/false)
 
 # Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins
 # sehen ihn). Bei privatem Repository AQUARIUM_GITHUB_TOKEN in aquarium.env setzen oder enabled: false.

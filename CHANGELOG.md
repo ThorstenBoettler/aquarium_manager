@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.5.0] – unveröffentlicht
+
+### Neu: Vorrat für Futter, Dünger und Zusätze
+- Neuer Menüpunkt **Vorrat** (auch auf dem Handy): Artikel mit Bestand, Einheit, Packungsgröße und Art
+  (Futter, Dünger & Zusätze, Sonstiges), Füllstandsbalken und **Reichweite in Tagen**.
+- **Verbrauch** wahlweise
+  - von Hand („Verbraucht“),
+  - **pro Fütterung**: wird bei jedem Start der Fütterung abgebucht, egal ob aus der App, per Zeitplan oder direkt in ioBroker,
+  - als **feste Gabe**, z. B. täglich 5 ml oder alle 7 Tage 10 ml; wird zum Zeitpunkt der Gabe abgebucht, nach einer Pause
+    der App auch nachträglich.
+- Reichweite: bei fester Gabe aus der Einstellung, sonst aus dem Verbrauch der letzten 30 Tage.
+- **Nachkauf-Hinweis** bei Mindestbestand und/oder wenn der Vorrat nur noch für eine wählbare Zahl von Tagen reicht,
+  außerdem optional bei Ablauf der Haltbarkeit (14 Tage vorher). Hinweise erscheinen als **Einkaufsliste** oben auf der Seite,
+  als Karte in der Übersicht, als Zahl am Menüpunkt und **per Push** (einmal, erneut bei „leer“; in der täglichen Übersicht
+  als „Nachkaufen: …“). Abschaltbar unter Einstellungen > Benachrichtigungen („Vorrat wird knapp oder läuft ab“,
+  `notifications.supplies`).
+- **Nachfüllen** mit einem Tipp (Packungsgröße ist vorausgefüllt, optional neues Haltbarkeitsdatum), Bestand korrigieren
+  (zählt nicht als Verbrauch), Buchungen mit Benutzer und „Rückgängig“.
+- Rechte: User und Admin pflegen den Vorrat, Viewer sehen ihn nur.
+- Datenbank: neue Tabellen `supply_items` und `supply_log` (Migration 0003, läuft beim Start automatisch).
+
 ## [2.4.0] – unveröffentlicht
 
 ### Neu: Verlauf und Trend bei den Wasserwerten

@@ -4,6 +4,7 @@ import { ApiService, Dashboard as DashboardData, fmt } from '../core/api';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
 import { remText } from '../core/format';
+import { supplyStatus } from '../core/supplies';
 import { ReminderStore } from '../core/reminders';
 import { DeviceList } from '../ui/device-list';
 import { PowerNow } from '../ui/power-now';
@@ -94,6 +95,16 @@ import { TempChart } from '../ui/temp-chart';
           }
         }
 
+        @if (reminders.supplies().length) {
+          <article class="card supplies">
+            <h2>{{ tr('dashboard.vorrat') }}</h2>
+            <ul>
+              @for (x of reminders.supplies(); track x.id) {
+                <li [attr.data-state]="supplyStatus(x).level"><a routerLink="/vorrat"><span>{{ x.name }}</span><span class="when">{{ supplyStatus(x).text }}</span></a></li>
+              }
+            </ul>
+          </article>
+        }
 
         @if (controls.data(); as c) {
           <article class="card devices">
@@ -115,19 +126,22 @@ import { TempChart } from '../ui/temp-chart';
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
     .alert a { color: var(--accent); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank chart' 'tank devices'; align-items: start; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank supplies' 'tank chart' 'tank devices'; align-items: start; }
     .left { grid-area: tank; display: grid; gap: 14px; align-content: start; }
     .tankcard { text-align: center; }
     .stats { grid-area: stats; }
     .chart { grid-area: chart; }
     .devices { grid-area: devices; }
     .reminders { grid-area: reminders; }
-    .reminders ul { list-style: none; margin: 0; padding: 0; }
-    .reminders li a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; color: var(--text); text-decoration: none; border-top: 1px solid var(--card-edge); }
-    .reminders li:first-child a { border-top: 0; }
+    .supplies { grid-area: supplies; }
+    .reminders ul, .supplies ul { list-style: none; margin: 0; padding: 0; }
+    .reminders li a, .supplies li a { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; color: var(--text); text-decoration: none; border-top: 1px solid var(--card-edge); }
+    .reminders li:first-child a, .supplies li:first-child a { border-top: 0; }
+    .supplies li[data-state='warn'] .when { color: var(--warn); }
+    .supplies li[data-state='alarm'] .when { color: var(--alarm); font-weight: 500; }
     .reminders li[data-state='soon'] .when { color: var(--warn); }
     .reminders li[data-state='overdue'] .when { color: var(--alarm); font-weight: 500; }
-    .reminders .when { text-align: right; font-size: 0.92rem; }
+    .reminders .when, .supplies .when { text-align: right; font-size: 0.92rem; }
     .feeding { margin: 8px 0 0; color: var(--accent); font-weight: 500; }
     .feeding a { color: inherit; }
     .state { margin: 18px 0 4px; font-weight: 700; font-size: 1.1rem; }
@@ -141,7 +155,7 @@ import { TempChart } from '../ui/temp-chart';
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'chart' 'devices'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'supplies' 'chart' 'devices'; }
       dd { font-size: 1.25rem; }
     }
   `,
@@ -153,6 +167,7 @@ export class Dashboard implements OnInit {
   controls = inject(ControlStore);
   reminders = inject(ReminderStore);
   remText = remText;
+  supplyStatus = supplyStatus;
   data = signal<DashboardData | null>(null);
   failed = signal(false);
   fmtN = fmt;

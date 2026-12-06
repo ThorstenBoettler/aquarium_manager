@@ -13,6 +13,7 @@ export const routes: Routes = [
       { path: 'verlauf', loadComponent: () => import('./pages/history').then((m) => m.HistoryPage), title: 'title.history' },
       { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'title.control' },
       { path: 'zeitplaene', loadComponent: () => import('./pages/schedules').then((m) => m.SchedulesPage), title: 'title.schedules' },
+      { path: 'vorrat', loadComponent: () => import('./pages/supplies').then((m) => m.SuppliesPage), title: 'title.supplies' },
       { path: 'wartung', loadComponent: () => import('./pages/maintenance').then((m) => m.MaintenancePage), title: 'title.maintenance' },
       { path: 'einstellungen', loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage), title: 'title.settings' },
       {
