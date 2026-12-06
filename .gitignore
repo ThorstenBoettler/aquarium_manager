@@ -122,3 +122,8 @@ fabric.properties
 !.idea/runConfigurations
 
 # End of https://www.toptal.com/developers/gitignore/api/pycharm+all,angular
+### Python ###
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

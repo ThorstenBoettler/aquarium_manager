@@ -1,0 +1,66 @@
+"""Gemeinsame Fixtures: jede Test-Funktion bekommt eine eigene config.yaml und frische Caches/Singletons."""
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable
+from functools import _lru_cache_wrapper
+from pathlib import Path
+
+import pytest
+import yaml
+
+# Module mit Caches (lru_cache) oder globalen Singletons, die zwischen Tests zurückgesetzt werden
+_MODULES = ("config", "db", "water", "temperature", "power", "influx", "controls", "schedules", "failsafe", "prices",
+            "notifier", "costs", "auth")
+_SINGLETONS = {"controls": "_controls", "schedules": "_scheduler", "failsafe": "_failsafe", "prices": "_book",
+               "notifier": "_notifier"}
+
+
+def reset_state() -> None:
+    for name in _MODULES:
+        try:
+            mod = importlib.import_module(f"app.{name}")
+        except ImportError:
+            continue
+        for obj in vars(mod).values():
+            if isinstance(obj, _lru_cache_wrapper):
+                obj.cache_clear()
+        attr = _SINGLETONS.get(name)
+        if attr and hasattr(mod, attr):
+            setattr(mod, attr, None)
+    from app import auth, config, costs, i18n
+
+    auth._failures.clear()
+    config._mem_overrides.clear()
+    costs._cache.clear()
+    i18n.set_lang("de")
+
+
+@pytest.fixture
+def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Path]:
+    """Schreibt eine config.yaml (Demo-Modus, Datenbank im Speicher) und setzt AQUARIUM_CONFIG darauf."""
+
+    def _make(data: dict | None = None, **env: str) -> Path:
+        cfg = {"app": {"demo": True, "frontend_dir": str(tmp_path / "kein-frontend")}, "auth": {"mode": "none"}}
+        for key, value in (data or {}).items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key] = {**cfg[key], **value}
+            else:
+                cfg[key] = value
+        path = tmp_path / "config.yaml"
+        path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+        monkeypatch.setenv("AQUARIUM_CONFIG", str(path))
+        for var in ("AQUARIUM_PIN_HASH", "AQUARIUM_SECRET_KEY", "INFLUX_TOKEN", "IOBROKER_USER", "IOBROKER_PASS"):
+            monkeypatch.delenv(var, raising=False)
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        reset_state()
+        return path
+
+    yield _make
+    reset_state()
+
+
+@pytest.fixture
+def demo_config(make_config) -> Path:
+    return make_config()

@@ -1,0 +1,23 @@
+# Änderungen
+
+Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
+
+## [1.7.3] – 2026-12-06
+
+### Hinzugefügt
+- Automatisierte Backend-Tests (pytest) für Lichtzeitpläne inkl. Sonnenauf-/untergang, Pumpenplan, Salzrechner,
+  Wasserwert-Ampel und Erinnerungen, Preise, Konfiguration (YAML, Overrides, Demo-Modus), PIN-Login/Token/Sperre
+  sowie API-Tests im Demo-Modus.
+- Frontend-Tests (Vitest über `ng test`) für Zahlen-/Textformatierung und Übersetzungen
+  (u. a. Prüfung, dass Deutsch und Englisch dieselben Schlüssel und Platzhalter haben).
+- GitHub Action „Tests“: läuft bei jedem Push und Pull Request (Python 3.11 und 3.13, Frontend-Tests und -Build).
+- GitHub Action „Release“: ein Tag `vX.Y.Z` baut das Installationspaket `aquarium-app-vX.Y.Z.zip`
+  (inkl. Frontend-Build) und hängt es an das Release.
+- Diese Änderungsübersicht; die Version steht jetzt auch in `frontend/package.json`.
+
+### Unverändert
+- Keine Änderungen am Verhalten der App. Installation und Update wie bisher mit `deploy/install.sh`.
+
+## [1.7.2]
+
+- Ausgangsstand vor Einführung der Änderungsübersicht.
