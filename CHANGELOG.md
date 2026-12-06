@@ -2,7 +2,14 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [2.1.0] – unveröffentlicht
+## [2.1.1] – unveröffentlicht
+
+### Behoben
+- `docker-compose.yml` startete mit älteren Docker-Compose-Versionen nicht („services.aquarium.env_file.0 must be a
+  string“). Die Datei nutzt jetzt die einfache Schreibweise `env_file: ./aquarium.env`, die jede Compose-Version kennt.
+  Dafür muss `aquarium.env` vor dem ersten Start existieren (notfalls leer).
+
+## [2.1.0] – 06.12.2026
 
 ### Neu: Docker als zusätzliche Installationsart
 - **Docker-Image** (amd64 und arm64) in der GitHub Container Registry: `ghcr.io/thorstenboettler/aquarium_manager`.
