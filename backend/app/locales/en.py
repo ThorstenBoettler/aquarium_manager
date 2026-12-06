@@ -86,6 +86,9 @@ MESSAGES = {
     "Salz-Dosierung (Einstellungen > Leitungswasser & Salz)": "Salt dosage (Settings > Tap water & salt)",
     "Leitungswasser-Werte (Einstellungen > Leitungswasser & Salz)": "Tap water values (Settings > Tap water & salt)",
     "Wechselmenge in Litern": "Change amount in litres",
+    "Wartungsaufgabe nicht gefunden": "Maintenance task not found",
+    "Wartung fällig": "Maintenance due",
+    "{name} ist fällig.": "{name} is due.",
     "Nicht angemeldet": "Not signed in",
     "Mo": "Mon", "Di": "Tue", "Mi": "Wed", "Do": "Thu", "Fr": "Fri", "Sa": "Sat", "So": "Sun",
 }

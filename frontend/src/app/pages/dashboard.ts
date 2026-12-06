@@ -83,7 +83,7 @@ import { TempChart } from '../ui/temp-chart';
                 <ul>
                   @for (i of reminders.open(); track i.key) {
                     <li [attr.data-state]="i.state">
-                      <a [routerLink]="i.kind === 'water_change' ? '/wasser/wechsel' : '/wasser'"><span>{{ i.name }}</span><span class="when">{{ remText(i) }}</span></a>
+                      <a [routerLink]="i.kind === 'water_change' ? '/wasser/wechsel' : i.kind === 'maintenance' ? '/wartung' : '/wasser'"><span>{{ i.name }}</span><span class="when">{{ remText(i) }}</span></a>
                     </li>
                   }
                 </ul>

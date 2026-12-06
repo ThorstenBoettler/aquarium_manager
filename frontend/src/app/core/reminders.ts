@@ -7,7 +7,8 @@ export class ReminderStore {
   private api = inject(ApiService);
   data = signal<Reminders | null>(null);
   open = computed(() => (this.data()?.items ?? []).filter((i) => i.state !== 'ok'));
-  overdue = computed(() => (this.data()?.items ?? []).filter((i) => i.state === 'overdue').length);
+  overdue = computed(() => (this.data()?.items ?? []).filter((i) => i.state === 'overdue' && i.kind !== 'maintenance').length);
+  overdueMaintenance = computed(() => (this.data()?.items ?? []).filter((i) => i.state === 'overdue' && i.kind === 'maintenance').length);
 
   load() {
     this.api.reminders().subscribe({ next: (d) => this.data.set(d), error: () => undefined });

@@ -97,7 +97,17 @@ class Notifier:
                 self.sent[key] = now
         for key in [k for k in self.sent if k not in active]:
             del self.sent[key]  # Zustand behoben: beim nächsten Auftreten wieder melden
+        await self.maintenance_due()
         await self.digest()
+
+    async def maintenance_due(self) -> None:
+        """Wartungsaufgabe überfällig: einmal sofort melden (danach nur noch in der täglichen Übersicht)."""
+        if not get_config().notifications.reminders:
+            return
+        from .api_maintenance import mark_notified
+
+        for name, due in await asyncio.to_thread(mark_notified):
+            await push.send_all(_("Wartung fällig"), _("{name} ist fällig.", name=name), tag=f"mt:{name}", url="/wartung")
 
     async def digest(self) -> None:
         """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben."""
@@ -117,7 +127,7 @@ class Notifier:
         self.last_digest = today
         if items:
             text = ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
-            await push.send_all(_("Fällige Aufgaben"), text, tag="reminders", url="/wasser")
+            await push.send_all(_("Fällige Aufgaben"), text, tag="reminders", url="/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser")
 
     async def run(self) -> None:
         await asyncio.sleep(20)

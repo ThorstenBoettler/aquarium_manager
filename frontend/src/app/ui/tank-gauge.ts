@@ -1,12 +1,13 @@
 import { Component, computed, input } from '@angular/core';
 import { TempState, fmt } from '../core/api';
+import { t } from '../core/i18n';
 
 /** Wassersäule: Der Füllstand zeigt, wo die Temperatur im Sollbereich liegt. */
 @Component({
   selector: 'app-tank-gauge',
   template: `
     <div class="wrap" [attr.data-state]="state()" role="img"
-         [attr.aria-label]="'Wassertemperatur ' + text() + ' Grad Celsius'">
+         [attr.aria-label]="tr('gauge.aria', {v: text()})">
       <svg viewBox="0 0 250 380" aria-hidden="true">
         <defs>
           <clipPath id="tank"><rect x="14" y="14" width="152" height="352" rx="30" /></clipPath>
@@ -29,7 +30,7 @@ import { TempState, fmt } from '../core/api';
         }
       </svg>
       <div class="reading">
-        <span class="num">{{ text() }}<span class="unit">°C</span></span>
+        <span class="num">{{ text() }}</span>
       </div>
     </div>
   `,
@@ -51,11 +52,10 @@ import { TempState, fmt } from '../core/api';
       color: #fff; text-shadow: 0 2px 18px rgba(0, 20, 30, 0.55); font-family: var(--font-display); }
     :host-context([data-theme='light']) .reading { color: var(--text); text-shadow: 0 1px 12px rgba(255, 255, 255, 0.9); }
     .num { font-size: clamp(2.2rem, 8vw, 3rem); font-weight: 700; letter-spacing: -0.03em; }
-    .num { position: relative; display: inline-block; }
-    .unit { position: absolute; left: 100%; bottom: 0.35em; font-size: 1.1rem; font-weight: 500; margin-left: 3px; opacity: 0.85; }
   `,
 })
 export class TankGauge {
+  protected readonly tr = t;
   value = input.required<number>();
   min = input.required<number>();
   max = input.required<number>();
@@ -71,7 +71,7 @@ export class TankGauge {
   }
   top = computed(() => this.y(this.value()) - 8);
   marks = computed(() => [
-    { label: fmt(this.max(), 0), y: this.y(this.max()) },
-    { label: fmt(this.min(), 0), y: this.y(this.min()) },
+    { label: fmt(this.max(), 0) + ' °C', y: this.y(this.max()) },
+    { label: fmt(this.min(), 0) + ' °C', y: this.y(this.min()) },
   ]);
 }

@@ -319,6 +319,9 @@ async def reminders():
         items.append({"kind": "water_change", "key": "water_change", "name": _("Wasserwechsel"),
                       "last": _ms(row.time) if row else None, "interval_days": interval, **r})
 
+    from .api_maintenance import reminder_items
+
+    items.extend(await asyncio.to_thread(reminder_items))
     items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))
     return {"items": items, "alerts": alerts}
 

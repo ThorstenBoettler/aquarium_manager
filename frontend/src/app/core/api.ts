@@ -98,9 +98,14 @@ export interface WaterEntry { key: string; name: string; t: number; value: numbe
 export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null }
 export interface WaterChanges { volume_l: number | null; price_per_m3: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
 export interface ReminderItem {
-  kind: 'measure' | 'water_change'; key: string; name: string; last: number | null; interval_days: number | null;
+  kind: 'measure' | 'water_change' | 'maintenance'; key: string; name: string; last: number | null; interval_days: number | null;
   due: number | null; state: 'ok' | 'soon' | 'overdue'; never: boolean;
 }
+export interface MaintenanceTask {
+  id: number; name: string; interval_days: number; note: string; enabled: boolean; last: number | null; due: number | null;
+  state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string }[];
+}
+export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; last_done: number | null }
 export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
@@ -136,6 +141,12 @@ export class ApiService {
   powerOverview(): Observable<PowerOverview> { return this.http.get<PowerOverview>('/api/power/overview'); }
   powerHistory(range: string): Observable<PowerHistory> { return this.http.get<PowerHistory>('/api/power/history', { params: { range } }); }
   reminders(): Observable<Reminders> { return this.http.get<Reminders>('/api/water/reminders'); }
+  maintenance(): Observable<{ tasks: MaintenanceTask[] }> { return this.http.get<{ tasks: MaintenanceTask[] }>('/api/maintenance'); }
+  createMaintenance(b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.post<MaintenanceTask>('/api/maintenance', b); }
+  updateMaintenance(id: number, b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.put<MaintenanceTask>(`/api/maintenance/${id}`, b); }
+  deleteMaintenance(id: number): Observable<unknown> { return this.http.delete(`/api/maintenance/${id}`); }
+  maintenanceDone(id: number, b: { t?: number; note?: string }): Observable<MaintenanceTask> { return this.http.post<MaintenanceTask>(`/api/maintenance/${id}/done`, b); }
+  deleteMaintenanceLog(id: number, logId: number): Observable<MaintenanceTask> { return this.http.delete<MaintenanceTask>(`/api/maintenance/${id}/log/${logId}`); }
   waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }
   createParam(b: ParamDraft): Observable<WaterParam> { return this.http.post<WaterParam>('/api/water/parameters', b); }
   updateParam(key: string, b: ParamDraft): Observable<WaterParam> { return this.http.put<WaterParam>(`/api/water/parameters/${key}`, b); }

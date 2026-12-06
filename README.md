@@ -375,3 +375,13 @@ Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('�
 - Übersicht: Nach „Im Sollbereich“ folgt ein Zeilenumbruch, die Temperaturen stehen darunter.
 - Wassergrafik: Der Temperaturwert ist jetzt exakt im Becken zentriert.
 - Hochformat (Handy): Die Knöpfe für Sprache und Farbschema stehen oben rechts und sind auch dort bedienbar.
+
+## Wartung (Version 1.6)
+
+Unter **Wartung** legst du wiederkehrende Aufgaben mit Intervall an, z. B. „UV-C-Röhre tauschen“ (alle 180 Tage) oder „pH-Sonde kalibrieren“ (alle 30 Tage). Beim Anlegen gibst du an, wann die Aufgabe zuletzt erledigt wurde (leer = noch nie). „Erledigt“ trägt den aktuellen Zeitpunkt ein und startet das Intervall neu; im Bearbeiten-Dialog steht der Verlauf, einzelne Einträge lassen sich löschen.
+
+- Fällige Aufgaben erscheinen in der Übersicht unter „Fälligkeiten“ und als Zahl am Menüpunkt „Wartung“.
+- **Push:** Sobald eine Aufgabe überfällig wird, kommt einmalig sofort eine Nachricht. Danach steht sie (wie die Wasserwerte) in der täglichen Zusammenfassung. Beides lässt sich unter Einstellungen > Benachrichtigungen mit „Tägliche Übersicht fälliger Aufgaben“ abschalten.
+- Auf dem Handy erreichst du die Seite über den Link auf der Seite „Steuerung“.
+
+Außerdem: Die Wassergrafik zeigt keine Einheit mehr am Messwert, die Grenzwerte tragen jetzt „°C“.

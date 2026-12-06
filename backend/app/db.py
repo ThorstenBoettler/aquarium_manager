@@ -103,6 +103,26 @@ class PumpProfile(Base):
         return [int(d) for d in self.days.split(",") if d != ""]
 
 
+class MaintenanceTask(Base):
+    """Wiederkehrende Wartung (UV-Röhre tauschen, pH-Sonde kalibrieren, ...) mit Intervall in Tagen."""
+    __tablename__ = "maintenance_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    interval_days: Mapped[int]
+    note: Mapped[str] = mapped_column(String(200), default="")
+    enabled: Mapped[bool] = mapped_column(default=True)
+    notified_due: Mapped[int | None] = mapped_column(default=None)  # Fälligkeit (ms), für die schon gemeldet wurde
+    logs: Mapped[list[MaintenanceLog]] = relationship(cascade="all, delete-orphan", order_by="MaintenanceLog.time.desc()", lazy="selectin")
+
+
+class MaintenanceLog(Base):
+    __tablename__ = "maintenance_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("maintenance_tasks.id", ondelete="CASCADE"))
+    time: Mapped[datetime]  # UTC, ohne Zeitzone
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)

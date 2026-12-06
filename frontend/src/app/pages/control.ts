@@ -62,7 +62,7 @@ import { RouterLink } from '@angular/router';
           </section>
         }
       </div>
-      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
+      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
     } @else if (!store.failed()) {
       <p class="muted">{{ tr('control.lade_geraete') }}</p>
     }

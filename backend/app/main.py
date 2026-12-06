@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import api_control, api_costs, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
+from . import api_control, api_costs, api_maintenance, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
 from .db import get_setting, init_db, set_setting
 from .failsafe import get_failsafe
 from .notifier import get_notifier
@@ -196,6 +196,7 @@ app.include_router(api_control.router)
 app.include_router(api_schedules.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
+app.include_router(api_maintenance.router)
 app.include_router(api_push.router)
 app.include_router(api_pump.router)
 app.include_router(api_costs.router)
