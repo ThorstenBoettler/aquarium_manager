@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
@@ -18,7 +19,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
 
 @Component({
   selector: 'app-costs',
-  imports: [FormsModule, EChart, RouterLink],
+  imports: [ExportButton, FormsModule, EChart, RouterLink],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
     @if (ov(); as o) {
@@ -68,7 +69,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
       }
 
       <section class="card">
-        <h2>{{ tr('costs.kosten_pro_monat') }}</h2>
+        <div class="export-head"><h2>{{ tr('costs.kosten_pro_monat') }}</h2><app-export-button path="costs" [label]="tr('export.je_tag_12_monate')" /></div>
         <div class="chart-box">@if (monthOption(); as opt) { <app-echart [option]="opt" /> }</div>
       </section>
 
@@ -78,6 +79,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
           <label>{{ tr('costs.von') }} <input type="date" name="from" [(ngModel)]="from" [max]="to" /></label>
           <label>{{ tr('costs.bis') }} <input type="date" name="to" [(ngModel)]="to" [min]="from" /></label>
           <button type="button" class="btn" [disabled]="busy()" (click)="calcRange()">{{ tr('costs.berechnen') }}</button>
+          <app-export-button path="costs" [params]="{ start: from, end: to }" [label]="tr('export.je_tag')" />
         </div>
         @if (rangeError()) { <p class="err" role="alert">{{ rangeError() }}</p> }
         @if (custom(); as r) {

@@ -101,6 +101,9 @@ Anmeldung mit Benutzername und Passwort (mind. 8 Zeichen). Rollen: **Viewer** (n
 
 **Hinweis auf neue Versionen** (`updates.py`): Der Server fragt `GET /repos/<updates.repo>/releases/latest` bei GitHub ab, höchstens alle `updates.interval_h` Stunden (Fehler: nach 1 Stunde), und vergleicht `tag_name` mit der eigenen Version. Nur Admins sehen den Hinweis (Banner oben, pro Version ausblendbar, und Einstellungen → System mit Update-Anleitung). Privates Repository ohne Token: GitHub antwortet 404, die App zeigt unter System „nicht abrufbar“ mit Hinweis auf `AQUARIUM_GITHUB_TOKEN` (fein granuliertes Token, nur Lesezugriff) und sonst nichts. Abschaltbar mit `updates.enabled`.
 
+### 2.10c CSV-Export (ab 2.7.0)
+`api_export.py` liefert unter `/api/export/…` CSV-Dateien (`Content-Disposition: attachment`), gebaut mit `export.Table`: Sprache aus `X-Lang` (Deutsch: `;`, Dezimalkomma, `TT.MM.JJJJ HH:MM:SS`; Englisch: `,`, Punkt, ISO-Datum), immer UTF-8 mit BOM und `\r\n`, Zeiten in `app.timezone`. Text, der mit `=`, `+`, `-` oder `@` beginnt und keine Zahl ist, bekommt ein `'` vorangestellt (keine Formeln in Excel). Exporte: Temperatur (Zeitraum wie die Verlaufsseite, max. 366 Tage, Mittel über 1 Minute bis 1 Stunde, höchstens 60 000 Zeilen), Wasserwerte (eine Spalte je Parameter, Werte ungerundet), Wasserwechsel (mit Kosten und ausgebuchtem Vorrat), Schaltprotokoll (24h bis 1y, optional ein Gerät), Wartung (erledigte Aufgaben), Kosten je Tag (Strom je Gerät in kWh, Strom €, Wasser l/€, gesamt; Standard letzte 365 Tage), Vorrat-Buchungen und -Bestand. Gelöschte Benutzer erscheinen als „name (gelöscht)“. Rechte: nur GET, also Viewer (wie das Ansehen). Oberfläche: `ui/export-button.ts` (Download per `HttpClient` als Blob, Dateiname aus dem Header) auf den Seiten und gesammelt unter Einstellungen → Daten exportieren.
+
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
 
@@ -570,6 +573,18 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 | POST | `/push/subscribe` | Abonnement speichern |
 | POST | `/push/unsubscribe` | Abonnement entfernen |
 | POST | `/push/test` | Testnachricht senden |
+
+### Export (CSV, ab 2.7.0)
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/export/temperature` | Temperatur; `range` (6h…90d) oder `start`/`end` (ISO, max. 366 Tage) |
+| GET | `/export/water-values` | alle Messungen, `days` (Standard 1095) |
+| GET | `/export/water-changes` | Wasserwechsel mit Kosten und Vorrat |
+| GET | `/export/log` | Schaltprotokoll; `range` 24h/7d/30d/90d/1y, `device` |
+| GET | `/export/maintenance` | erledigte Wartungsaufgaben |
+| GET | `/export/costs` | Strom und Wasser je Tag; `start`/`end` (Datum, Standard letzte 365 Tage) |
+| GET | `/export/supplies` | Vorrat-Buchungen |
+| GET | `/export/supplies/stock` | Vorrat-Bestand |
 
 ### Einstellungen und System
 | Methode | Pfad | Zweck |

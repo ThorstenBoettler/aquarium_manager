@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
@@ -16,7 +17,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
 @Component({
   selector: 'app-history',
-  imports: [FormsModule, TempChart],
+  imports: [ExportButton, FormsModule, TempChart],
   template: `
     <h1>{{ tr('history.temperaturverlauf') }}</h1>
 
@@ -25,6 +26,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
         <button type="button" [class.on]="range() === r.key" (click)="select(r.key)">{{ tr(r.label) }}</button>
       }
       <button type="button" [class.on]="range() === 'custom'" (click)="range.set('custom')">{{ tr('costs.eigener_zeitraum') }}</button>
+      @if (data(); as d) { <app-export-button class="push-right" path="temperature" [params]="exportParams(d)" /> }
     </div>
 
     @if (range() === 'custom') {
@@ -108,6 +110,11 @@ export class HistoryPage implements OnInit {
       next: (d) => this.data.set(d),
       error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
+  }
+
+  /** Export über genau den angezeigten Zeitraum (feiner aufgelöst als das Diagramm). */
+  exportParams(d: History) {
+    return { start: new Date(d.start).toISOString(), end: new Date(d.end).toISOString() };
   }
 
   windowText(s: number) {

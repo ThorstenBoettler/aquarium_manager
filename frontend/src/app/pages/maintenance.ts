@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, MaintenanceTask } from '../core/api';
@@ -12,10 +13,11 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
 import { Session } from '../core/session';
 @Component({
   selector: 'app-maintenance',
-  imports: [FormsModule],
+  imports: [ExportButton, FormsModule],
   template: `
     <h1>{{ tr('mt.title') }}</h1>
     <p class="muted intro">{{ tr('mt.intro') }}</p>
+    <div class="export-row"><app-export-button path="maintenance" [label]="tr('export.verlauf')" /></div>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     @for (x of tasks(); track x.id) {

@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.7.0] – unveröffentlicht
+
+### Neu: Daten als CSV exportieren
+- Knopf **CSV** auf den Seiten Verlauf (genau der angezeigte Zeitraum, feiner aufgelöst), Wasserwerte (alle Messungen,
+  eine Spalte je Parameter), Wasserwechsel, Protokoll (gewählter Zeitraum und Gerät), Kosten (je Tag, 12 Monate oder
+  eigener Zeitraum), Wartung und Vorrat (Bestand und Buchungen).
+- Alles gesammelt unter **Einstellungen → Daten exportieren**.
+- Excel-freundlich: mit deutscher Oberfläche Semikolon, Dezimalkomma und deutsches Datum, UTF-8 mit BOM (Umlaute und
+  °C stimmen per Doppelklick); mit englischer Oberfläche Komma und Dezimalpunkt. Zeiten in Ortszeit.
+- Rechte: Exportieren darf jeder, der die Daten ansehen darf (auch Viewer und Gastzugang).
+- Schutz vor Formeln: Texte wie Notizen, die mit `=`, `+`, `-` oder `@` beginnen, werden in Excel nicht als Formel ausgeführt.
+
 ## [2.6.0] – unveröffentlicht
 
 ### Neu: Salze und Wasseraufbereiter im Vorrat, Ausbuchen beim Wasserwechsel
