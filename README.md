@@ -369,3 +369,9 @@ Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('�
 
 - Das Mond-Symbol des Design-Knopfs sitzt auf dem iPad im Querformat jetzt mittig.
 - Im Schaltprotokoll („Wann war was an?“) haben lange Namen wie „Wasserwechsel“ nun immer Abstand zum Balken.
+
+### Version 1.5.1
+
+- Übersicht: Nach „Im Sollbereich“ folgt ein Zeilenumbruch, die Temperaturen stehen darunter.
+- Wassergrafik: Der Temperaturwert ist jetzt exakt im Becken zentriert.
+- Hochformat (Handy): Die Knöpfe für Sprache und Farbschema stehen oben rechts und sind auch dort bedienbar.

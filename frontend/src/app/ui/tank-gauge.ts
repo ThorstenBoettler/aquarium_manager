@@ -29,7 +29,7 @@ import { TempState, fmt } from '../core/api';
         }
       </svg>
       <div class="reading">
-        <span class="num">{{ text() }}</span><span class="unit">°C</span>
+        <span class="num">{{ text() }}<span class="unit">°C</span></span>
       </div>
     </div>
   `,
@@ -47,11 +47,12 @@ import { TempState, fmt } from '../core/api';
     @keyframes drift { to { transform: translateX(-152px); } }
     .tick { stroke: var(--muted); stroke-width: 1.5; }
     .tick-label { fill: var(--muted); font-size: 15px; font-family: var(--font-body); }
-    .reading { position: absolute; left: 0; width: 66%; top: 50%; transform: translateY(-50%); text-align: center;
+    .reading { position: absolute; left: 5.6%; width: 60.8%; top: 50%; transform: translateY(-50%); text-align: center;
       color: #fff; text-shadow: 0 2px 18px rgba(0, 20, 30, 0.55); font-family: var(--font-display); }
     :host-context([data-theme='light']) .reading { color: var(--text); text-shadow: 0 1px 12px rgba(255, 255, 255, 0.9); }
     .num { font-size: clamp(2.2rem, 8vw, 3rem); font-weight: 700; letter-spacing: -0.03em; }
-    .unit { font-size: 1.1rem; font-weight: 500; margin-left: 3px; opacity: 0.85; }
+    .num { position: relative; display: inline-block; }
+    .unit { position: absolute; left: 100%; bottom: 0.35em; font-size: 1.1rem; font-weight: 500; margin-left: 3px; opacity: 0.85; }
   `,
 })
 export class TankGauge {

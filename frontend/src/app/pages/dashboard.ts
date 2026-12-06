@@ -134,7 +134,7 @@ import { TempChart } from '../ui/temp-chart';
     .state[data-state='ok'] { color: var(--accent); }
     .state[data-state='warn'] { color: var(--warn); }
     .state[data-state='alarm'] { color: var(--alarm); }
-    .state .muted { font-weight: 400; }
+    .state .muted { font-weight: 400; display: block; margin-top: 2px; }
     .small { margin: 0; font-size: 0.9rem; }
     dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
     dt { color: var(--muted); font-size: 0.9rem; }

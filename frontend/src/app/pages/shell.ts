@@ -78,12 +78,14 @@ import { Session, ThemeService } from '../core/session';
       nav { position: fixed; inset: auto 0 0 0; height: auto; flex-direction: row; align-items: center; z-index: 10;
         padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); gap: 4px; border-right: 0; border-top: 1px solid var(--card-edge);
         background: var(--abyss); }
-      .brand, .tools { display: none; }
+      .brand { display: none; }
+      .tools { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 14px; z-index: 11; margin: 0; flex-direction: row; gap: 8px; }
+      .tools button { width: 40px; height: 40px; background: var(--abyss); }
       ul { flex: 1; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; }
       li a { flex-direction: column; gap: 2px; font-size: 0.75rem; padding: 8px 4px; }
       li a.active { box-shadow: none; color: var(--accent); background: transparent; }
       .desktop-only { display: none; }
-      main { padding: 20px 14px calc(96px + env(safe-area-inset-bottom)); }
+      main { padding: 60px 14px calc(96px + env(safe-area-inset-bottom)); }
     }
   `,
 })
