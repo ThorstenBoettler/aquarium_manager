@@ -136,6 +136,15 @@ class AuthSession(Base):
     user_agent: Mapped[str] = mapped_column(String(200), default="")
 
 
+class LoginFailure(Base):
+    """Fehlgeschlagener Anmeldeversuch; überdauert Neustarts. `client` ist der Schlüssel der Sperre (heute die
+    Client-IP, siehe auth.client_key) und bewusst allgemein benannt, damit z. B. eine Proxy-IP-Auswertung passt."""
+    __tablename__ = "login_failures"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client: Mapped[str] = mapped_column(String(64), index=True)
+    time: Mapped[datetime] = mapped_column(index=True)  # UTC, ohne Zeitzone
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)

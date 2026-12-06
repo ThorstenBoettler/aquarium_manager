@@ -28,9 +28,8 @@ def reset_state() -> None:
         attr = _SINGLETONS.get(name)
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
-    from app import auth, config, costs, i18n
+    from app import config, costs, i18n
 
-    auth._failures.clear()
     config._mem_overrides.clear()
     costs._cache.clear()
     i18n.set_lang("de")

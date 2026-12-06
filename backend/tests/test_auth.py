@@ -1,6 +1,9 @@
 import time
+from datetime import timedelta
 
-from app import auth
+from app import auth, db
+
+from .conftest import reset_state
 
 
 def test_pin_hash_und_pruefung():
@@ -128,10 +131,38 @@ def test_sperre_nach_fehlversuchen(make_config):
     assert auth.check_lockout(ip) == 0
 
 
-def test_alte_fehlversuche_verfallen(make_config):
+def _alte_fehlversuche(client: str, *minuten_her: float) -> None:
+    with db.session() as s:
+        for m in minuten_her:
+            s.add(db.LoginFailure(client=client, time=auth._utcnow() - timedelta(minutes=m)))
+
+
+def test_alte_fehlversuche_verfallen_und_werden_aufgeraeumt(make_config):
     make_config({"auth": {"mode": "pin", "max_attempts": 2, "lockout_min": 1}})
-    auth._failures["ip"] = [time.time() - 120, time.time() - 90]
+    _alte_fehlversuche("ip", 2, 1.5)
+    _alte_fehlversuche("andere-ip", 3)
     assert auth.check_lockout("ip") == 0
+    with db.session() as s:  # verfallene Einträge aller Clients sind weg
+        assert s.scalars(db.select(db.LoginFailure)).all() == []
+
+
+def test_sperre_endet_wenn_aeltester_versuch_verfaellt(make_config):
+    make_config({"auth": {"mode": "pin", "max_attempts": 2, "lockout_min": 5}})
+    _alte_fehlversuche("ip", 4, 1)
+    assert 0 < auth.check_lockout("ip") <= 60  # ältester Versuch verfällt in ca. 1 Minute
+
+
+def test_fehlversuche_ueberstehen_neustart(make_config, tmp_path):
+    cfg = {"app": {"db_path": str(tmp_path / "aquarium.db")}, "auth": {"mode": "pin", "max_attempts": 2}}
+    make_config(cfg)
+    auth.register_failure("192.0.2.9")
+    auth.register_failure("192.0.2.9")
+    assert auth.check_lockout("192.0.2.9") > 0
+    reset_state()  # wie ein Neustart: Caches und Datenbankverbindung weg, Datei bleibt
+    assert auth.check_lockout("192.0.2.9") > 0
+    auth.clear_failures("192.0.2.9")
+    reset_state()
+    assert auth.check_lockout("192.0.2.9") == 0
 
 
 # ------------------------------------------------------------ Secret Key

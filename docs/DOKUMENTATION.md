@@ -166,7 +166,7 @@ Pfad: `app.db_path` (Standard `/var/lib/aquarium/aquarium.db`). Fremdschlüssel 
 schedules 1──n schedule_slots          pump_profiles 1──n pump_steps
 maintenance_tasks 1──n maintenance_log
 water_parameters      water_changes      push_subscriptions      settings      config_overrides
-auth_sessions
+auth_sessions      login_failures
 ```
 
 #### `schedules` – Gerätezeitpläne
@@ -226,6 +226,9 @@ auth_sessions
 
 #### `auth_sessions` – angemeldete Geräte
 `id`, `sid` (64, eindeutig; zufällige Sitzungs-ID, steht im Token), `created`, `expires`, `last_seen` (alle UTC), `user_agent` (200). Jede PIN-Anmeldung legt eine Zeile an; Abmelden löscht sie und widerruft damit das Token. `last_seen` wird höchstens alle 5 Minuten aktualisiert, abgelaufene Zeilen werden bei der nächsten Anmeldung entfernt.
+
+#### `login_failures` – fehlgeschlagene Anmeldungen
+`id`, `client` (64; Schlüssel der Sperre, derzeit die Client-IP), `time` (UTC). Eine Zeile je falscher PIN; Grundlage der Login-Sperre, übersteht Neustarts. Einträge älter als `auth.lockout_min` werden bei jedem Anmeldeversuch gelöscht, eine erfolgreiche Anmeldung löscht die Einträge dieses Clients.
 
 #### `settings` – einfache Schlüssel/Wert-Paare
 | Schlüssel | Inhalt |
@@ -588,7 +591,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
 - **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage). Signiert wird mit einem Schlüssel aus `AQUARIUM_SECRET_KEY` **und** `AQUARIUM_PIN_HASH`: eine neue PIN oder ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
-- **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Der Zähler liegt im Speicher und wird beim Neustart geleert.
+- **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Hinter einem Reverse Proxy sieht die App nur dessen IP, die Sperre trifft dann alle Geräte gemeinsam.
 - **Geheimnisse** (Influx-Token, ioBroker-Zugang, PIN-Hash, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).
 - **Statische Dateien:** Pfade werden aufgelöst und müssen innerhalb des Frontend-Ordners liegen.

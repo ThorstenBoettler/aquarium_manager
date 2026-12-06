@@ -9,8 +9,7 @@ import logging
 import os
 import secrets
 import time
-from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,8 +26,6 @@ _N, _R, _P = 2**14, 8, 1
 _TOUCH_SECONDS = 300  # „zuletzt aktiv“ höchstens alle 5 Minuten schreiben
 MIN_SECRET_LEN = 32  # kürzere Secret Keys werden akzeptiert, aber im Log bemängelt
 SECRET_FILE = "secret_key"  # Ersatzschlüssel neben der Datenbank, falls AQUARIUM_SECRET_KEY fehlt
-
-_failures: dict[str, list[float]] = defaultdict(list)
 
 
 def hash_pin(pin: str, salt: bytes | None = None) -> str:
@@ -189,23 +186,36 @@ def auth_required() -> bool:
     return get_config().auth.mode == "pin"
 
 
-def check_lockout(ip: str) -> int:
-    """Verbleibende Sperrsekunden (0 = nicht gesperrt)."""
+def client_key(request: Request) -> str:
+    """Schlüssel für die Login-Sperre: die Client-IP der Verbindung.
+    Hinter einem Reverse Proxy ist das die IP des Proxys; eine Auswertung von X-Forwarded-For gehört hierher."""
+    return (request.client.host if request.client else "unknown")[:64]
+
+
+def check_lockout(client: str) -> int:
+    """Verbleibende Sperrsekunden (0 = nicht gesperrt). Räumt dabei verfallene Fehlversuche aller Clients auf."""
     cfg = get_config().auth
-    window = cfg.lockout_min * 60
-    now = time.time()
-    _failures[ip] = [t for t in _failures[ip] if now - t < window]
-    if len(_failures[ip]) >= cfg.max_attempts:
-        return int(window - (now - _failures[ip][0]))
+    window = timedelta(minutes=cfg.lockout_min)
+    now = _utcnow()
+    with db.session() as s:
+        s.execute(delete(db.LoginFailure).where(db.LoginFailure.time <= now - window))
+        times = s.scalars(select(db.LoginFailure.time).where(db.LoginFailure.client == client)
+                          .order_by(db.LoginFailure.time)).all()
+    if len(times) >= cfg.max_attempts:
+        # Sperre endet, wenn so viele Versuche verfallen sind, dass wieder einer frei ist
+        oldest = times[len(times) - cfg.max_attempts]
+        return max(1, int((oldest + window - now).total_seconds()))
     return 0
 
 
-def register_failure(ip: str) -> None:
-    _failures[ip].append(time.time())
+def register_failure(client: str) -> None:
+    with db.session() as s:
+        s.add(db.LoginFailure(client=client[:64], time=_utcnow()))
 
 
-def clear_failures(ip: str) -> None:
-    _failures.pop(ip, None)
+def clear_failures(client: str) -> None:
+    with db.session() as s:
+        s.execute(delete(db.LoginFailure).where(db.LoginFailure.client == client))
 
 
 def current_session(request: Request) -> str | None:

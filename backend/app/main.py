@@ -83,7 +83,7 @@ def auth_status(request: Request):
 
 @public.post("/auth/login")
 def login(body: LoginBody, request: Request):
-    ip = request.client.host if request.client else "unknown"
+    ip = auth.client_key(request)
     wait = auth.check_lockout(ip)
     if wait:
         raise HTTPException(429, detail=_("Zu viele Versuche. Bitte in {n} Min. erneut versuchen.", n=wait // 60 + 1))
