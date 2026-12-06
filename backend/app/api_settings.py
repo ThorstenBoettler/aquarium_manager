@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .i18n import _
+from . import __version__
 
 import asyncio
 import logging
@@ -78,6 +79,7 @@ def get_settings():
             "iobroker_url": cfg.iobroker.url, "auth_mode": cfg.auth.mode, "timezone": cfg.app.timezone,
             "db_path": cfg.app.db_path, "config_file": str(_yaml_path()), "demo": cfg.app.demo,
             "supervised": bool(os.environ.get("INVOCATION_ID")),
+            "version": __version__,
         },
     }
 

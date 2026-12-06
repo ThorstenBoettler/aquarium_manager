@@ -226,7 +226,7 @@ export interface SettingsResponse {
   restart_sections: string[];
   info: {
     influx_url: string; influx_org: string; app_bucket: string; iobroker_url: string; auth_mode: string; timezone: string;
-    db_path: string; config_file: string; demo: boolean; supervised: boolean;
+    db_path: string; config_file: string; demo: boolean; supervised: boolean; version?: string;
   };
 }
 export interface TestResult { ok: boolean; value?: unknown; age_min?: number; error?: string }

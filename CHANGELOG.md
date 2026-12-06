@@ -2,7 +2,21 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [1.8.0] – unveröffentlicht
+## [1.8.1] – unveröffentlicht
+
+### Hinzugefügt
+- Einstellungen → System zeigt die Version. Passt die Oberfläche nicht zur Server-Version (z. B. alter
+  Frontend-Build nach `git pull`), erscheint ein Hinweis mit den nötigen Schritten.
+- `deploy/install.sh` bricht ab, wenn der Frontend-Build älter als der Quellcode ist
+  (Rückfrage im Terminal; erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`).
+- Die Version steht jetzt auch im Backend (`backend/app/__init__.py`); ein Test prüft, dass sie zu
+  `frontend/package.json` und CHANGELOG passt.
+
+### Geändert
+- Einstellungen: Der Bereich „Angemeldete Geräte“ ist jetzt immer sichtbar. Ist die PIN-Anmeldung aus
+  (`auth.mode: none`), erklärt er, wie man sie einschaltet, statt komplett zu fehlen.
+
+## [1.8.0] – 2026-12-06
 
 ### Hinzugefügt
 - **Token-Widerruf:** Jede PIN-Anmeldung ist jetzt eine Sitzung in der Datenbank (neue Tabelle `auth_sessions`,

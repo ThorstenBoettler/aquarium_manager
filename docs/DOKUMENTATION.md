@@ -87,7 +87,7 @@ Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit I
 Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
 
 ### 2.10 Einstellungen
-Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Bei PIN-Anmeldung listet der Abschnitt „Angemeldete Geräte“ alle Anmeldungen (Browser/System, angemeldet seit, zuletzt aktiv); einzelne Geräte, alle anderen oder alle lassen sich abmelden.
+Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Unter „System“ steht die Version; passt die Oberfläche nicht zum Server (alter Frontend-Build), erscheint ein Hinweis. Bei PIN-Anmeldung listet der Abschnitt „Angemeldete Geräte“ alle Anmeldungen (Browser/System, angemeldet seit, zuletzt aktiv); einzelne Geräte, alle anderen oder alle lassen sich abmelden.
 
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
