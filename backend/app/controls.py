@@ -1,5 +1,6 @@
 """Gerätesteuerung, Statusabfrage (Polling) und Schaltprotokoll."""
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 import logging
@@ -157,8 +158,8 @@ class Controls:
     def _log_failed(self, e: Exception) -> None:
         log.warning("Schaltprotokoll nicht erreichbar: %s", e)
         self.log_error = (
-            f"Das Schaltprotokoll kann nicht gespeichert werden (Bucket „{self.cfg.influx.app_bucket}“ "
-            "fehlt oder der Influx-Token hat keine Schreibrechte)."
+            _("Das Schaltprotokoll kann nicht gespeichert werden (Bucket „{bucket}“ fehlt oder der Influx-Token hat keine Schreibrechte).",
+              bucket=self.cfg.influx.app_bucket)
         )
 
     async def _log(self, key: str, on: bool, source: str) -> None:
@@ -191,7 +192,7 @@ class Controls:
         from .failsafe import get_failsafe
 
         if on and source != "failsafe" and get_failsafe().blocks(key):
-            raise Blocked("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden.")
+            raise Blocked(_("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden."))
         self._actions[key] = (time.time(), source, on)
         await self.io.set(dev.switch_id, on)
         await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
@@ -293,9 +294,9 @@ class Controls:
     def names(self) -> dict[str, str]:
         n = {k: d.name for k, d in self.cfg.devices.items()}
         if self.cfg.feeding:
-            n[FEEDING] = "Fütterung"
+            n[FEEDING] = _("Fütterung")
         if self.cfg.waterchange:
-            n[WATERCHANGE] = "Wasserwechsel"
+            n[WATERCHANGE] = _("Wasserwechsel")
         return n
 
     async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:

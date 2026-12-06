@@ -1,15 +1,16 @@
 import { Component } from '@angular/core';
+import { t } from '../core/i18n';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 @Component({
   selector: 'app-water',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <h1>Wasser</h1>
-    <nav class="tabs" aria-label="Wasser">
-      <a routerLink="/wasser" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Werte</a>
-      <a routerLink="/wasser/wechsel" routerLinkActive="on">Wasserwechsel</a>
-      <a routerLink="/wasser/parameter" routerLinkActive="on">Parameter</a>
+    <h1>{{ tr('costs.wasser') }}</h1>
+    <nav class="tabs" [attr.aria-label]="tr('costs.wasser')">
+      <a routerLink="/wasser" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ tr('water.werte') }}</a>
+      <a routerLink="/wasser/wechsel" routerLinkActive="on">{{ tr('water.wasserwechsel') }}</a>
+      <a routerLink="/wasser/parameter" routerLinkActive="on">{{ tr('water.parameter') }}</a>
     </nav>
     <router-outlet />
   `,
@@ -21,4 +22,5 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     .tabs a.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
   `,
 })
-export class WaterPage {}
+export class WaterPage {
+  protected readonly tr = t;}

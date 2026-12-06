@@ -1,8 +1,9 @@
 import { Component, inject, signal } from '@angular/core';
+import { dtf, locale, t, tl } from '../core/i18n';
 import { DeviceInfo } from '../core/api';
 import { ControlStore } from '../core/controls';
 
-const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-device-list',
@@ -13,15 +14,15 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
           <li>
             <div class="info">
               <strong>{{ d.name }}</strong>
-              <span class="muted" [class.on]="d.on">{{ d.on === null ? 'Status unbekannt' : d.on ? 'An' : 'Aus' }}{{ since(d.changed) }}</span>
+              <span class="muted" [class.on]="d.on">{{ d.on === null ? tr('device_list.status_unbekannt') : d.on ? 'An' : 'Aus' }}{{ since(d.changed) }}</span>
               @if (hint(d); as h) { <span class="hint">{{ h }}</span> }
             </div>
 
             @if (confirming() === d.key) {
               <div class="confirm" role="alertdialog" [attr.aria-label]="d.name + ' ausschalten?'">
-                <span>{{ d.name }} ausschalten?</span>
-                <button type="button" class="danger" (click)="confirm(d.key)">Ausschalten</button>
-                <button type="button" class="ghost" (click)="confirming.set(null)">Abbrechen</button>
+                <span>{{ tr('device_list.ausschalten', {p0: (d.name)}) }}</span>
+                <button type="button" class="danger" (click)="confirm(d.key)">{{ tr('device_list.ausschalten2') }}</button>
+                <button type="button" class="ghost" (click)="confirming.set(null)">{{ tr('control.abbrechen') }}</button>
               </div>
             } @else {
               <button type="button" role="switch" class="switch" [class.busy]="store.busy().has(d.key)"
@@ -59,6 +60,7 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
   `,
 })
 export class DeviceList {
+  protected readonly tr = t;
   store = inject(ControlStore);
   confirming = signal<string | null>(null);
 
@@ -75,20 +77,20 @@ export class DeviceList {
 
   hint(d: DeviceInfo) {
     const sc = d.schedule;
-    if (!sc?.next_change) return sc ? 'Zeitplan aktiv' : '';
+    if (!sc?.next_change) return sc ? tl('device_list.zeitplan_aktiv') : '';
     const t = new Date(sc.next_change);
     const when = t.toDateString() === new Date().toDateString()
-      ? `um ${tm.format(t)}`
-      : `am ${t.toLocaleDateString('de-DE', { weekday: 'short' })} ${tm.format(t)}`;
-    return `Zeitplan: ${sc.next_state ? 'ein' : 'aus'} ${when}${sc.override ? ' · manuell übersteuert' : ''}`;
+      ? tl('when.today_at', { t: tm.format(t) })
+      : tl('when.day_short', { d: t.toLocaleDateString(locale(), { weekday: 'short' }), t: tm.format(t) });
+    return tl('dev.schedule_next', { state: sc.next_state ? tl('dev.on') : tl('dev.off'), when, ovr: sc.override ? tl('control.manuell_uebersteuert') : '' });
   }
 
   since(changed: number | null) {
     if (!changed) return '';
     const m = Math.floor((Date.now() - changed) / 60000);
     if (m < 1) return ' · gerade eben';
-    if (m < 60) return ` · seit ${m} Min.`;
-    if (m < 2880) return ` · seit ${Math.floor(m / 60)} Std.`;
-    return ` · seit ${Math.floor(m / 1440)} Tagen`;
+    if (m < 60) return tl('dev.since_min', { n: m });
+    if (m < 2880) return tl('dev.since_h', { n: Math.floor(m / 60) });
+    return tl('dev.since_d', { n: Math.floor(m / 1440) });
   }
 }

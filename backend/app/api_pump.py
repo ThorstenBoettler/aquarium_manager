@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _, weekday
 
 import asyncio
 
@@ -14,7 +15,6 @@ from .schedules import get_scheduler
 
 router = APIRouter(prefix="/api/pump/schedules", dependencies=[Depends(auth.require_auth)])
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
-DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
 
 class StepIn(BaseModel):
@@ -31,10 +31,10 @@ class ProfileIn(BaseModel):
     @model_validator(mode="after")
     def _check(self):
         if any(d < 0 or d > 6 for d in self.days):
-            raise ValueError("Wochentage müssen 0 (Mo) bis 6 (So) sein")
+            raise ValueError(_("Wochentage müssen 0 (Mo) bis 6 (So) sein"))
         times = [s.time for s in self.steps]
         if len(set(times)) != len(times):
-            raise ValueError("Jede Uhrzeit darf nur einmal vorkommen")
+            raise ValueError(_("Jede Uhrzeit darf nur einmal vorkommen"))
         return self
 
 
@@ -46,18 +46,18 @@ def _out(p: PumpProfile) -> dict:
 def _validate(body: ProfileIn, exclude_id: int | None) -> None:
     pump = get_config().pump
     if not pump:
-        raise HTTPException(400, "Es ist keine Strömungspumpe konfiguriert.")
+        raise HTTPException(400, _("Es ist keine Strömungspumpe konfiguriert."))
     bad = [s for s in body.steps if s.percent < pump.speed_min or s.percent > pump.speed_max]
     if bad:
-        raise HTTPException(422, f"Die Pumpe ist auf {pump.speed_min}–{pump.speed_max} % begrenzt (Einstellungen > Pumpe). Ungültig: "
-                                 + ", ".join(f"{s.time} = {s.percent} %" for s in bad))
+        raise HTTPException(422, _("Die Pumpe ist auf {lo}–{hi} % begrenzt (Einstellungen > Pumpe). Ungültig: {bad}",
+                                    lo=pump.speed_min, hi=pump.speed_max, bad=", ".join(f"{s.time} = {s.percent} %" for s in bad)))
     if body.enabled:
         with session() as s:
             others = [p for p in s.scalars(select(PumpProfile)) if p.enabled and p.id != exclude_id]
         clash = sorted({d for p in others for d in p.day_list} & set(body.days))
         if clash:
-            raise HTTPException(422, "Überschneidung mit einem anderen aktiven Pumpenplan an: " + ", ".join(DAYS[d] for d in clash)
-                                + ". Pro Wochentag darf nur ein Plan aktiv sein.")
+            raise HTTPException(422, _("Überschneidung mit einem anderen aktiven Pumpenplan an: {days}. Pro Wochentag darf nur ein Plan aktiv sein.",
+                                                       days=", ".join(weekday(d) for d in clash)))
 
 
 def _fill(row: PumpProfile, body: ProfileIn) -> None:
@@ -107,7 +107,7 @@ async def update(pid: int, body: ProfileIn):
         with session() as s:
             row = s.get(PumpProfile, pid)
             if not row:
-                raise HTTPException(404, "Pumpenplan nicht gefunden")
+                raise HTTPException(404, _("Pumpenplan nicht gefunden"))
             _fill(row, body)
             s.flush()
             return _out(row)
@@ -123,7 +123,7 @@ async def delete(pid: int):
         with session() as s:
             row = s.get(PumpProfile, pid)
             if not row:
-                raise HTTPException(404, "Pumpenplan nicht gefunden")
+                raise HTTPException(404, _("Pumpenplan nicht gefunden"))
             s.delete(row)
 
     await asyncio.to_thread(run)

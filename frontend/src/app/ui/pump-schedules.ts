@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { dtf, locale, t, tl } from '../core/i18n';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, PumpProfile, PumpProfileDraft, PumpSchedules, fmt } from '../core/api';
@@ -7,7 +8,7 @@ import { EChart, chartColors } from './echart';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 interface Draft extends PumpProfileDraft { id?: number }
 
 /** Pumpenplan: Drehzahl in % zu Uhrzeiten, mit Tageskurve. */
@@ -23,16 +24,16 @@ interface Draft extends PumpProfileDraft { id?: number }
             <span class="status">{{ d.pump.speed === null ? '–' : fmtN(d.pump.speed, 0) + ' %' }}</span>
           </div>
 
-          <div class="chart-box" role="img" aria-label="Geplante Drehzahl im Tagesverlauf">
-            @if (option(); as opt) { <app-echart [option]="opt" /> } @else { <p class="muted empty">Noch kein aktiver Pumpenplan.</p> }
+          <div class="chart-box" role="img" [attr.aria-label]="tr('pump_schedules.geplante_drehzahl_im_tagesverlauf')">
+            @if (option(); as opt) { <app-echart [option]="opt" /> } @else { <p class="muted empty">{{ tr('pump_schedules.noch_kein_aktiver_pumpenplan') }}</p> }
           </div>
 
           <p class="muted info">
-            @if (!d.status) { Kein aktiver Pumpenplan. Die Drehzahl wird nur von Hand eingestellt (Seite „Steuerung“). }
+            @if (!d.status) { {{ tr('pump_schedules.kein_aktiver_pumpenplan_die') }} }
             @else {
-              Plan jetzt: {{ d.status.desired }} %.
-              @if (d.status.next_change) { Nächster Schritt: {{ d.status.next_percent }} % {{ when(d.status.next_change) }}. }
-              @if (d.status.override) { <b>Manuell übersteuert</b> bis zum nächsten Schritt. }
+              {{ tr('pump_schedules.plan_jetzt', {p0: (d.status.desired)}) }}
+              @if (d.status.next_change) { {{ tr('pump_schedules.naechster_schritt', {p0: (d.status.next_percent), p1: (when(d.status.next_change))}) }} }
+              @if (d.status.override) { <b>{{ tr('schedules.manuell_uebersteuert') }}</b> {{ tr('pump_schedules.bis_zum_naechsten_schritt') }} }
             }
           </p>
 
@@ -50,11 +51,11 @@ interface Draft extends PumpProfileDraft { id?: number }
                     <button type="button" role="switch" class="switch" [attr.aria-checked]="p.enabled" [attr.aria-label]="p.name + ' aktiv'" (click)="toggle(p)"><span class="knob"></span></button>
                   </div>
                   <div class="actions">
-                    <button type="button" class="link" (click)="edit(p)">Bearbeiten</button>
+                    <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button>
                     @if (deleting() === p.id) {
-                      <button type="button" class="link danger" (click)="remove(p)">Wirklich löschen</button>
-                      <button type="button" class="link" (click)="deleting.set(null)">Abbrechen</button>
-                    } @else { <button type="button" class="link" (click)="deleting.set(p.id)">Löschen</button> }
+                      <button type="button" class="link danger" (click)="remove(p)">{{ tr('schedules.wirklich_loeschen') }}</button>
+                      <button type="button" class="link" (click)="deleting.set(null)">{{ tr('control.abbrechen') }}</button>
+                    } @else { <button type="button" class="link" (click)="deleting.set(p.id)">{{ tr('schedules.loeschen') }}</button> }
                   </div>
                 }
               </li>
@@ -62,7 +63,7 @@ interface Draft extends PumpProfileDraft { id?: number }
           </ul>
           @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
           @if (!draft()) {
-            <button type="button" class="btn add" (click)="create()">Pumpenplan hinzufügen</button>
+            <button type="button" class="btn add" (click)="create()">{{ tr('pump_schedules.pumpenplan_hinzufuegen') }}</button>
           } @else if (draft()?.id === undefined) {
             <ng-container *ngTemplateOutlet="editor" />
           }
@@ -73,28 +74,28 @@ interface Draft extends PumpProfileDraft { id?: number }
     <ng-template #editor>
       @if (draft(); as e) {
         <form class="editor" (ngSubmit)="save()">
-          <label>Name <input name="pn" [(ngModel)]="e.name" maxlength="80" required /></label>
-          <div class="days" role="group" aria-label="Wochentage">
+          <label>{{ tr('schedules.name') }} <input name="pn" [(ngModel)]="e.name" maxlength="80" required /></label>
+          <div class="days" role="group" [attr.aria-label]="tr('schedules.wochentage')">
             @for (n of dayNames; track n; let i = $index) { <button type="button" [class.on]="e.days.includes(i)" (click)="toggleDay(e, i)">{{ n }}</button> }
           </div>
           <div class="presets">
-            <button type="button" class="link" (click)="e.days = [0,1,2,3,4,5,6]">Täglich</button>
-            <button type="button" class="link" (click)="e.days = [0,1,2,3,4]">Mo–Fr</button>
-            <button type="button" class="link" (click)="e.days = [5,6]">Wochenende</button>
+            <button type="button" class="link" (click)="e.days = [0,1,2,3,4,5,6]">{{ tr('schedules.taeglich') }}</button>
+            <button type="button" class="link" (click)="e.days = [0,1,2,3,4]">{{ tr('schedules.mo_fr') }}</button>
+            <button type="button" class="link" (click)="e.days = [5,6]">{{ tr('schedules.wochenende') }}</button>
           </div>
-          <p class="muted tiny">Ab jeder Uhrzeit gilt der Prozentwert, bis der nächste Schritt kommt (auch über Mitternacht und an Tagen ohne Plan).</p>
+          <p class="muted tiny">{{ tr('pump_schedules.ab_jeder_uhrzeit_gilt') }}</p>
           @for (st of e.steps; track $index; let i = $index) {
             <div class="step">
-              <label>Uhrzeit <input type="time" [name]="'t' + i" [(ngModel)]="st.time" required /></label>
-              <label>Drehzahl (%) <input type="number" step="5" inputmode="numeric" [name]="'p' + i" [(ngModel)]="st.percent" required /></label>
-              @if (e.steps.length > 1) { <button type="button" class="link danger rm" (click)="e.steps.splice(i, 1)" aria-label="Schritt entfernen">Entfernen</button> }
+              <label>{{ tr('schedules.uhrzeit') }} <input type="time" [name]="'t' + i" [(ngModel)]="st.time" required /></label>
+              <label>{{ tr('pump_schedules.drehzahl') }} <input type="number" step="5" inputmode="numeric" [name]="'p' + i" [(ngModel)]="st.percent" required /></label>
+              @if (e.steps.length > 1) { <button type="button" class="link danger rm" (click)="e.steps.splice(i, 1)" [attr.aria-label]="tr('pump_schedules.schritt_entfernen')">{{ tr('schedules.entfernen') }}</button> }
             </div>
           }
-          @if (e.steps.length < 24) { <button type="button" class="link" (click)="e.steps.push({ time: '12:00', percent: 50 })">+ Schritt hinzufügen</button> }
+          @if (e.steps.length < 24) { <button type="button" class="link" (click)="e.steps.push({ time: '12:00', percent: 50 })">{{ tr('pump_schedules.schritt_hinzufuegen') }}</button> }
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
-            <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
-            <button class="btn ghost" type="button" (click)="draft.set(null)">Abbrechen</button>
+            <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
+            <button class="btn ghost" type="button" (click)="draft.set(null)">{{ tr('control.abbrechen') }}</button>
           </div>
         </form>
       }
@@ -139,6 +140,7 @@ interface Draft extends PumpProfileDraft { id?: number }
   `,
 })
 export class PumpSchedulesCard implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private theme = inject(ThemeService);
   private destroyRef = inject(DestroyRef);
@@ -158,7 +160,7 @@ export class PumpSchedulesCard implements OnInit {
   }
 
   load() {
-    this.api.pumpSchedules().subscribe({ next: (d) => this.data.set(d), error: () => this.error.set('Der Pumpenplan konnte nicht geladen werden.') });
+    this.api.pumpSchedules().subscribe({ next: (d) => this.data.set(d), error: () => this.error.set(tl('pump_schedules.der_pumpenplan_konnte_nicht')) });
   }
 
   create() {
@@ -172,16 +174,16 @@ export class PumpSchedulesCard implements OnInit {
   save() {
     const d = this.draft();
     if (!d) return;
-    if (!d.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
-    if (!d.days.length) { this.formError.set('Bitte mindestens einen Wochentag wählen.'); return; }
+    if (!d.name.trim()) { this.formError.set(tl('schedules.bitte_einen_namen_eingeben')); return; }
+    if (!d.days.length) { this.formError.set(tl('schedules.bitte_mindestens_einen_wochentag')); return; }
     const steps = d.steps.map((s) => ({ time: s.time, percent: Math.round(Number(s.percent)) }));
-    if (steps.some((s) => !s.time || !Number.isFinite(s.percent) || s.percent < 0 || s.percent > 100)) { this.formError.set('Jeder Schritt braucht eine Uhrzeit und eine Drehzahl von 0 bis 100 %.'); return; }
-    if (new Set(steps.map((s) => s.time)).size !== steps.length) { this.formError.set('Jede Uhrzeit darf nur einmal vorkommen.'); return; }
+    if (steps.some((s) => !s.time || !Number.isFinite(s.percent) || s.percent < 0 || s.percent > 100)) { this.formError.set(tl('pump_schedules.jeder_schritt_braucht_eine')); return; }
+    if (new Set(steps.map((s) => s.time)).size !== steps.length) { this.formError.set(tl('pump_schedules.jede_uhrzeit_darf_nur')); return; }
     const { id, ...body } = { ...d, steps };
     this.saving.set(true);
     (id === undefined ? this.api.createPumpProfile(body) : this.api.updatePumpProfile(id, body)).subscribe({
       next: () => { this.saving.set(false); this.draft.set(null); this.error.set(''); this.load(); },
-      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },
     });
   }
 
@@ -189,18 +191,18 @@ export class PumpSchedulesCard implements OnInit {
     const { id, ...body } = p;
     this.api.updatePumpProfile(id, { ...body, enabled: !p.enabled }).subscribe({
       next: () => { this.error.set(''); this.load(); },
-      error: (e) => this.error.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Änderung fehlgeschlagen.'),
+      error: (e) => this.error.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.aenderung_fehlgeschlagen')),
     });
   }
 
   remove(p: PumpProfile) {
     this.deleting.set(null);
-    this.api.deletePumpProfile(p.id).subscribe({ next: () => this.load(), error: () => this.error.set('Löschen fehlgeschlagen.') });
+    this.api.deletePumpProfile(p.id).subscribe({ next: () => this.load(), error: () => this.error.set(tl('schedules.loeschen_fehlgeschlagen')) });
   }
 
   daysText(days: number[]) {
     const d = [...days].sort();
-    if (d.length === 7) return 'Täglich';
+    if (d.length === 7) return tl('schedules.taeglich');
     if (d.join() === '0,1,2,3,4') return 'Mo–Fr';
     if (d.join() === '5,6') return 'Wochenende';
     return d.map((i) => DAYS[i]).join(', ');
@@ -208,7 +210,7 @@ export class PumpSchedulesCard implements OnInit {
   stepsText(p: PumpProfile) { return p.steps.map((s) => `${s.time} ${s.percent} %`).join(' · '); }
   when(ms: number) {
     const t = new Date(ms);
-    return t.toDateString() === new Date().toDateString() ? `um ${tm.format(t)}` : `am ${t.toLocaleDateString('de-DE', { weekday: 'long' })} um ${tm.format(t)}`;
+    return t.toDateString() === new Date().toDateString() ? tl('when.today_at', { t: tm.format(t) }) : tl('when.day_at_long', { d: t.toLocaleDateString(locale(), { weekday: 'long' }), t: tm.format(t) });
   }
 
   /** Treppenkurve des Tages mit Markierung für "jetzt" und der tatsächlichen Drehzahl. */
@@ -224,7 +226,7 @@ export class PumpSchedulesCard implements OnInit {
       animationDuration: 400,
       grid: { left: 40, right: 12, top: 14, bottom: 26 },
       tooltip: { trigger: 'axis', backgroundColor: c.deep, borderColor: c.edge, textStyle: { color: c.text },
-        formatter: (ps: any[]) => `${hhmm(ps[0].value[0])} Uhr<br/><b>${ps[0].value[1]} %</b>` },
+        formatter: (ps: any[]) => `${tl('chart.oclock', { t: hhmm(ps[0].value[0]) })}<br/><b>${ps[0].value[1]} %</b>` },
       xAxis: { type: 'value', min: 0, max: 1440, interval: 240, axisTick: { show: false }, axisLine: { lineStyle: { color: c.edge } },
         axisLabel: { color: c.muted, formatter: (v: number) => (v === 1440 ? '24' : String(v / 60)) }, splitLine: { show: false } },
       yAxis: { type: 'value', min: 0, max: 100, interval: 25, axisLabel: { color: c.muted, formatter: (v: number) => `${v} %` },
@@ -234,7 +236,7 @@ export class PumpSchedulesCard implements OnInit {
           areaStyle: { color: accent, opacity: 0.12 },
           markLine: { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: c.muted }, label: { formatter: 'jetzt', color: c.muted, position: 'insideEndTop' }, data: [{ xAxis: st.now_min }] } },
         ...(d.pump?.speed != null ? [{ type: 'scatter', name: 'aktuell', symbolSize: 11, itemStyle: { color: warn }, data: [[st.now_min, Math.round(d.pump.speed)]], z: 5,
-          tooltip: { formatter: () => `Aktuell: <b>${Math.round(d.pump!.speed!)} %</b>` } }] : []),
+          tooltip: { formatter: () => `${tl('chart.now')}: <b>${Math.round(d.pump!.speed!)} %</b>` } }] : []),
       ],
     };
   });

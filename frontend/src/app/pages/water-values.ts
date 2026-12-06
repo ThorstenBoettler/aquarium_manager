@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { ApiService, WaterEntry, WaterParam, WaterSeries, fmt } from '../core/api';
 import { ago, parseNum, remText, targetText, toLocalInput } from '../core/format';
@@ -6,9 +7,9 @@ import { ReminderStore } from '../core/reminders';
 import { ThemeService } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
 
-const RANGES = [{ key: '30d', label: '30 Tage' }, { key: '90d', label: '90 Tage' }, { key: '1y', label: '1 Jahr' }, { key: 'all', label: 'Alles' }];
-const dt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
+const RANGES = [{ key: '30d', label: 'range.30d' }, { key: '90d', label: 'range.90d' }, { key: '1y', label: 'range.1y' }, { key: 'all', label: 'range.all' }];
+const dt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
+const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-water-values',
@@ -17,13 +18,13 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     <div class="bar">
-      <button class="btn" type="button" (click)="toggleForm()">{{ showForm() ? 'Schließen' : 'Werte eintragen' }}</button>
+      <button class="btn" type="button" (click)="toggleForm()">{{ showForm() ? tr('water_values.schliessen') : tr('water_values.enter_values') }}</button>
     </div>
 
     @if (showForm()) {
       <form class="card form" (ngSubmit)="save()">
-        <h2>Messwerte eintragen</h2>
-        <label class="when">Zeitpunkt <input type="datetime-local" name="when" [(ngModel)]="formTime" /></label>
+        <h2>{{ tr('water_values.messwerte_eintragen') }}</h2>
+        <label class="when">{{ tr('water_changes.zeitpunkt') }} <input type="datetime-local" name="when" [(ngModel)]="formTime" /></label>
         <div class="fields">
           @for (p of active(); track p.key) {
             <label>{{ p.name }}{{ p.unit ? ' (' + p.unit + ')' : '' }}
@@ -32,9 +33,9 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
             </label>
           }
         </div>
-        <p class="muted small">Nur ausgefüllte Felder werden gespeichert. Komma oder Punkt sind beide möglich.</p>
+        <p class="muted small">{{ tr('water_values.nur_ausgefuellte_felder_werden') }}</p>
         @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
-        <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
+        <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
       </form>
     }
 
@@ -43,12 +44,12 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
         <button type="button" class="card tile" [class.sel]="selected() === p.key" [attr.data-status]="p.status" (click)="select(p.key)">
           <span class="name">{{ p.name }}</span>
           <strong>{{ p.last ? fmtN(p.last.value, p.decimals) : '–' }}<small>{{ p.unit ? ' ' + p.unit : '' }}</small></strong>
-          <span class="muted sub">{{ p.last ? ago(p.last.t) : 'noch kein Wert' }}</span>
+          <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}</span>
           @if (target(p); as t) { <span class="muted sub">{{ t }}</span> }
           @if (p.reminder && p.reminder.state !== 'ok') { <span class="badge" [attr.data-state]="p.reminder.state">{{ rem(p) }}</span> }
         </button>
       } @empty {
-        @if (loaded()) { <p class="card muted">Keine Parameter aktiv. Unter „Parameter“ lassen sich welche anlegen.</p> }
+        @if (loaded()) { <p class="card muted">{{ tr('water_values.keine_parameter_aktiv_unter') }}</p> }
       }
     </section>
 
@@ -56,42 +57,42 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
       <section class="card">
         <div class="head">
           <h2>{{ p.name }}</h2>
-          <div class="chips" role="group" aria-label="Zeitraum">
-            @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ r.label }}</button> }
+          <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
+            @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button> }
           </div>
         </div>
         <div class="chart-box">
           @if (chartOption(); as opt) { <app-echart [option]="opt" /> }
         </div>
-        @if (series()?.points?.length === 0) { <p class="muted">Für diesen Zeitraum gibt es keine Werte.</p> }
+        @if (series()?.points?.length === 0) { <p class="muted">{{ tr('water_values.fuer_diesen_zeitraum_gibt') }}</p> }
         @if (series()?.stats; as st) {
-          <p class="muted small">Tiefstwert {{ fmtN(st.min, p.decimals) }} · Mittelwert {{ fmtN(st.avg, p.decimals) }} · Höchstwert {{ fmtN(st.max, p.decimals) }} {{ p.unit }}</p>
+          <p class="muted small">{{ tr('water_values.tiefstwert_mittelwert_hoechstwert', {p0: (fmtN(st.min, p.decimals)), p1: (fmtN(st.avg, p.decimals)), p2: (fmtN(st.max, p.decimals)), p3: (p.unit)}) }}</p>
         }
-        @if (rem(p)) { <p class="small" [attr.data-state]="p.reminder?.state">{{ rem(p) }} <span class="muted">(alle {{ p.interval_days }} Tage)</span></p> }
+        @if (rem(p)) { <p class="small" [attr.data-state]="p.reminder?.state">{{ rem(p) }} <span class="muted">{{ tr('water_values.alle_tage', {p0: (p.interval_days)}) }}</span></p> }
       </section>
 
       <section class="card">
-        <h2>Letzte Einträge: {{ p.name }}</h2>
-        @if (entries().length === 0) { <p class="muted">Noch keine Einträge.</p> }
+        <h2>{{ tr('water_values.letzte_eintraege', {p0: (p.name)}) }}</h2>
+        @if (entries().length === 0) { <p class="muted">{{ tr('water_changes.noch_keine_eintraege') }}</p> }
         <ul>
           @for (e of entries(); track e.t) {
             <li>
               @if (editing()?.t === e.t) {
                 <div class="edit">
-                  <input inputmode="decimal" [(ngModel)]="editValue" aria-label="Wert" />
-                  <input type="datetime-local" [(ngModel)]="editTime" aria-label="Zeitpunkt" />
-                  <button class="btn" type="button" (click)="applyEdit(e)">Speichern</button>
-                  <button class="link" type="button" (click)="editing.set(null)">Abbrechen</button>
+                  <input inputmode="decimal" [(ngModel)]="editValue" [attr.aria-label]="tr('water_values.wert')" />
+                  <input type="datetime-local" [(ngModel)]="editTime" [attr.aria-label]="tr('water_changes.zeitpunkt')" />
+                  <button class="btn" type="button" (click)="applyEdit(e)">{{ tr('schedules.speichern') }}</button>
+                  <button class="link" type="button" (click)="editing.set(null)">{{ tr('control.abbrechen') }}</button>
                 </div>
               } @else {
                 <span class="muted when">{{ dt(e.t) }}</span>
                 <b>{{ fmtN(e.value, p.decimals) }} {{ p.unit }}</b>
                 <span class="acts">
-                  <button type="button" class="link" (click)="startEdit(e, p)">Ändern</button>
+                  <button type="button" class="link" (click)="startEdit(e, p)">{{ tr('water_values.aendern') }}</button>
                   @if (deleting() === e.t) {
-                    <button type="button" class="link danger" (click)="remove(e)">Wirklich löschen</button>
+                    <button type="button" class="link danger" (click)="remove(e)">{{ tr('schedules.wirklich_loeschen') }}</button>
                   } @else {
-                    <button type="button" class="link" (click)="deleting.set(e.t)">Löschen</button>
+                    <button type="button" class="link" (click)="deleting.set(e.t)">{{ tr('schedules.loeschen') }}</button>
                   }
                 </span>
               }
@@ -146,6 +147,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
   `,
 })
 export class WaterValues implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private theme = inject(ThemeService);
   private reminderStore = inject(ReminderStore);
@@ -185,7 +187,7 @@ export class WaterValues implements OnInit {
         if (first || !ps.some((p) => p.key === this.selected())) this.selected.set(ps.find((p) => p.enabled)?.key ?? null);
         this.loadDetail();
       },
-      error: () => this.error.set('Die Wasserwerte konnten nicht geladen werden.'),
+      error: () => this.error.set(tl('water_values.die_wasserwerte_konnten_nicht')),
     });
   }
 
@@ -194,7 +196,7 @@ export class WaterValues implements OnInit {
     if (!key) { this.series.set(null); this.entries.set([]); return; }
     this.api.waterSeries(key, this.range()).subscribe({
       next: (s) => { this.series.set(s); this.error.set(''); },
-      error: (e) => this.error.set(e.error?.detail ?? 'Der Verlauf konnte nicht geladen werden.'),
+      error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
     this.api.waterEntries(key, 8).subscribe({ next: (e) => this.entries.set(e), error: () => this.entries.set([]) });
   }
@@ -211,16 +213,16 @@ export class WaterValues implements OnInit {
     for (const [key, raw] of Object.entries(this.inputs())) {
       if (raw.trim() === '') continue;
       const n = parseNum(raw);
-      if (n === null) { this.formError.set(`„${raw}“ ist keine gültige Zahl.`); return; }
+      if (n === null) { this.formError.set(tl('wv.invalid_number', { raw })); return; }
       values[key] = n;
     }
-    if (!Object.keys(values).length) { this.formError.set('Bitte mindestens einen Wert eintragen.'); return; }
+    if (!Object.keys(values).length) { this.formError.set(tl('water_values.bitte_mindestens_einen_wert')); return; }
     const t = new Date(this.formTime).getTime();
-    if (isNaN(t)) { this.formError.set('Bitte einen gültigen Zeitpunkt wählen.'); return; }
+    if (isNaN(t)) { this.formError.set(tl('water_changes.bitte_einen_gueltigen_zeitpunkt')); return; }
     this.saving.set(true);
     this.api.addValues(t, values).subscribe({
       next: () => { this.saving.set(false); this.inputs.set({}); this.showForm.set(false); this.load(); },
-      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },
     });
   }
 
@@ -233,16 +235,16 @@ export class WaterValues implements OnInit {
 
   applyEdit(e: WaterEntry) {
     const v = parseNum(this.editValue), t = new Date(this.editTime).getTime();
-    if (v === null || isNaN(t)) { this.error.set('Bitte einen gültigen Wert und Zeitpunkt eingeben.'); return; }
+    if (v === null || isNaN(t)) { this.error.set(tl('water_values.bitte_einen_gueltigen_wert')); return; }
     this.api.editValue(e.key, e.t, v, t).subscribe({
       next: () => { this.editing.set(null); this.error.set(''); this.load(); },
-      error: (err) => this.error.set(err.error?.detail ?? 'Ändern fehlgeschlagen.'),
+      error: (err) => this.error.set(err.error?.detail ?? tl('water_values.aendern_fehlgeschlagen')),
     });
   }
 
   remove(e: WaterEntry) {
     this.deleting.set(null);
-    this.api.deleteValue(e.key, e.t).subscribe({ next: () => this.load(), error: (err) => this.error.set(err.error?.detail ?? 'Löschen fehlgeschlagen.') });
+    this.api.deleteValue(e.key, e.t).subscribe({ next: () => this.load(), error: (err) => this.error.set(err.error?.detail ?? tl('schedules.loeschen_fehlgeschlagen')) });
   }
 
   chartOption = computed(() => {
@@ -271,7 +273,7 @@ export class WaterValues implements OnInit {
         type: 'line', data: s.points, symbolSize: 8, lineStyle: { width: 2.5, color: accent }, itemStyle: { color: accent },
         markLine: s.target_value !== null
           ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: c.muted }, data: [{ yAxis: s.target_value }],
-              label: { color: c.muted, formatter: `Ziel ${fmt(s.target_value, d)}`, position: 'insideEndTop' } }
+              label: { color: c.muted, formatter: tl('format.target', { v: fmt(s.target_value, d) }), position: 'insideEndTop' } }
           : undefined,
         markArea: { silent: true, itemStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--band').trim() }, data: band },
       }],

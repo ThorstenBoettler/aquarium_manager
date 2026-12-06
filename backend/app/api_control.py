@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -35,7 +36,7 @@ class WaterchangeBody(BaseModel):
 
 def _io_error(e: Exception) -> HTTPException:
     log.warning("ioBroker-Befehl fehlgeschlagen: %s", e)
-    return HTTPException(502, "ioBroker ist nicht erreichbar oder hat den Befehl abgelehnt.")
+    return HTTPException(502, _("ioBroker ist nicht erreichbar oder hat den Befehl abgelehnt."))
 
 
 @router.get("/controls")
@@ -49,7 +50,7 @@ async def controls():
 async def set_device(key: str, body: DeviceBody):
     c = get_controls()
     if key not in c.cfg.devices:
-        raise HTTPException(404, "Unbekanntes Gerät")
+        raise HTTPException(404, _("Unbekanntes Gerät"))
     try:
         await c.set_device(key, body.on)
     except Blocked as e:
@@ -63,7 +64,7 @@ async def set_device(key: str, body: DeviceBody):
 async def set_speed(body: PumpBody):
     c = get_controls()
     if not c.cfg.pump:
-        raise HTTPException(404, "Keine Pumpe konfiguriert")
+        raise HTTPException(404, _("Keine Pumpe konfiguriert"))
     try:
         await c.set_speed(body.percent)
     except httpx.HTTPError as e:
@@ -75,7 +76,7 @@ async def set_speed(body: PumpBody):
 async def feeding(body: FeedBody):
     c = get_controls()
     if not c.cfg.feeding:
-        raise HTTPException(404, "Keine Fütterung konfiguriert")
+        raise HTTPException(404, _("Keine Fütterung konfiguriert"))
     try:
         await c.feeding(body.start)
     except httpx.HTTPError as e:
@@ -87,7 +88,7 @@ async def feeding(body: FeedBody):
 async def waterchange(body: WaterchangeBody):
     c = get_controls()
     if not c.cfg.waterchange:
-        raise HTTPException(404, "Kein Wasserwechsel-Modus konfiguriert")
+        raise HTTPException(404, _("Kein Wasserwechsel-Modus konfiguriert"))
     try:
         await c.waterchange(body.start)
     except httpx.HTTPError as e:
@@ -97,7 +98,7 @@ async def waterchange(body: WaterchangeBody):
 
 def _range(key: str) -> tuple[datetime, datetime]:
     if key not in LOG_RANGES:
-        raise HTTPException(400, f"Unbekannter Bereich. Erlaubt: {', '.join(LOG_RANGES)}")
+        raise HTTPException(400, _("Unbekannter Bereich. Erlaubt: {r}", r=", ".join(LOG_RANGES)))
     now = datetime.now(timezone.utc)
     return now - LOG_RANGES[key], now
 
@@ -109,7 +110,7 @@ async def log_timeline(range: str = "24h"):
         return await get_controls().timeline(start, stop)
     except Exception:  # noqa: BLE001
         log.exception("Zeitleiste fehlgeschlagen")
-        raise HTTPException(502, "Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden.")
+        raise HTTPException(502, _("Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden."))
 
 
 @router.get("/log/events")
@@ -119,4 +120,4 @@ async def log_events(range: str = "7d", device: str | None = None, limit: int = 
         return await get_controls().events(start, stop, device, limit)
     except Exception:  # noqa: BLE001
         log.exception("Ereignisliste fehlgeschlagen")
-        raise HTTPException(502, "Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden.")
+        raise HTTPException(502, _("Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden."))

@@ -1,14 +1,15 @@
 import { Component } from '@angular/core';
+import { t } from '../core/i18n';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
 @Component({
   selector: 'app-power-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <h1>Strom &amp; Kosten</h1>
-    <nav class="tabs" aria-label="Strom und Kosten">
-      <a routerLink="/strom" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">Verbrauch</a>
-      <a routerLink="/strom/kosten" routerLinkActive="on">Gesamtkosten</a>
+    <h1>{{ tr('power_shell.strom_amp_kosten') }}</h1>
+    <nav class="tabs" [attr.aria-label]="tr('power_shell.strom_und_kosten')">
+      <a routerLink="/strom" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ tr('power_shell.verbrauch') }}</a>
+      <a routerLink="/strom/kosten" routerLinkActive="on">{{ tr('power_shell.gesamtkosten') }}</a>
     </nav>
     <router-outlet />
   `,
@@ -20,4 +21,5 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     .tabs a.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
   `,
 })
-export class PowerShell {}
+export class PowerShell {
+  protected readonly tr = t;}

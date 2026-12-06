@@ -1,5 +1,6 @@
 """Preise: feste Werte aus der Konfiguration oder dynamisch aus ioBroker, mit Verlauf für die Kostenberechnung."""
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 import bisect
@@ -152,7 +153,7 @@ class PriceBook:
             self.log_error = None
         except Exception as e:  # noqa: BLE001
             log.warning("Preisverlauf nicht speicherbar: %s", e)
-            self.log_error = "Der Preisverlauf kann nicht in der InfluxDB gespeichert werden (Schreibrecht auf den Bucket prüfen)."
+            self.log_error = _("Der Preisverlauf kann nicht in der InfluxDB gespeichert werden (Schreibrecht auf den Bucket prüfen).")
 
     def steps(self, kind: str, first_ms: int, last_ms: int) -> list[tuple[int, float]]:
         return self.store.steps(kind, first_ms, last_ms)

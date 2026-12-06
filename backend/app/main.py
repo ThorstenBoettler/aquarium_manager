@@ -1,4 +1,6 @@
 from __future__ import annotations
+from . import i18n
+from .i18n import _
 
 import asyncio
 import logging
@@ -13,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import api_control, api_costs, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
-from .db import init_db
+from .db import get_setting, init_db, set_setting
 from .failsafe import get_failsafe
 from .notifier import get_notifier
 from .schedules import get_scheduler
@@ -25,6 +27,7 @@ log = logging.getLogger("aquarium")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    i18n.set_lang(get_setting("language"))
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
     ctl.on_pump_change = sched.note_pump_change
@@ -42,6 +45,18 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Aquarium", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def language_middleware(request: Request, call_next):
+    """Das Frontend meldet seine Sprache (X-Lang); sie gilt auch für Push- und Hintergrundmeldungen und wird gespeichert."""
+    code = request.headers.get("x-lang")
+    if code and i18n.set_lang(code):
+        try:
+            set_setting("language", i18n.get_lang())
+        except Exception:  # noqa: BLE001 – Sprache ist nicht kritisch
+            log.debug("Sprache nicht gespeichert", exc_info=True)
+    return await call_next(request)
 
 public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
@@ -66,11 +81,11 @@ def login(body: LoginBody, request: Request):
     ip = request.client.host if request.client else "unknown"
     wait = auth.check_lockout(ip)
     if wait:
-        raise HTTPException(429, detail=f"Zu viele Versuche. Bitte in {wait // 60 + 1} Min. erneut versuchen.")
+        raise HTTPException(429, detail=_("Zu viele Versuche. Bitte in {n} Min. erneut versuchen.", n=wait // 60 + 1))
     stored = get_secrets().pin_hash
     if not stored or not auth.verify_pin(body.pin, stored):
         auth.register_failure(ip)
-        raise HTTPException(401, detail="PIN falsch")
+        raise HTTPException(401, detail=_("PIN falsch"))
     auth.clear_failures(ip)
     return {"token": auth.create_token()}
 
@@ -102,7 +117,7 @@ def dashboard():
         prov = get_provider()
         last = prov.last()
         if last is None:
-            alerts.append({"level": "alarm", "text": "Keine Temperaturdaten gefunden. Bucket, Measurement und Field in der config.yaml prüfen."})
+            alerts.append({"level": "alarm", "text": _("Keine Temperaturdaten gefunden. Bucket, Measurement und Field in der config.yaml prüfen.")})
         else:
             ts_ms, value = last
             age_s = max(0, int(now.timestamp() - ts_ms / 1000))
@@ -128,14 +143,14 @@ def dashboard():
             history = prov.series(now - timedelta(hours=24), now, 600)
 
             if stale:
-                alerts.append({"level": "warn", "text": f"Der letzte Messwert ist {age_s // 60} Minuten alt. Sensor oder ioBroker prüfen."})
+                alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
             if status == "alarm":
-                alerts.append({"level": "alarm", "text": f"Temperatur {value:.1f} °C liegt deutlich außerhalb von {lim.min:g}–{lim.max:g} °C."})
+                alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max)})
             elif status == "warn":
-                alerts.append({"level": "warn", "text": f"Temperatur {value:.1f} °C liegt knapp außerhalb von {lim.min:g}–{lim.max:g} °C."})
+                alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max)})
     except Exception:  # noqa: BLE001 - Dashboard soll nie komplett ausfallen
         log.exception("Temperaturabfrage fehlgeschlagen")
-        alerts.append({"level": "alarm", "text": "InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen."})
+        alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
 
     return {"temperature": temperature, "history_24h": history, "alerts": alerts, "demo": cfg.app.demo}
 
@@ -148,12 +163,12 @@ def temperature_history(range: str = "24h", start: datetime | None = None, end: 
         start = start if start.tzinfo else start.replace(tzinfo=timezone.utc)
         stop = stop if stop.tzinfo else stop.replace(tzinfo=timezone.utc)
         if stop <= start:
-            raise HTTPException(400, "Ende muss nach dem Start liegen")
+            raise HTTPException(400, _("Ende muss nach dem Start liegen"))
         if stop - start > timedelta(days=366):
-            raise HTTPException(400, "Zeitraum darf höchstens 366 Tage umfassen")
+            raise HTTPException(400, _("Zeitraum darf höchstens 366 Tage umfassen"))
     else:
         if range not in PRESETS:
-            raise HTTPException(400, f"Unbekannter Bereich. Erlaubt: {', '.join(PRESETS)}")
+            raise HTTPException(400, _("Unbekannter Bereich. Erlaubt: {r}", r=", ".join(PRESETS)))
         stop, start = now, now - PRESETS[range]
 
     lim = get_config().temperature_limits
@@ -164,7 +179,7 @@ def temperature_history(range: str = "24h", start: datetime | None = None, end: 
         stats = prov.stats(start, stop)
     except Exception:  # noqa: BLE001
         log.exception("Temperaturverlauf fehlgeschlagen")
-        raise HTTPException(502, "InfluxDB nicht erreichbar")
+        raise HTTPException(502, _("InfluxDB nicht erreichbar"))
     return {
         "start": int(start.timestamp() * 1000),
         "end": int(stop.timestamp() * 1000),

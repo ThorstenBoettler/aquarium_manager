@@ -1,4 +1,5 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { t, tl } from './i18n';
 import { Observable } from 'rxjs';
 import { ApiService, Controls } from './api';
 
@@ -42,7 +43,7 @@ export class ControlStore {
     const done = () => this.busy.update((b) => { const n = new Set(b); n.delete(key); return n; });
     req.subscribe({
       next: (c) => { this.apply(c); done(); },
-      error: (e) => { this.error.set(e.error?.detail ?? 'Der Befehl konnte nicht gesendet werden.'); done(); this.load(); },
+      error: (e) => { this.error.set(e.error?.detail ?? tl('controls.der_befehl_konnte_nicht')); done(); this.load(); },
     });
   }
 }

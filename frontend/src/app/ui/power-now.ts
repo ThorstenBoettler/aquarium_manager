@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { t } from '../core/i18n';
 import { RouterLink } from '@angular/router';
 import { ApiService, PowerOverview, fmt } from '../core/api';
 
@@ -9,9 +10,9 @@ import { ApiService, PowerOverview, fmt } from '../core/api';
   template: `
     @if (ov(); as o) {
       @if (o.configured) {
-        <a class="card now" routerLink="/strom" aria-label="Aktueller Stromverbrauch, Details öffnen">
+        <a class="card now" routerLink="/strom" [attr.aria-label]="tr('power_now.aktueller_stromverbrauch_details_oeffnen')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z" /></svg>
-          <span class="label">Aktueller Verbrauch</span>
+          <span class="label">{{ tr('power_now.aktueller_verbrauch') }}</span>
           <span class="val"><strong>{{ o.total_w === null ? '–' : fmtN(o.total_w, 0) }}</strong><small> W</small></span>
         </a>
       }
@@ -29,6 +30,7 @@ import { ApiService, PowerOverview, fmt } from '../core/api';
   `,
 })
 export class PowerNow implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private destroyRef = inject(DestroyRef);
   ov = signal<PowerOverview | null>(null);

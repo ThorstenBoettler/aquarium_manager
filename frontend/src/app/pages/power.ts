@@ -1,12 +1,13 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { dtf, t, tl } from '../core/i18n';
 import { ApiService, PowerHistory, PowerOverview, fmt, fmtEur } from '../core/api';
 import { ThemeService } from '../core/session';
 import { DEVICE_COLORS, EChart, chartColors } from '../ui/echart';
 
-const RANGES = [{ key: '24h', label: '24 Std.' }, { key: '7d', label: '7 Tage' }, { key: '30d', label: '30 Tage' }];
-const dateFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const timeFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
+const RANGES = [{ key: '24h', label: 'range.24h' }, { key: '7d', label: 'range.7d' }, { key: '30d', label: 'range.30d' }];
+const dateFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
+const timeFmt: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
+const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-power',
@@ -14,20 +15,20 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
     @if (ov(); as o) {
-      @if (o.demo) { <p class="alert warn">Demo-Modus: Die Werte sind simuliert.</p> }
+      @if (o.demo) { <p class="alert warn">{{ tr('costs.demo_modus_die_werte') }}</p> }
       @if (!o.configured) {
-        <p class="card muted">Noch keine Stromdaten konfiguriert. Bei den Geräten in der config.yaml <code>power</code> und <code>energy</code> (Measurement in der InfluxDB) eintragen.</p>
+        <p class="card muted">{{ tr('power.noch_keine_stromdaten_konfiguriert') }} <code>{{ tr('power.power') }}</code> {{ tr('power.und') }} <code>{{ tr('power.energy') }}</code> {{ tr('power.measurement_in_der_influxdb') }}</p>
       } @else {
         <section class="tiles">
           <div class="card tile now">
-            <span class="muted">Aktuell</span>
+            <span class="muted">{{ tr('power.aktuell') }}</span>
             <strong>{{ o.total_w === null ? '–' : fmtN(o.total_w, 0) }}<small> W</small></strong>
-            <span class="muted sub">alle Geräte zusammen</span>
+            <span class="muted sub">{{ tr('power.alle_geraete_zusammen') }}</span>
           </div>
-          @for (t of tiles(o); track t.label) {
+          @for (t of tiles(o); track $index) {
             <div class="card tile">
               <span class="muted">{{ t.label }}</span>
-              <strong>{{ fmtN(t.kwh, 2) }}<small> kWh</small></strong>
+              <strong>{{ fmtN(t.kwh, 2) }}<small> {{ tr('power.kwh') }}</small></strong>
               <span class="muted sub">{{ eur(t.cost) }}{{ t.note }}</span>
             </div>
           }
@@ -35,9 +36,9 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
 
         <section class="card">
           <div class="head">
-            <h2>Leistung</h2>
-            <div class="chips" role="group" aria-label="Zeitraum">
-              @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ r.label }}</button> }
+            <h2>{{ tr('power.leistung') }}</h2>
+            <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
+              @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button> }
             </div>
           </div>
           <div class="chart-box">
@@ -47,20 +48,20 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
 
         <div class="two">
           <section class="card">
-            <h2>Verbrauch pro Tag</h2>
+            <h2>{{ tr('power.verbrauch_pro_tag') }}</h2>
             <div class="chart-box small">@if (dailyOption(); as opt) { <app-echart [option]="opt" /> }</div>
           </section>
           <section class="card">
-            <h2>Anteil im Monat</h2>
+            <h2>{{ tr('power.anteil_im_monat') }}</h2>
             <div class="chart-box small">@if (shareOption(); as opt) { <app-echart [option]="opt" /> }</div>
           </section>
         </div>
 
         <section class="card">
-          <h2>Pro Gerät</h2>
+          <h2>{{ tr('power.pro_geraet') }}</h2>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Gerät</th><th>Jetzt</th><th>Heute</th><th>7 Tage</th><th>Monat</th><th>Kosten Monat</th></tr></thead>
+              <thead><tr><th>{{ tr('log.geraet') }}</th><th>{{ tr('power.jetzt') }}</th><th>{{ tr('power.heute') }}</th><th>{{ tr('power.7_tage') }}</th><th>{{ tr('power.monat') }}</th><th>{{ tr('power.kosten_monat') }}</th></tr></thead>
               <tbody>
                 @for (r of o.devices; track r.key; let i = $index) {
                   <tr>
@@ -76,12 +77,12 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
             </table>
           </div>
           <p class="muted small">
-            @if (o.price !== null) { Strompreis {{ fmtN(o.price * 100, 1) }} ct/kWh{{ o.price_dynamic ? ' aktuell (dynamisch aus ioBroker, Kosten stundengenau bewertet)' : ' (fest, config.yaml)' }}. }
-            Verbrauch aus den Energiezählern, Tage nach lokaler Zeit.</p>
+            @if (o.price !== null) { {{ tr('power.strompreis_ct_kwh', {p0: (fmtN(o.price * 100, 1)), p1: (o.price_dynamic ? tr('note.dyn_power') : tr('note.fixed_power'))}) }} }
+            {{ tr('power.verbrauch_aus_den_energiezaehlern') }}</p>
         </section>
       }
     } @else if (!error()) {
-      <p class="muted">Lade Stromdaten …</p>
+      <p class="muted">{{ tr('power.lade_stromdaten') }}</p>
     }
   `,
   styles: `
@@ -115,6 +116,7 @@ const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digi
   `,
 })
 export class PowerPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private theme = inject(ThemeService);
   private destroyRef = inject(DestroyRef);
@@ -137,7 +139,7 @@ export class PowerPage implements OnInit {
   private loadOverview() {
     this.api.powerOverview().subscribe({
       next: (o) => { this.ov.set(o); this.error.set(''); },
-      error: (e) => this.error.set(e.error?.detail ?? 'Die Stromdaten konnten nicht geladen werden.'),
+      error: (e) => this.error.set(e.error?.detail ?? tl('power.die_stromdaten_konnten_nicht')),
     });
   }
 
@@ -149,10 +151,10 @@ export class PowerPage implements OnInit {
   tiles(o: PowerOverview) {
     const p = o.periods;
     return [
-      { label: 'Heute', ...p.today, note: '' },
-      { label: 'Gestern', ...p.yesterday, note: '' },
-      { label: '7 Tage', ...p.week, note: '' },
-      { label: 'Monat', ...p.month, note: o.projection ? ` · Prognose ${fmt(o.projection.kwh, 0)} kWh` : '' },
+      { label: tl('power.heute'), ...p.today, note: '' },
+      { label: tl('power.yesterday'), ...p.yesterday, note: '' },
+      { label: tl('range.7d'), ...p.week, note: '' },
+      { label: tl('power.month'), ...p.month, note: o.projection ? tl('power.projection_note', { kwh: fmt(o.projection.kwh, 0) }) : '' },
     ];
   }
 
@@ -173,7 +175,7 @@ export class PowerPage implements OnInit {
           const total = ps.reduce((a, p) => a + p.value[1], 0);
           return `${dateFmt.format(ps[0].value[0])}<br/>` +
             ps.filter((p) => p.value[1] > 0).map((p) => `${p.marker}${p.seriesName}: <b>${fmt(p.value[1], 0)} W</b>`).join('<br/>') +
-            `<br/>Summe: <b>${fmt(total, 0)} W</b>`;
+            `<br/>${tl('chart.sum')}: <b>${fmt(total, 0)} W</b>`;
         },
       },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
@@ -201,7 +203,7 @@ export class PowerPage implements OnInit {
         formatter: (ps: any[]) => {
           const total = ps.reduce((a, p) => a + (p.value ?? 0), 0);
           return `${ps[0].axisValueLabel}<br/>` + ps.filter((p) => p.value > 0).map((p) => `${p.marker}${p.seriesName}: <b>${fmt(p.value, 2)} kWh</b>`).join('<br/>') +
-            `<br/>Summe: <b>${fmt(total, 2)} kWh</b> (${fmtEur(o.daily[ps[0].dataIndex]?.cost ?? 0)})`;
+            `<br/>${tl('chart.sum')}: <b>${fmt(total, 2)} kWh</b> (${fmtEur(o.daily[ps[0].dataIndex]?.cost ?? 0)})`;
         },
       },
       xAxis: { type: 'category', data: o.daily.map((d) => dayFmt.format(new Date(d.date + 'T12:00:00'))), axisTick: { show: false },

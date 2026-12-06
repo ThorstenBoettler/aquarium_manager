@@ -1,5 +1,6 @@
 """Mineralsalz für den Wasserwechsel: Härte nach dem Wechsel wieder auf den Zielwert bringen."""
 from __future__ import annotations
+from .i18n import _
 
 from .config import SaltCfg, TapwaterCfg
 
@@ -25,9 +26,9 @@ def berechne_salzmenge(
     nur_aufhaerten: keine negative Salzmenge, wenn der Wert bereits über dem Ziel liegt.
     """
     if v_gesamt <= 0 or v_wechsel < 0 or v_wechsel > v_gesamt:
-        raise ValueError("Ungültige Wasservolumina angegeben.")
+        raise ValueError(_("Ungültige Wasservolumina angegeben."))
     if v_ref <= 0 or delta_wert_ref == 0:
-        raise ValueError("Referenzvolumen und Härteanstieg müssen ungleich 0 sein.")
+        raise ValueError(_("Referenzvolumen und Härteanstieg müssen ungleich 0 sein."))
 
     # Nach dem Wechsel liegt der Wert bei ((V - Vw) * ist + Vw * leitung) / V.
     fehlende_haerte_liter = v_gesamt * (wert_ziel - wert_ist) + v_wechsel * (wert_ist - wert_leitung)
@@ -54,17 +55,17 @@ def salt_plan(v_total: float | None, v_change: float, tap: TapwaterCfg, salt: Sa
     """Berechnung für KH und GH. Das Salz erhöht beide Werte gleichzeitig: Je Ziel wird auch die Wirkung auf den anderen Wert genannt."""
     missing: list[str] = []
     if not v_total:
-        missing.append("Beckeninhalt (Einstellungen > Allgemein)")
+        missing.append(_("Beckeninhalt (Einstellungen > Allgemein)"))
     if not (salt.grams and salt.liters and (salt.delta_kh or salt.delta_gh)):
-        missing.append("Salz-Dosierung (Einstellungen > Leitungswasser & Salz)")
+        missing.append(_("Salz-Dosierung (Einstellungen > Leitungswasser & Salz)"))
     if tap.kh is None and tap.gh is None:
-        missing.append("Leitungswasser-Werte (Einstellungen > Leitungswasser & Salz)")
+        missing.append(_("Leitungswasser-Werte (Einstellungen > Leitungswasser & Salz)"))
     if missing:
         return {"ready": False, "missing": missing, "kh": None, "gh": None}
     if v_change <= 0:
-        return {"ready": False, "missing": ["Wechselmenge in Litern"], "kh": None, "gh": None}
+        return {"ready": False, "missing": [_("Wechselmenge in Litern")], "kh": None, "gh": None}
     if v_change > v_total:
-        return {"ready": False, "missing": [f"Wechselmenge ({v_change:g} l) ist größer als der Beckeninhalt ({v_total:g} l)"], "kh": None, "gh": None}
+        return {"ready": False, "missing": [_("Wechselmenge ({c:g} l) ist größer als der Beckeninhalt ({t:g} l)", c=v_change, t=v_total)], "kh": None, "gh": None}
 
     kh = _block("KH", v_total, v_change, kh_before, kh_target, tap.kh, salt.grams, salt.liters, salt.delta_kh)
     gh = _block("GH", v_total, v_change, gh_before, gh_target, tap.gh, salt.grams, salt.liters, salt.delta_gh)

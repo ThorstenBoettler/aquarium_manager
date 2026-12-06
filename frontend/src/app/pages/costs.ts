@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService, CostSummary, CostsOverview, fmt, fmtEur } from '../core/api';
@@ -8,11 +9,11 @@ import { DEVICE_COLORS, EChart, chartColors } from '../ui/echart';
 
 type PeriodKey = 'today' | 'week' | 'month' | 'last30' | 'year';
 const PERIODS: { key: PeriodKey; label: string }[] = [
-  { key: 'today', label: 'Heute' }, { key: 'week', label: '7 Tage' }, { key: 'month', label: 'Dieser Monat' },
-  { key: 'last30', label: '30 Tage' }, { key: 'year', label: 'Dieses Jahr' },
+  { key: 'today', label: 'period.today' }, { key: 'week', label: 'range.7d' }, { key: 'month', label: 'period.month' },
+  { key: 'last30', label: 'range.30d' }, { key: 'year', label: 'period.year' },
 ];
-const monthFmt = new Intl.DateTimeFormat('de-DE', { month: 'short', year: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const monthFmt: { format(d: Date | number): string } = { format: (d) => dtf({ month: 'short', year: '2-digit' }).format(d) };
+const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(d) };
 const iso = (d: Date) => toLocalInput(d).slice(0, 10);
 
 @Component({
@@ -21,20 +22,20 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
     @if (ov(); as o) {
-      @if (o.demo) { <p class="alert warn">Demo-Modus: Die Werte sind simuliert.</p> }
+      @if (o.demo) { <p class="alert warn">{{ tr('costs.demo_modus_die_werte') }}</p> }
       @if (o.prices.water_total_m3 === null) {
-        <p class="alert warn">Kein Wasserpreis hinterlegt: Die Wasserkosten fehlen in der Summe. <a routerLink="/einstellungen">Wasserpreis eintragen</a></p>
+        <p class="alert warn">{{ tr('costs.kein_wasserpreis_hinterlegt_die') }} <a routerLink="/einstellungen">{{ tr('costs.wasserpreis_eintragen') }}</a></p>
       }
       @if (o.unknown_changes > 0) {
-        <p class="alert warn">{{ o.unknown_changes }} Wasserwechsel ohne Mengenangabe sind nicht in den Kosten enthalten.</p>
+        <p class="alert warn">{{ tr('costs.wasserwechsel_ohne_mengenangabe_sind', {p0: (o.unknown_changes)}) }}</p>
       }
 
-      <section class="tiles" role="group" aria-label="Zeitraum">
+      <section class="tiles" role="group" [attr.aria-label]="tr('costs.zeitraum')">
         @for (p of periods; track p.key) {
           <button type="button" class="card tile" [class.sel]="sel() === p.key" (click)="sel.set(p.key)">
-            <span class="muted">{{ p.label }}</span>
+            <span class="muted">{{ tr(p.label) }}</span>
             <strong>{{ eur(o.periods[p.key].total) }}</strong>
-            <span class="muted sub">Strom {{ eur(o.periods[p.key].electricity.cost) }} · Wasser {{ o.periods[p.key].water.cost === null ? '–' : eur(o.periods[p.key].water.cost!) }}</span>
+            <span class="muted sub">{{ tr('costs.strom_wasser', {p0: (eur(o.periods[p.key].electricity.cost)), p1: (o.periods[p.key].water.cost === null ? '–' : eur(o.periods[p.key].water.cost!))}) }}</span>
           </button>
         }
       </section>
@@ -44,52 +45,52 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
           <h2>{{ label(sel()) }} <span class="muted range">{{ dateText(c) }}</span></h2>
           <div class="table-wrap">
             <table>
-              <thead><tr><th></th><th>Menge</th><th>Kosten</th></tr></thead>
+              <thead><tr><th></th><th>{{ tr('costs.menge') }}</th><th>{{ tr('costs.kosten') }}</th></tr></thead>
               <tbody>
-                <tr class="grp"><td>Strom</td><td>{{ fmtN(c.electricity.kwh, 2) }} kWh</td><td>{{ eur(c.electricity.cost) }}</td></tr>
+                <tr class="grp"><td>{{ tr('costs.strom') }}</td><td>{{ tr('costs.kwh', {p0: (fmtN(c.electricity.kwh, 2))}) }}</td><td>{{ eur(c.electricity.cost) }}</td></tr>
                 @for (d of c.electricity.devices; track d.key; let i = $index) {
-                  <tr class="sub"><td><i class="dot" [style.background]="color(i)"></i>{{ d.name }}</td><td>{{ fmtN(d.kwh, 2) }} kWh</td><td>{{ eur(d.cost) }}</td></tr>
+                  <tr class="sub"><td><i class="dot" [style.background]="color(i)"></i>{{ d.name }}</td><td>{{ tr('costs.kwh', {p0: (fmtN(d.kwh, 2))}) }}</td><td>{{ eur(d.cost) }}</td></tr>
                 }
-                <tr class="grp"><td>Wasser <span class="muted">({{ c.water.changes }} Wechsel)</span></td><td>{{ fmtN(c.water.liters, 0) }} l</td><td>{{ c.water.cost === null ? '–' : eur(c.water.cost) }}</td></tr>
-                <tr class="total"><td>Gesamt</td><td></td><td>{{ eur(c.total) }}</td></tr>
+                <tr class="grp"><td>{{ tr('costs.wasser') }} <span class="muted">{{ tr('costs.wechsel', {p0: (c.water.changes)}) }}</span></td><td>{{ fmtN(c.water.liters, 0) }} l</td><td>{{ c.water.cost === null ? '–' : eur(c.water.cost) }}</td></tr>
+                <tr class="total"><td>{{ tr('costs.gesamt') }}</td><td></td><td>{{ eur(c.total) }}</td></tr>
               </tbody>
             </table>
           </div>
           <p class="muted small">
             @if (o.prices.electricity_kwh !== null) {
-              Strom: {{ fmtN(o.prices.electricity_kwh * 100, 1) }} ct/kWh{{ o.prices.electricity_dynamic ? ' aktuell (dynamischer Preis aus ioBroker, jede Stunde mit ihrem Preis bewertet)' : '' }}, Verbrauch aus den Energiezählern.
+              {{ tr('costs.strom_ct_kwh_verbrauch', {p0: (fmtN(o.prices.electricity_kwh * 100, 1)), p1: (o.prices.electricity_dynamic ? tr('note.dyn_power2') : '')}) }}
             }
-            @if (o.prices.water_total_m3 !== null) { Wasser: {{ eur(o.prices.water_total_m3) }} pro m³ (Frischwasser{{ o.prices.sewage_m3 ? ' + Abwasser' : '' }}){{ o.prices.water_dynamic ? ' aktuell, aus ioBroker' : '' }}, aus den eingetragenen Wasserwechseln. }
+            @if (o.prices.water_total_m3 !== null) { {{ tr('costs.wasser_pro_m_frischwasser', {p0: (eur(o.prices.water_total_m3)), p1: (o.prices.sewage_m3 ? tr('note.sewage') : ''), p2: (o.prices.water_dynamic ? tr('note.dyn_water') : '')}) }} }
             @if (o.prices.electricity_dynamic || o.prices.water_dynamic) {
-              Dynamische Preise gelten ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor wird der feste Preis aus den Einstellungen verwendet.
-            } @else { Es gilt der eingestellte Preis, auch für zurückliegende Zeiträume. }</p>
+              {{ tr('costs.dynamische_preise_gelten_ab') }}
+            } @else { {{ tr('costs.es_gilt_der_eingestellte') }} }</p>
         </section>
       }
 
       <section class="card">
-        <h2>Kosten pro Monat</h2>
+        <h2>{{ tr('costs.kosten_pro_monat') }}</h2>
         <div class="chart-box">@if (monthOption(); as opt) { <app-echart [option]="opt" /> }</div>
       </section>
 
       <section class="card">
-        <h2>Eigener Zeitraum</h2>
+        <h2>{{ tr('costs.eigener_zeitraum') }}</h2>
         <div class="custom">
-          <label>Von <input type="date" name="from" [(ngModel)]="from" [max]="to" /></label>
-          <label>Bis <input type="date" name="to" [(ngModel)]="to" [min]="from" /></label>
-          <button type="button" class="btn" [disabled]="busy()" (click)="calcRange()">Berechnen</button>
+          <label>{{ tr('costs.von') }} <input type="date" name="from" [(ngModel)]="from" [max]="to" /></label>
+          <label>{{ tr('costs.bis') }} <input type="date" name="to" [(ngModel)]="to" [min]="from" /></label>
+          <button type="button" class="btn" [disabled]="busy()" (click)="calcRange()">{{ tr('costs.berechnen') }}</button>
         </div>
         @if (rangeError()) { <p class="err" role="alert">{{ rangeError() }}</p> }
         @if (custom(); as r) {
           <div class="custom-res" role="status">
-            <div><span class="muted">Gesamt</span><strong>{{ eur(r.total) }}</strong></div>
-            <div><span class="muted">Strom</span><strong>{{ eur(r.electricity.cost) }}</strong><span class="muted sub">{{ fmtN(r.electricity.kwh, 1) }} kWh</span></div>
-            <div><span class="muted">Wasser</span><strong>{{ r.water.cost === null ? '–' : eur(r.water.cost) }}</strong><span class="muted sub">{{ fmtN(r.water.liters, 0) }} l · {{ r.water.changes }} Wechsel</span></div>
+            <div><span class="muted">{{ tr('costs.gesamt') }}</span><strong>{{ eur(r.total) }}</strong></div>
+            <div><span class="muted">{{ tr('costs.strom') }}</span><strong>{{ eur(r.electricity.cost) }}</strong><span class="muted sub">{{ tr('costs.kwh', {p0: (fmtN(r.electricity.kwh, 1))}) }}</span></div>
+            <div><span class="muted">{{ tr('costs.wasser') }}</span><strong>{{ r.water.cost === null ? '–' : eur(r.water.cost) }}</strong><span class="muted sub">{{ tr('costs.l_wechsel', {p0: (fmtN(r.water.liters, 0)), p1: (r.water.changes)}) }}</span></div>
           </div>
           <p class="muted small">{{ dateText(r) }} ({{ r.days }} {{ r.days === 1 ? 'Tag' : 'Tage' }})</p>
         }
       </section>
     } @else if (!error()) {
-      <p class="muted">Lade Kosten …</p>
+      <p class="muted">{{ tr('costs.lade_kosten') }}</p>
     }
   `,
   styles: `
@@ -126,6 +127,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
   `,
 })
 export class CostsPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private theme = inject(ThemeService);
   periods = PERIODS;
@@ -146,7 +148,7 @@ export class CostsPage implements OnInit {
   ngOnInit() {
     this.api.costsOverview().subscribe({
       next: (o) => { this.ov.set(o); this.error.set(''); },
-      error: (e) => this.error.set(e.error?.detail ?? 'Die Kosten konnten nicht geladen werden.'),
+      error: (e) => this.error.set(e.error?.detail ?? tl('costs.die_kosten_konnten_nicht')),
     });
   }
 
@@ -156,11 +158,11 @@ export class CostsPage implements OnInit {
   }
 
   calcRange() {
-    if (!this.from || !this.to) { this.rangeError.set('Bitte Start und Ende wählen.'); return; }
+    if (!this.from || !this.to) { this.rangeError.set(tl('costs.bitte_start_und_ende')); return; }
     this.busy.set(true); this.rangeError.set('');
     this.api.costsRange(this.from, this.to).subscribe({
       next: (r) => { this.busy.set(false); this.custom.set(r); },
-      error: (e) => { this.busy.set(false); this.custom.set(null); this.rangeError.set(e.error?.detail ?? 'Berechnung fehlgeschlagen.'); },
+      error: (e) => { this.busy.set(false); this.custom.set(null); this.rangeError.set(e.error?.detail ?? tl('costs.berechnung_fehlgeschlagen')); },
     });
   }
 
@@ -177,7 +179,7 @@ export class CostsPage implements OnInit {
       tooltip: {
         trigger: 'axis', axisPointer: { type: 'shadow' }, backgroundColor: c.deep, borderColor: c.edge, textStyle: { color: c.text },
         formatter: (ps: any[]) => `${ps[0].axisValueLabel}<br/>` + ps.map((p) => `${p.marker}${p.seriesName}: <b>${fmtEur(p.value)}</b>`).join('<br/>')
-          + `<br/>Gesamt: <b>${fmtEur(ps.reduce((a, p) => a + p.value, 0))}</b>`,
+          + `<br/>${tl('chart.total')}: <b>${fmtEur(ps.reduce((a, p) => a + p.value, 0))}</b>`,
       },
       xAxis: { type: 'category', data: o.months.map((m) => monthFmt.format(new Date(m.month + '-15T12:00:00'))), axisTick: { show: false },
         axisLine: { lineStyle: { color: c.edge } }, axisLabel: { color: c.muted, hideOverlap: true } },

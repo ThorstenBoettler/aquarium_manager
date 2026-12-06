@@ -350,3 +350,22 @@ aquarium.heim.lan {
   Bei laufender Fütterung oder laufendem Wasserwechsel greift der Plan nicht ein; danach stellt er die geplante Drehzahl wieder her.
 - Auf der Seite „Steuerung“ steht bei der Pumpe der nächste geplante Schritt.
 - Die Pläne liegen in der SQLite-Datenbank. Ohne aktiven Plan stellt die App die Drehzahl nie selbst ein.
+
+## Sprachen / Languages (Version 1.5)
+
+Die App gibt es auf **Deutsch** und **Englisch**. Der Knopf „DE/EN“ unten in der Menüleiste wechselt die Sprache; die Wahl wird im Browser gemerkt (beim ersten Start gilt die Browsersprache). Datum, Uhrzeit, Zahlen und Währung folgen der Sprache. Die App meldet ihre Sprache auch dem Server, damit Fehlermeldungen, Hinweise auf der Übersicht und Push-Nachrichten dieselbe Sprache nutzen (zuletzt gewählte Sprache, gespeichert in der Datenbank).
+
+Nicht übersetzt werden Namen, die du selbst vergibst oder aus der config.yaml stammen (Gerätenamen, Namen der Wasserparameter, Zeitplan-Namen).
+
+### Neue Sprache hinzufügen (z. B. Französisch)
+
+1. **Frontend:** `frontend/src/app/i18n/en.ts` nach `fr.ts` kopieren und die Werte übersetzen (Schlüssel und Platzhalter wie `{p0}` oder `{n, plural, one {# Tag} other {# Tage}}` unverändert lassen). In `frontend/src/app/i18n/index.ts` importieren und in `LANGUAGES` (`{ code: 'fr', label: 'Français', locale: 'fr-FR' }`) und `DICTIONARIES` eintragen. Fehlende Schlüssel fallen auf Deutsch zurück.
+2. **Backend:** `backend/app/locales/en.py` nach `fr.py` kopieren und die Texte übersetzen (die Schlüssel sind die deutschen Originaltexte). Die Datei wird automatisch gefunden.
+3. Frontend neu bauen (`scripts/build_frontend.sh`) und den Dienst neu starten. Der Sprachknopf wechselt dann reihum durch alle Sprachen.
+
+Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('…')` in TypeScript, Backend `_("Deutscher Text")`.
+
+### Kleine Korrekturen in Version 1.5
+
+- Das Mond-Symbol des Design-Knopfs sitzt auf dem iPad im Querformat jetzt mittig.
+- Im Schaltprotokoll („Wann war was an?“) haben lange Namen wie „Wasserwechsel“ nun immer Abstand zum Balken.

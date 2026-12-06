@@ -1,4 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { t, tl } from './i18n';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from './api';
 
@@ -55,7 +56,7 @@ export class PushService {
       await firstValueFrom(this.api.pushSubscribe({ endpoint: sub.endpoint, keys: { p256dh: json.keys!['p256dh'], auth: json.keys!['auth'] } }));
       await this.refresh();
     } catch (e) {
-      this.error.set('Aktivieren fehlgeschlagen: ' + ((e as Error).message || 'unbekannter Fehler'));
+      this.error.set(tl('push.aktivieren_fehlgeschlagen') + ((e as Error).message || 'unbekannter Fehler'));
     } finally {
       this.busy.set(false);
     }
@@ -71,7 +72,7 @@ export class PushService {
       }
       await this.refresh();
     } catch (e) {
-      this.error.set('Deaktivieren fehlgeschlagen: ' + ((e as Error).message || 'unbekannter Fehler'));
+      this.error.set(tl('push.deaktivieren_fehlgeschlagen') + ((e as Error).message || 'unbekannter Fehler'));
     } finally {
       this.busy.set(false);
     }
@@ -83,7 +84,7 @@ export class PushService {
     try {
       await firstValueFrom(this.api.pushTest());
     } catch (e) {
-      this.error.set((e as { error?: { detail?: string } }).error?.detail ?? 'Testnachricht fehlgeschlagen.');
+      this.error.set((e as { error?: { detail?: string } }).error?.detail ?? tl('push.testnachricht_fehlgeschlagen'));
     } finally {
       this.busy.set(false);
     }

@@ -1,4 +1,5 @@
 import { HttpClient } from '@angular/common/http';
+import { locale } from './i18n';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -104,9 +105,9 @@ export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
-export const fmtEur = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+export const fmtEur = (n: number) => n.toLocaleString(locale(), { style: 'currency', currency: 'EUR' });
 export const fmt = (n: number, digits = 1) =>
-  n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {

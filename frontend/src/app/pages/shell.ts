@@ -1,4 +1,5 @@
 import { Component, DestroyRef, inject } from '@angular/core';
+import { t, tl, I18n } from '../core/i18n';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api';
 import { Connection } from '../core/connection';
@@ -10,7 +11,7 @@ import { Session, ThemeService } from '../core/session';
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
     <div class="layout">
-      <nav aria-label="Hauptnavigation">
+      <nav [attr.aria-label]="tr('shell.hauptnavigation')">
         <a class="brand" routerLink="/">
           <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 36c7-7 14-7 21 0s14 7 21 0 7-4 10-3v21H6z" fill="currentColor" /></svg>
           <span>{{ api.title() }}</span>
@@ -20,18 +21,19 @@ import { Session, ThemeService } from '../core/session';
             <li [class.desktop-only]="item.desktopOnly">
               <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.path === '/' }">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
-                <span>{{ item.label }}</span>
-                @if (item.path === '/wasser' && reminders.overdue() > 0) { <b class="badge" [attr.title]="reminders.overdue() + ' überfällig'">{{ reminders.overdue() }}</b> }
+                <span>{{ tr(item.label) }}</span>
+                @if (item.path === '/wasser' && reminders.overdue() > 0) { <b class="badge" [attr.title]="tr('nav.overdue', {n: reminders.overdue()})">{{ reminders.overdue() }}</b> }
               </a>
             </li>
           }
         </ul>
         <div class="tools">
-          <button type="button" (click)="theme.toggle()" [attr.aria-label]="theme.mode() === 'dark' ? 'Helles Design' : 'Dunkles Design'">
+          <button type="button" class="langbtn" (click)="i18n.cycle()" [attr.aria-label]="tr('shell.language')" [title]="tr('shell.language')">{{ i18n.lang().toUpperCase() }}</button>
+          <button type="button" (click)="theme.toggle()" [attr.aria-label]="theme.mode() === 'dark' ? tr('shell.light') : tr('shell.dark')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" /></svg>
           </button>
           @if (session.authRequired()) {
-            <button type="button" (click)="logout()" aria-label="Abmelden">
+            <button type="button" (click)="logout()" [attr.aria-label]="tr('shell.abmelden')">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>
             </button>
           }
@@ -39,7 +41,7 @@ import { Session, ThemeService } from '../core/session';
       </nav>
       <main>
         @if (conn.down()) {
-          <p class="offline" role="status">Keine Verbindung zum Server. Die angezeigten Werte sind evtl. nicht aktuell. <button type="button" (click)="reload()">Neu laden</button></p>
+          <p class="offline" role="status">{{ tr('shell.keine_verbindung_zum_server') }} <button type="button" (click)="reload()">{{ tr('shell.neu_laden') }}</button></p>
         }
         <router-outlet />
       </main>
@@ -62,7 +64,10 @@ import { Session, ThemeService } from '../core/session';
     li a.active { color: var(--text); background: var(--card); box-shadow: inset 3px 0 0 var(--accent); }
     .tools { margin-top: auto; display: flex; gap: 8px; padding: 0 8px; }
     .tools button { background: var(--card); border: 1px solid var(--card-edge); color: var(--muted); border-radius: 12px;
-      width: 44px; height: 44px; display: grid; place-items: center; }
+      width: 44px; height: 44px; padding: 0; appearance: none; -webkit-appearance: none;
+      display: inline-flex; align-items: center; justify-content: center; }
+    .tools .langbtn { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; }
+    .tools button svg { display: block; flex: none; margin: 0; }
     .tools button:hover { color: var(--text); }
     .offline { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .offline button { margin-left: 8px; background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px; min-height: 32px; }
@@ -83,6 +88,8 @@ import { Session, ThemeService } from '../core/session';
   `,
 })
 export class Shell {
+  protected readonly tr = t;
+  protected readonly i18n = inject(I18n);
   api = inject(ApiService);
   theme = inject(ThemeService);
   session = inject(Session);
@@ -92,14 +99,14 @@ export class Shell {
   private router = inject(Router);
 
   items: { path: string; label: string; icon: string; desktopOnly?: boolean }[] = [
-    { path: '/', label: 'Übersicht', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
-    { path: '/verlauf', label: 'Verlauf', icon: 'M3 17l5-6 4 4 8-9' },
-    { path: '/steuerung', label: 'Steuerung', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
-    { path: '/zeitplaene', label: 'Zeitpläne', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', desktopOnly: true },
-    { path: '/strom', label: 'Kosten', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM14.6 9.4a3.2 3.2 0 0 0-2.6-1.3c-1.8 0-3.2 1.4-3.2 3.9s1.4 3.9 3.2 3.9a3.2 3.2 0 0 0 2.6-1.3M7.8 11h5M7.8 13h5' },
-    { path: '/protokoll', label: 'Protokoll', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
-    { path: '/wasser', label: 'Wasser', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
-    { path: '/einstellungen', label: 'Einstellungen', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', desktopOnly: true },
+    { path: '/', label: 'nav.overview', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
+    { path: '/verlauf', label: 'nav.history', icon: 'M3 17l5-6 4 4 8-9' },
+    { path: '/steuerung', label: 'nav.control', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
+    { path: '/zeitplaene', label: 'nav.schedules', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', desktopOnly: true },
+    { path: '/strom', label: 'nav.costs', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM14.6 9.4a3.2 3.2 0 0 0-2.6-1.3c-1.8 0-3.2 1.4-3.2 3.9s1.4 3.9 3.2 3.9a3.2 3.2 0 0 0 2.6-1.3M7.8 11h5M7.8 13h5' },
+    { path: '/protokoll', label: 'nav.log', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
+    { path: '/wasser', label: 'nav.water', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
+    { path: '/einstellungen', label: 'nav.settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', desktopOnly: true },
   ];
 
   constructor() { this.reminders.watch(this.destroyRef); }

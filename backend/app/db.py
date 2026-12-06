@@ -128,7 +128,7 @@ OLD_DEFAULTS = {
     "nitrit": ("Nitrit (NO₂)", "mg/l", 2, 0.0, 0.1, 14), "phosphat": ("Phosphat (PO₄)", "mg/l", 2, 0.0, 0.5, 14),
 }
 DEFAULTS_VERSION = "2"
-SETTING_DEFAULTS = {"water_change_interval_days": "7"}
+SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de"}
 
 
 def get_setting(key: str) -> str:

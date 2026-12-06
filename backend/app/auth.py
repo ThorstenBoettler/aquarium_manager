@@ -1,5 +1,6 @@
 """PIN-Login mit langlebigem, signiertem Token (ohne Extra-Abhängigkeiten)."""
 from __future__ import annotations
+from .i18n import _
 
 import base64
 import hashlib
@@ -90,4 +91,4 @@ def is_authenticated(request: Request) -> bool:
 
 def require_auth(request: Request) -> None:
     if not is_authenticated(request):
-        raise HTTPException(status_code=401, detail="Nicht angemeldet")
+        raise HTTPException(status_code=401, detail=_("Nicht angemeldet"))

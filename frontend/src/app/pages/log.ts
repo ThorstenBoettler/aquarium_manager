@@ -1,39 +1,42 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { dtf, t, tl } from '../core/i18n';
 import { ApiService, LogEvent, Timeline } from '../core/api';
 
-const RANGES = [{ key: '24h', label: '24 Std.' }, { key: '7d', label: '7 Tage' }, { key: '30d', label: '30 Tage' }];
+const RANGES = [{ key: '24h', label: 'range.24h' }, { key: '7d', label: 'range.7d' }, { key: '30d', label: 'range.30d' }];
 const SOURCES: Record<string, { label: string; hint: string }> = {
-  app: { label: 'App', hint: 'In dieser App geschaltet' },
-  zeitplan: { label: 'Zeitplan', hint: 'Durch einen Zeitplan geschaltet' },
-  extern: { label: 'Extern', hint: 'Von außen geschaltet, z. B. Shelly-App, ioBroker oder Taster' },
-  failsafe: { label: 'Sicherheit', hint: 'Durch die Sicherheitsabschaltung' },
-  iobroker: { label: 'ioBroker-Log', hint: 'Aus dem ioBroker-Log nachgetragen; wer geschaltet hat, ist nicht bekannt' },
-  unbekannt: { label: 'Unbekannt', hint: 'Die Änderung geschah, während die App nicht lief' },
+  app: { label: 'src.app', hint: 'src.app_hint' },
+  zeitplan: { label: 'src.schedule', hint: 'log.durch_einen_zeitplan_geschaltet' },
+  extern: { label: 'src.extern', hint: 'log.von_aussen_geschaltet_z' },
+  failsafe: { label: 'src.failsafe', hint: 'src.failsafe_hint' },
+  iobroker: { label: 'ioBroker-Log', hint: 'log.aus_dem_iobroker_log' },
+  unbekannt: { label: 'src.unknown', hint: 'log.die_aenderung_geschah_waehrend' },
 };
-const dt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const dtShort = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
-const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const dt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
+const dtShort: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit' }).format(d) };
+const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-log',
   template: `
-    <h1>Schaltprotokoll</h1>
+    <h1>{{ tr('control.schaltprotokoll') }}</h1>
 
-    <div class="chips" role="group" aria-label="Zeitraum">
+    <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
       @for (r of ranges; track r.key) {
-        <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ r.label }}</button>
+        <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button>
       }
     </div>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     @if (tl(); as t) {
       <section class="card">
-        <h2>Wann war was an?</h2>
+        <h2>{{ tr('log.wann_war_was_an') }}</h2>
+        <div class="rows">
+        <span></span>
         <div class="axis"><span>{{ edge(t.start) }}</span><span>{{ edge(t.end) }}</span></div>
         @for (row of t.devices; track row.key) {
           <div class="row">
             <span class="name">{{ row.name }}</span>
-            <div class="track" role="img" [attr.aria-label]="row.name + ' ' + hours(row.on_s) + ' an'">
+            <div class="track" role="img" [attr.aria-label]="tr('log.on_suffix', {name: row.name, h: hours(row.on_s)})">
               @for (iv of row.intervals; track iv[0]) {
                 <i [class.warm]="row.key === 'heater'" [style.left.%]="pos(iv[0], t)" [style.width.%]="w(iv, t)"
                    [title]="tm(iv[0]) + ' – ' + tm(iv[1])"></i>
@@ -41,13 +44,14 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
             </div>
           </div>
         }
+        </div>
       </section>
 
       <section class="card">
-        <h2>Laufzeiten</h2>
+        <h2>{{ tr('log.laufzeiten') }}</h2>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Gerät</th><th>An-Zeit</th><th>Anteil</th><th>Einschaltungen</th>@if (t.devices[0].daily.length) { <th>Pro Tag</th> }</tr></thead>
+            <thead><tr><th>{{ tr('log.geraet') }}</th><th>{{ tr('log.an_zeit') }}</th><th>{{ tr('log.anteil') }}</th><th>{{ tr('log.einschaltungen') }}</th>@if (t.devices[0].daily.length) { <th>{{ tr('log.pro_tag') }}</th> }</tr></thead>
             <tbody>
               @for (row of t.devices; track row.key) {
                 <tr>
@@ -68,19 +72,19 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
 
     <section class="card">
       <div class="head">
-        <h2>Ereignisse</h2>
-        <select [value]="device()" (change)="setDevice($any($event.target).value)" aria-label="Gerät filtern">
-          <option value="">Alle Geräte</option>
+        <h2>{{ tr('log.ereignisse') }}</h2>
+        <select [value]="device()" (change)="setDevice($any($event.target).value)" [attr.aria-label]="tr('log.geraet_filtern')">
+          <option value="">{{ tr('log.alle_geraete') }}</option>
           @for (row of tl()?.devices ?? []; track row.key) { <option [value]="row.key">{{ row.name }}</option> }
         </select>
       </div>
-      @if (events().length === 0) { <p class="muted">Keine Ereignisse in diesem Zeitraum.</p> }
+      @if (events().length === 0) { <p class="muted">{{ tr('log.keine_ereignisse_in_diesem') }}</p> }
       <ul>
         @for (e of events(); track e.t + e.device) {
           <li>
             <span class="when muted">{{ dt(e.t) }}</span>
             <span class="what"><b>{{ e.name }}</b> {{ verb(e) }}</span>
-            <span class="src" [title]="src(e.source).hint">{{ src(e.source).label }}</span>
+            <span class="src" [title]="tr(src(e.source).hint)">{{ tr(src(e.source).label) }}</span>
           </li>
         }
       </ul>
@@ -94,10 +98,11 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
     .chips button { background: var(--card); border: 1px solid var(--card-edge); border-radius: 999px; padding: 8px 16px; min-height: 40px; color: var(--muted); }
     .chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
     .alert { padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
-    .axis { display: flex; justify-content: space-between; margin-left: 96px; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
-    .row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
-    .name { width: 84px; flex: none; font-size: 0.9rem; }
-    .track { position: relative; flex: 1; height: 22px; border-radius: 8px; background: rgba(127, 160, 170, 0.16); overflow: hidden; }
+    .axis { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+    .rows { display: grid; grid-template-columns: fit-content(9rem) minmax(0, 1fr); column-gap: 16px; row-gap: 12px; align-items: center; }
+    .row { display: contents; }
+    .name { font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track { position: relative; min-width: 0; height: 22px; border-radius: 8px; background: rgba(127, 160, 170, 0.16); overflow: hidden; }
     .track i { position: absolute; top: 0; bottom: 0; min-width: 2px; background: var(--accent); border-radius: 3px; }
     .track i.warm { background: var(--warn); }
     .table-wrap { overflow-x: auto; }
@@ -114,10 +119,11 @@ const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit'
     li { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--card-edge); }
     .when { font-size: 0.9rem; }
     .src { font-size: 0.8rem; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--card-edge); color: var(--muted); }
-    @media (max-width: 560px) { li { grid-template-columns: 1fr auto; } .when { grid-column: 1 / -1; } .name { width: 64px; } .axis { margin-left: 76px; } }
+    @media (max-width: 560px) { li { grid-template-columns: 1fr auto; } .when { grid-column: 1 / -1; } .rows { grid-template-columns: fit-content(6.5rem) minmax(0, 1fr); column-gap: 12px; } }
   `,
 })
 export class LogPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   ranges = RANGES;
   range = signal('24h');
@@ -139,7 +145,7 @@ export class LogPage implements OnInit {
     this.error.set('');
     this.api.timeline(this.range()).subscribe({
       next: (t) => this.tl.set(t),
-      error: (e) => this.error.set(e.error?.detail ?? 'Das Schaltprotokoll konnte nicht geladen werden.'),
+      error: (e) => this.error.set(e.error?.detail ?? tl('log.das_schaltprotokoll_konnte_nicht')),
     });
     this.loadEvents();
   }
@@ -150,11 +156,11 @@ export class LogPage implements OnInit {
 
   pos(t: number, tl: Timeline) { return Math.max(0, ((t - tl.start) / (tl.end - tl.start)) * 100); }
   w(iv: [number, number], tl: Timeline) { return Math.max(0.3, ((iv[1] - Math.max(iv[0], tl.start)) / (tl.end - tl.start)) * 100); }
-  edge(t: number) { return this.range() === '24h' ? tm.format(t) + ' Uhr' : dtShort.format(t); }
-  hours(s: number) { return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')} Std.`; }
+  edge(t: number) { return this.range() === '24h' ? tl('chart.oclock', { t: tm.format(t) }) : dtShort.format(t); }
+  hours(s: number) { return tl('log.hours_on', { t: `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}` }); }
   share(s: number, tl: Timeline) { return `${Math.round((s * 1000 / (tl.end - tl.start)) * 100)} %`; }
   verb(e: LogEvent) {
-    if (e.device === 'feeding' || e.device === 'waterchange') return e.on ? 'gestartet' : 'beendet';
-    return e.on ? 'eingeschaltet' : 'ausgeschaltet';
+    if (e.device === 'feeding' || e.device === 'waterchange') return e.on ? tl('log.started') : tl('log.ended');
+    return e.on ? tl('log.switched_on') : tl('log.switched_off');
   }
 }

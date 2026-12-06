@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { t, tl } from '../core/i18n';
 import { ApiService, Dashboard as DashboardData, fmt } from '../core/api';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
@@ -13,27 +14,27 @@ import { TempChart } from '../ui/temp-chart';
   selector: 'app-dashboard',
   imports: [TankGauge, TempChart, DeviceList, PowerNow, RouterLink],
   template: `
-    <h1>Übersicht</h1>
+    <h1>{{ tr('dashboard.uebersicht') }}</h1>
 
     @for (a of data()?.alerts ?? []; track a.text) {
       <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
     }
     @if (controls.data(); as c) {
       @if (c.failsafe.tripped) {
-        <p class="alert alarm" role="alert">Sicherheitsabschaltung aktiv: Der Heizstab ist {{ c.failsafe.reason === 'no_data' ? 'wegen fehlender Temperaturwerte' : 'wegen Übertemperatur (' + fmtN(c.failsafe.temp ?? 0) + ' °C)' }} gesperrt, bis die Temperatur wieder unter {{ fmtN(c.failsafe.release) }} °C liegt.</p>
+        <p class="alert alarm" role="alert">{{ tr('dashboard.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.reason === 'no_data' ? tr('dashboard.wegen_fehlender_temperaturwerte') : tr('dashboard.wegen_uebertemperatur') + fmtN(c.failsafe.temp ?? 0) + ' °C)'), p1: (fmtN(c.failsafe.release))}) }}</p>
       }
       @if (c.waterchange?.active) {
-        <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">Wasserwechsel-Modus ist aktiv{{ longWc(c.waterchange?.since ?? null) ? ' seit über 2 Stunden. Vergessen zu beenden?' : '.' }} <a routerLink="/wasser/wechsel">Zum Wasserwechsel</a></p>
+        <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">{{ tr('dashboard.wasserwechsel_modus_ist_aktiv', {p0: (longWc(c.waterchange?.since ?? null) ? tr('dashboard.seit_ueber_2_stunden') : '.')}) }} <a routerLink="/wasser/wechsel">{{ tr('dashboard.zum_wasserwechsel') }}</a></p>
       }
     }
     @for (a of reminders.data()?.alerts ?? []; track a.text) {
       <p class="alert" [class.alarm]="a.level === 'alarm'" role="alert">{{ a.text }}</p>
     }
     @if (failed()) {
-      <p class="alert alarm" role="alert">Der Server ist nicht erreichbar. Läuft der Dienst „aquarium“?</p>
+      <p class="alert alarm" role="alert">{{ tr('dashboard.der_server_ist_nicht') }}</p>
     }
     @if (data()?.demo) {
-      <p class="alert">Demo-Modus: Die Werte sind simuliert.</p>
+      <p class="alert">{{ tr('costs.demo_modus_die_werte') }}</p>
     }
 
     @if (data(); as d) {
@@ -44,32 +45,32 @@ import { TempChart } from '../ui/temp-chart';
             <app-tank-gauge [value]="t.value" [min]="t.limits.min" [max]="t.limits.max" [state]="t.status" />
             <p class="state" [attr.data-state]="t.status">
               @switch (t.status) {
-                @case ('ok') { Im Sollbereich }
-                @case ('warn') { Knapp außerhalb des Sollbereichs }
-                @case ('alarm') { Weit außerhalb des Sollbereichs }
+                @case ('ok') { {{ tr('dashboard.im_sollbereich') }} }
+                @case ('warn') { {{ tr('dashboard.knapp_ausserhalb_des_sollbereichs') }} }
+                @case ('alarm') { {{ tr('dashboard.weit_ausserhalb_des_sollbereichs') }} }
               }
-              <span class="muted">({{ fmtN(t.limits.min, 0) }} bis {{ fmtN(t.limits.max, 0) }} °C@if (t.limits.target != null) {, Ziel {{ fmtN(t.limits.target) }} °C})</span>
+              <span class="muted">{{ tr('dashboard.bis_c', {p0: (fmtN(t.limits.min, 0)), p1: (fmtN(t.limits.max, 0))}) }}@if (t.limits.target != null) {{{ tr('dashboard.ziel_c', {p0: (fmtN(t.limits.target))}) }}})</span>
             </p>
             <p class="muted small">
-              {{ trendText(t.trend, t.trend_delta_per_h) }} · gemessen {{ ageText(t.age_s) }}
+              {{ tr('dashboard.gemessen', {p0: (trendText(t.trend, t.trend_delta_per_h)), p1: (ageText(t.age_s))}) }}
             </p>
           </article>
           <app-power-now />
           </div>
 
           <article class="card stats">
-            <h2>Letzte 24 Stunden</h2>
+            <h2>{{ tr('dashboard.letzte_24_stunden') }}</h2>
             @if (t.stats_24h; as s) {
               <dl>
-                <div><dt>Tiefstwert</dt><dd>{{ fmtN(s.min) }} °C</dd></div>
-                <div><dt>Mittelwert</dt><dd>{{ fmtN(s.avg) }} °C</dd></div>
-                <div><dt>Höchstwert</dt><dd>{{ fmtN(s.max) }} °C</dd></div>
+                <div><dt>{{ tr('dashboard.tiefstwert') }}</dt><dd>{{ fmtN(s.min) }} °C</dd></div>
+                <div><dt>{{ tr('dashboard.mittelwert') }}</dt><dd>{{ fmtN(s.avg) }} °C</dd></div>
+                <div><dt>{{ tr('dashboard.hoechstwert') }}</dt><dd>{{ fmtN(s.max) }} °C</dd></div>
               </dl>
             }
           </article>
 
           <article class="card chart">
-            <h2>Temperatur heute</h2>
+            <h2>{{ tr('dashboard.temperatur_heute') }}</h2>
             <div class="chart-box"><app-temp-chart [points]="d.history_24h" [limits]="t.limits" [compact]="true" /></div>
           </article>
         }
@@ -77,7 +78,7 @@ import { TempChart } from '../ui/temp-chart';
         @if (reminders.data(); as r) {
           @if (r.items.length) {
             <article class="card reminders">
-              <h2>Fälligkeiten</h2>
+              <h2>{{ tr('dashboard.faelligkeiten') }}</h2>
               @if (reminders.open().length) {
                 <ul>
                   @for (i of reminders.open(); track i.key) {
@@ -87,7 +88,7 @@ import { TempChart } from '../ui/temp-chart';
                   }
                 </ul>
               } @else {
-                <p class="muted">Alles erledigt.{{ nextText(r.items) }}</p>
+                <p class="muted">{{ tr('dashboard.alles_erledigt', {p0: (nextText(r.items))}) }}</p>
               }
             </article>
           }
@@ -96,15 +97,15 @@ import { TempChart } from '../ui/temp-chart';
 
         @if (controls.data(); as c) {
           <article class="card devices">
-            <h2>Geräte</h2>
-            @if (!c.iobroker_ok) { <p class="muted small">ioBroker nicht erreichbar, Zustände evtl. veraltet.</p> }
+            <h2>{{ tr('control.geraete') }}</h2>
+            @if (!c.iobroker_ok) { <p class="muted small">{{ tr('dashboard.iobroker_nicht_erreichbar_zustaende') }}</p> }
             <app-device-list />
-            @if (c.feeding?.active) { <p class="feeding">Fütterung läuft. <a routerLink="/steuerung">Zur Steuerung</a></p> }
+            @if (c.feeding?.active) { <p class="feeding">{{ tr('dashboard.fuetterung_laeuft') }} <a routerLink="/steuerung">{{ tr('dashboard.zur_steuerung') }}</a></p> }
           </article>
         }
       </section>
     } @else if (!failed()) {
-      <div class="skeleton tall" aria-label="Lade Messwerte"></div><div class="skeleton"></div>
+      <div class="skeleton tall" [attr.aria-label]="tr('dashboard.lade_messwerte')"></div><div class="skeleton"></div>
     }
   `,
   styles: `
@@ -146,6 +147,7 @@ import { TempChart } from '../ui/temp-chart';
   `,
 })
 export class Dashboard implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private destroyRef = inject(DestroyRef);
   controls = inject(ControlStore);
@@ -172,20 +174,20 @@ export class Dashboard implements OnInit {
 
   nextText(items: { name: string; state: string; due: number | null; never: boolean }[]) {
     const n = items.find((i) => i.state === 'ok');
-    return n ? ` Als Nächstes: ${n.name} (${remText(n as never).toLowerCase()}).` : '';
+    return n ? tl('dash.next', { name: n.name, due: remText(n as never).toLowerCase() }) : '';
   }
 
   longWc(since: number | null) { return since !== null && Date.now() - since > 2 * 3600_000; }
 
   trendText(trend: string, perHour: number) {
-    if (trend === 'steady') return 'Temperatur stabil';
+    if (trend === 'steady') return tl('dashboard.temperatur_stabil');
     const sign = perHour > 0 ? '+' : '−';
-    return `${trend === 'rising' ? 'Steigend' : 'Fallend'} (${sign}${fmt(Math.abs(perHour))} °C pro Stunde)`;
+    return tl(trend === 'rising' ? 'dash.rising' : 'dash.falling', { sign, v: fmt(Math.abs(perHour)) });
   }
 
   ageText(s: number) {
-    if (s < 90) return 'gerade eben';
-    if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
-    return `vor ${Math.round(s / 3600)} Std.`;
+    if (s < 90) return tl('dash.just_now');
+    if (s < 3600) return tl('dash.min_ago', { n: Math.round(s / 60) });
+    return tl('dash.h_ago', { n: Math.round(s / 3600) });
   }
 }

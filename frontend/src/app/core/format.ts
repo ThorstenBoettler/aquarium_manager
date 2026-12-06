@@ -1,4 +1,5 @@
 import { Reminder, WaterParam, fmt } from './api';
+import { tl } from './i18n';
 
 export const DAY = 86_400_000;
 
@@ -15,22 +16,22 @@ export const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOff
 
 export function ago(ms: number): string {
   const days = Math.floor((Date.now() - ms) / DAY);
-  if (days < 1) return 'heute';
-  if (days === 1) return 'gestern';
-  if (days <= 60) return `vor ${days} Tagen`;
-  return `vor ${Math.round(days / 7)} Wochen`;
+  if (days < 1) return tl('format.today');
+  if (days === 1) return tl('format.yesterday');
+  if (days <= 60) return tl('format.days_ago', { n: days });
+  return tl('format.weeks_ago', { n: Math.round(days / 7) });
 }
 
 export function remText(r: Reminder | null): string {
   if (!r) return '';
-  if (r.never) return 'Noch nie eingetragen';
+  if (r.never) return tl('format.never');
   const d = (r.due! - Date.now()) / DAY;
   if (r.state === 'overdue') {
     const n = Math.max(1, Math.ceil(-d));
-    return `Seit ${n} ${n === 1 ? 'Tag' : 'Tagen'} überfällig`;
+    return tl('format.overdue', { n });
   }
   const n = Math.ceil(d);
-  return n <= 1 ? 'Heute oder morgen fällig' : `In ${n} Tagen fällig`;
+  return n <= 1 ? tl('format.soon') : tl('format.due_in', { n });
 }
 
 /** Z. B. "Ziel 8,2 (7,8–8,6)", "Soll bis 20" oder "Ziel 0". */
@@ -38,7 +39,7 @@ export function targetText(p: Pick<WaterParam, 'decimals' | 'target_value' | 'ta
   const f = (n: number) => fmt(n, p.decimals);
   const { target_value: tv, target_min: lo, target_max: hi } = p;
   const range = lo !== null && hi !== null ? (lo === hi ? f(lo) : `${f(lo)}–${f(hi)}`)
-    : hi !== null ? `bis ${f(hi)}` : lo !== null ? `ab ${f(lo)}` : '';
-  if (tv !== null) return `Ziel ${f(tv)}` + (range && range !== f(tv) ? ` (${range})` : '');
-  return range ? `Soll ${range}` : '';
+    : hi !== null ? tl('format.up_to', { v: f(hi) }) : lo !== null ? tl('format.from', { v: f(lo) }) : '';
+  if (tv !== null) return tl('format.target', { v: f(tv) }) + (range && range !== f(tv) ? ` (${range})` : '');
+  return range ? tl('format.range', { v: range }) : '';
 }

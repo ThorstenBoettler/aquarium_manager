@@ -1,14 +1,17 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { TitleStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
+import { AppTitleStrategy } from './core/title';
 import { routes } from './app.routes';
 import { connectionInterceptor } from './core/connection';
+import { langInterceptor } from './core/i18n';
 import { authInterceptor } from './core/session';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
-    provideHttpClient(withInterceptors([authInterceptor, connectionInterceptor])),
+    { provide: TitleStrategy, useClass: AppTitleStrategy },
+    provideHttpClient(withInterceptors([langInterceptor, authInterceptor, connectionInterceptor])),
   ],
 };

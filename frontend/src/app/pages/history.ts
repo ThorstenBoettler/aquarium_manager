@@ -1,14 +1,15 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { ApiService, History, fmt } from '../core/api';
 import { TempChart } from '../ui/temp-chart';
 
 const RANGES = [
-  { key: '6h', label: '6 Std.' },
-  { key: '24h', label: '24 Std.' },
-  { key: '7d', label: '7 Tage' },
-  { key: '30d', label: '30 Tage' },
-  { key: '90d', label: '90 Tage' },
+  { key: '6h', label: 'range.6h' },
+  { key: '24h', label: 'range.24h' },
+  { key: '7d', label: 'range.7d' },
+  { key: '30d', label: 'range.30d' },
+  { key: '90d', label: 'range.90d' },
 ];
 
 const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -17,20 +18,20 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
   selector: 'app-history',
   imports: [FormsModule, TempChart],
   template: `
-    <h1>Temperaturverlauf</h1>
+    <h1>{{ tr('history.temperaturverlauf') }}</h1>
 
-    <div class="chips" role="group" aria-label="Zeitraum">
+    <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
       @for (r of ranges; track r.key) {
-        <button type="button" [class.on]="range() === r.key" (click)="select(r.key)">{{ r.label }}</button>
+        <button type="button" [class.on]="range() === r.key" (click)="select(r.key)">{{ tr(r.label) }}</button>
       }
-      <button type="button" [class.on]="range() === 'custom'" (click)="range.set('custom')">Eigener Zeitraum</button>
+      <button type="button" [class.on]="range() === 'custom'" (click)="range.set('custom')">{{ tr('costs.eigener_zeitraum') }}</button>
     </div>
 
     @if (range() === 'custom') {
       <div class="custom">
-        <label>Von <input type="datetime-local" [(ngModel)]="from" /></label>
-        <label>Bis <input type="datetime-local" [(ngModel)]="to" /></label>
-        <button class="btn" type="button" (click)="loadCustom()">Anzeigen</button>
+        <label>{{ tr('costs.von') }} <input type="datetime-local" [(ngModel)]="from" /></label>
+        <label>{{ tr('costs.bis') }} <input type="datetime-local" [(ngModel)]="to" /></label>
+        <button class="btn" type="button" (click)="loadCustom()">{{ tr('history.anzeigen') }}</button>
       </div>
     }
 
@@ -42,20 +43,20 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
           @if (d.points.length) {
             <app-temp-chart [points]="d.points" [limits]="d.limits" />
           } @else {
-            <p class="muted empty">Für diesen Zeitraum gibt es keine Messwerte.</p>
+            <p class="muted empty">{{ tr('history.fuer_diesen_zeitraum_gibt') }}</p>
           }
         }
       </div>
       @if (data(); as d) {
-        <p class="muted small">Jeder Punkt ist der Mittelwert über {{ windowText(d.window_s) }}. Das Band zeigt den Sollbereich.</p>
+        <p class="muted small">{{ tr('history.jeder_punkt_ist_der', {p0: (windowText(d.window_s))}) }}</p>
       }
     </section>
 
     @if (data()?.stats; as s) {
       <section class="stats">
-        <div class="card"><span class="muted">Tiefstwert</span><strong>{{ fmtN(s.min) }} °C</strong></div>
-        <div class="card"><span class="muted">Mittelwert</span><strong>{{ fmtN(s.avg) }} °C</strong></div>
-        <div class="card"><span class="muted">Höchstwert</span><strong>{{ fmtN(s.max) }} °C</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.tiefstwert') }}</span><strong>{{ fmtN(s.min) }} °C</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.mittelwert') }}</span><strong>{{ fmtN(s.avg) }} °C</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.hoechstwert') }}</span><strong>{{ fmtN(s.max) }} °C</strong></div>
       </section>
     }
   `,
@@ -78,6 +79,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
   `,
 })
 export class HistoryPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   ranges = RANGES;
   range = signal('24h');
@@ -96,7 +98,7 @@ export class HistoryPage implements OnInit {
 
   loadCustom() {
     const a = new Date(this.from), b = new Date(this.to);
-    if (isNaN(+a) || isNaN(+b) || b <= a) { this.error.set('Bitte einen gültigen Zeitraum wählen: „Bis“ muss nach „Von“ liegen.'); return; }
+    if (isNaN(+a) || isNaN(+b) || b <= a) { this.error.set(tl('history.bitte_einen_gueltigen_zeitraum')); return; }
     this.run(this.api.historyCustom(a, b));
   }
 
@@ -104,13 +106,13 @@ export class HistoryPage implements OnInit {
     this.error.set('');
     req.subscribe({
       next: (d) => this.data.set(d),
-      error: (e) => this.error.set(e.error?.detail ?? 'Der Verlauf konnte nicht geladen werden.'),
+      error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
   }
 
   windowText(s: number) {
-    if (s < 3600) return `${s / 60} Minuten`;
-    if (s < 86400) return `${s / 3600} Std.`;
-    return `${s / 86400} Tag(e)`;
+    if (s < 3600) return tl('hist.minutes', { n: s / 60 });
+    if (s < 86400) return tl('hist.hours', { n: s / 3600 });
+    return tl('hist.days', { n: s / 86400 });
   }
 }

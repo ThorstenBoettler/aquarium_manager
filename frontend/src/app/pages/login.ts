@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../core/api';
@@ -15,11 +16,11 @@ import { Session } from '../core/session';
       </svg>
       <h1>{{ api.title() }}</h1>
       <form class="card" (ngSubmit)="submit()">
-        <label for="pin">PIN eingeben</label>
+        <label for="pin">{{ tr('login.pin_eingeben') }}</label>
         <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password"
                [(ngModel)]="pin" [disabled]="busy()" autofocus />
         @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-        <button class="btn" type="submit" [disabled]="busy() || !pin">Anmelden</button>
+        <button class="btn" type="submit" [disabled]="busy() || !pin">{{ tr('login.anmelden') }}</button>
       </form>
     </main>
   `,
@@ -35,6 +36,7 @@ import { Session } from '../core/session';
   `,
 })
 export class Login {
+  protected readonly tr = t;
   api = inject(ApiService);
   private session = inject(Session);
   private router = inject(Router);
@@ -50,7 +52,7 @@ export class Login {
       error: (e) => {
         this.busy.set(false);
         this.pin = '';
-        this.error.set(e.error?.detail ?? 'Der Server ist nicht erreichbar.');
+        this.error.set(e.error?.detail ?? tl('control.der_server_ist_nicht'));
       },
     });
   }

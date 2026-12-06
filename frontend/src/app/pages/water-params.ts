@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { t, tl } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, ParamDraft, WaterParam } from '../core/api';
@@ -12,7 +13,7 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
   selector: 'app-water-params',
   imports: [FormsModule, NgTemplateOutlet],
   template: `
-    <p class="muted intro">Der akzeptable Bereich färbt die Werte ein (grün im Bereich, gelb knapp daneben, rot weiter weg). Der Zielwert erscheint als gestrichelte Linie im Diagramm. Das Intervall steuert die Erinnerung an die nächste Messung.</p>
+    <p class="muted intro">{{ tr('water_params.der_akzeptable_bereich_faerbt') }}</p>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     <ul class="card list">
@@ -25,14 +26,14 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
               <strong>{{ p.name }}{{ p.unit ? ' (' + p.unit + ')' : '' }}</strong>
               <span class="muted">{{ summary(p) }}</span>
             </div>
-            <button type="button" class="link" (click)="edit(p)">Bearbeiten</button>
+            <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button>
           }
         </li>
       }
     </ul>
 
     @if (!form()) {
-      <button class="btn add" type="button" (click)="create()">Parameter hinzufügen</button>
+      <button class="btn add" type="button" (click)="create()">{{ tr('water_params.parameter_hinzufuegen') }}</button>
     } @else if (!form()?.key) {
       <div class="card"><ng-container *ngTemplateOutlet="editor" /></div>
     }
@@ -40,29 +41,29 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
     <ng-template #editor>
       @if (form(); as f) {
         <form class="editor" (ngSubmit)="save()">
-          <label>Name <input name="name" [(ngModel)]="f.name" maxlength="60" required /></label>
+          <label>{{ tr('schedules.name') }} <input name="name" [(ngModel)]="f.name" maxlength="60" required /></label>
           <div class="grid">
-            <label>Einheit <input name="unit" [(ngModel)]="f.unit" maxlength="20" placeholder="z. B. mg/l" /></label>
-            <label>Nachkommastellen <input name="dec" inputmode="numeric" [(ngModel)]="f.decimals" /></label>
-            <label>Zielwert <input name="target" inputmode="decimal" [(ngModel)]="f.target" placeholder="optional" /></label>
-            <label>Akzeptabel von <input name="min" inputmode="decimal" [(ngModel)]="f.min" /></label>
-            <label>Akzeptabel bis <input name="max" inputmode="decimal" [(ngModel)]="f.max" /></label>
-            <label>Messen alle (Tage) <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" placeholder="leer = keine Erinnerung" /></label>
+            <label>{{ tr('settings.einheit') }} <input name="unit" [(ngModel)]="f.unit" maxlength="20" [placeholder]="tr('water_params.z_b_mg_l')" /></label>
+            <label>{{ tr('water_params.nachkommastellen') }} <input name="dec" inputmode="numeric" [(ngModel)]="f.decimals" /></label>
+            <label>{{ tr('water_params.zielwert') }} <input name="target" inputmode="decimal" [(ngModel)]="f.target" [placeholder]="tr('water_params.optional')" /></label>
+            <label>{{ tr('water_params.akzeptabel_von') }} <input name="min" inputmode="decimal" [(ngModel)]="f.min" /></label>
+            <label>{{ tr('water_params.akzeptabel_bis') }} <input name="max" inputmode="decimal" [(ngModel)]="f.max" /></label>
+            <label>{{ tr('water_params.messen_alle_tage') }} <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" [placeholder]="tr('water_params.leer_keine_erinnerung')" /></label>
           </div>
-          <label class="check"><input type="checkbox" name="en" [(ngModel)]="f.enabled" /> Aktiv (in der Übersicht und beim Eintragen anzeigen)</label>
+          <label class="check"><input type="checkbox" name="en" [(ngModel)]="f.enabled" /> {{ tr('water_params.aktiv_in_der_uebersicht') }}</label>
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
-            <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
-            <button class="btn ghost" type="button" (click)="form.set(null)">Abbrechen</button>
+            <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
+            <button class="btn ghost" type="button" (click)="form.set(null)">{{ tr('control.abbrechen') }}</button>
             @if (f.key) {
               @if (confirmDelete()) {
-                <button class="link danger" type="button" (click)="remove(f.key)">Wirklich entfernen</button>
+                <button class="link danger" type="button" (click)="remove(f.key)">{{ tr('settings.wirklich_entfernen') }}</button>
               } @else {
-                <button class="link danger" type="button" (click)="confirmDelete.set(true)">Entfernen</button>
+                <button class="link danger" type="button" (click)="confirmDelete.set(true)">{{ tr('schedules.entfernen') }}</button>
               }
             }
           </div>
-          @if (confirmDelete()) { <p class="muted small">Gespeicherte Messwerte bleiben in der InfluxDB erhalten. Ausblenden (Aktiv abwählen) ist meist die bessere Wahl.</p> }
+          @if (confirmDelete()) { <p class="muted small">{{ tr('water_params.gespeicherte_messwerte_bleiben_in') }}</p> }
         </form>
       }
     </ng-template>
@@ -93,6 +94,7 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
   `,
 })
 export class WaterParams implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private reminderStore = inject(ReminderStore);
   params = signal<WaterParam[]>([]);
@@ -106,12 +108,12 @@ export class WaterParams implements OnInit {
 
   private load() {
     this.reminderStore.load();
-    this.api.waterParams().subscribe({ next: (p) => this.params.set(p), error: () => this.error.set('Die Parameter konnten nicht geladen werden.') });
+    this.api.waterParams().subscribe({ next: (p) => this.params.set(p), error: () => this.error.set(tl('water_params.die_parameter_konnten_nicht')) });
   }
 
   summary(p: WaterParam) {
     const t = targetText(p) || 'kein Sollbereich';
-    return `${t} · ${p.interval_days ? `messen alle ${p.interval_days} Tage` : 'keine Erinnerung'}${p.enabled ? '' : ' · ausgeblendet'}`;
+    return `${t} · ${p.interval_days ? tl('wp.every', { n: p.interval_days }) : tl('wp.noremind')}${p.enabled ? '' : tl('wp.hidden')}`;
   }
 
   create() {
@@ -129,22 +131,22 @@ export class WaterParams implements OnInit {
     const f = this.form();
     if (!f) return;
     const tv = parseNum(f.target), dec = parseNum(f.decimals), lo = parseNum(f.min), hi = parseNum(f.max), iv = parseNum(f.interval);
-    if (!f.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
-    if (dec === null || !Number.isInteger(dec) || dec < 0 || dec > 4) { this.formError.set('Nachkommastellen: ganze Zahl von 0 bis 4.'); return; }
-    if (f.target.trim() && tv === null) { this.formError.set('Der Zielwert muss eine Zahl sein.'); return; }
-    if (f.min.trim() && lo === null || f.max.trim() && hi === null) { this.formError.set('Der Sollbereich muss aus Zahlen bestehen.'); return; }
-    if (lo !== null && hi !== null && hi < lo) { this.formError.set('„Soll bis“ darf nicht kleiner sein als „Soll von“.'); return; }
-    if (f.interval.trim() && (iv === null || !Number.isInteger(iv) || iv < 1 || iv > 365)) { this.formError.set('Intervall: ganze Zahl von 1 bis 365 Tagen oder leer.'); return; }
+    if (!f.name.trim()) { this.formError.set(tl('schedules.bitte_einen_namen_eingeben')); return; }
+    if (dec === null || !Number.isInteger(dec) || dec < 0 || dec > 4) { this.formError.set(tl('water_params.nachkommastellen_ganze_zahl_von')); return; }
+    if (f.target.trim() && tv === null) { this.formError.set(tl('water_params.der_zielwert_muss_eine')); return; }
+    if (f.min.trim() && lo === null || f.max.trim() && hi === null) { this.formError.set(tl('water_params.der_sollbereich_muss_aus')); return; }
+    if (lo !== null && hi !== null && hi < lo) { this.formError.set(tl('water_params.soll_bis_darf_nicht')); return; }
+    if (f.interval.trim() && (iv === null || !Number.isInteger(iv) || iv < 1 || iv > 365)) { this.formError.set(tl('water_params.intervall_ganze_zahl_von')); return; }
     const body: ParamDraft = { name: f.name.trim(), unit: f.unit.trim(), decimals: dec, target_value: tv, target_min: lo, target_max: hi, interval_days: iv, enabled: f.enabled };
     this.saving.set(true);
     const req = f.key ? this.api.updateParam(f.key, body) : this.api.createParam(body);
     req.subscribe({
       next: () => { this.saving.set(false); this.form.set(null); this.load(); },
-      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },
     });
   }
 
   remove(key: string) {
-    this.api.deleteParam(key).subscribe({ next: () => { this.form.set(null); this.load(); }, error: () => this.formError.set('Entfernen fehlgeschlagen.') });
+    this.api.deleteParam(key).subscribe({ next: () => { this.form.set(null); this.load(); }, error: () => this.formError.set(tl('water_params.entfernen_fehlgeschlagen')) });
   }
 }

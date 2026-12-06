@@ -1,4 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
+import { dtf, locale, t, tl } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -6,7 +7,7 @@ import { PumpSchedulesCard } from '../ui/pump-schedules';
 import { ApiService, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const tm = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 interface Draft extends ScheduleDraft { id?: number }
@@ -15,14 +16,14 @@ interface Draft extends ScheduleDraft { id?: number }
   selector: 'app-schedules',
   imports: [FormsModule, NgTemplateOutlet, RouterLink, PumpSchedulesCard],
   template: `
-    <h1>Zeitpläne</h1>
+    <h1>{{ tr('control.zeitplaene') }}</h1>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     @if (loaded()) {
       @if (sun(); as su) {
-        <p class="muted sun">Heute: Sonnenaufgang {{ su.sunrise }} Uhr · Sonnenuntergang {{ su.sunset }} Uhr</p>
+        <p class="muted sun">{{ tr('schedules.heute_sonnenaufgang_uhr_sonnenuntergang', {p0: (su.sunrise), p1: (su.sunset)}) }}</p>
       } @else {
-        <p class="muted sun">Für Zeiten nach Sonnenauf- und -untergang den Standort eintragen: <a routerLink="/einstellungen">Einstellungen</a> &gt; Allgemein.</p>
+        <p class="muted sun">{{ tr('schedules.fuer_zeiten_nach_sonnenauf') }} <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a> {{ tr('schedules.gt_allgemein') }}</p>
       }
     }
 
@@ -39,14 +40,14 @@ interface Draft extends ScheduleDraft { id?: number }
           }
           <b class="now" [style.left.%]="dev.now_min / 14.4"></b>
         </div>
-        <div class="ticks"><span>0</span><span>6</span><span>12</span><span>18</span><span>24 Uhr</span></div>
+        <div class="ticks"><span>0</span><span>6</span><span>12</span><span>18</span><span>{{ tr('schedules.24_uhr') }}</span></div>
 
         <p class="muted info">
-          @if (!dev.has_active) { Kein aktiver Zeitplan. Das Gerät wird nur von Hand geschaltet. }
+          @if (!dev.has_active) { {{ tr('schedules.kein_aktiver_zeitplan_das') }} }
           @else {
-            Heute: {{ todayText(dev) }}.
-            @if (dev.next_change) { Nächster Schaltpunkt: {{ dev.next_state ? 'ein' : 'aus' }} {{ when(dev.next_change) }}. }
-            @if (dev.override) { <b>Manuell übersteuert</b> bis zum nächsten Schaltpunkt. }
+            {{ tr('schedules.heute', {p0: (todayText(dev))}) }}
+            @if (dev.next_change) { {{ tr('schedules.naechster_schaltpunkt', {p0: (dev.next_state ? 'ein' : 'aus'), p1: (when(dev.next_change))}) }} }
+            @if (dev.override) { <b>{{ tr('schedules.manuell_uebersteuert') }}</b> {{ tr('schedules.bis_zum_naechsten_schaltpunkt') }} }
           }
         </p>
 
@@ -65,12 +66,12 @@ interface Draft extends ScheduleDraft { id?: number }
                           (click)="toggle(s)"><span class="knob"></span></button>
                 </div>
                 <div class="actions">
-                  <button type="button" class="link" (click)="edit(s)">Bearbeiten</button>
+                  <button type="button" class="link" (click)="edit(s)">{{ tr('schedules.bearbeiten') }}</button>
                   @if (deleting() === s.id) {
-                    <button type="button" class="link danger" (click)="remove(s)">Wirklich löschen</button>
-                    <button type="button" class="link" (click)="deleting.set(null)">Abbrechen</button>
+                    <button type="button" class="link danger" (click)="remove(s)">{{ tr('schedules.wirklich_loeschen') }}</button>
+                    <button type="button" class="link" (click)="deleting.set(null)">{{ tr('control.abbrechen') }}</button>
                   } @else {
-                    <button type="button" class="link" (click)="deleting.set(s.id)">Löschen</button>
+                    <button type="button" class="link" (click)="deleting.set(s.id)">{{ tr('schedules.loeschen') }}</button>
                   }
                 </div>
               }
@@ -79,13 +80,13 @@ interface Draft extends ScheduleDraft { id?: number }
         </ul>
 
         @if (!draft()) {
-          <button type="button" class="btn add" (click)="create(dev.key)">Zeitplan hinzufügen</button>
+          <button type="button" class="btn add" (click)="create(dev.key)">{{ tr('schedules.zeitplan_hinzufuegen') }}</button>
         } @else if (draft()?.id === undefined && draft()?.device === dev.key) {
           <ng-container *ngTemplateOutlet="editor" />
         }
       </section>
     } @empty {
-      @if (loaded()) { <p class="card muted">Kein Gerät ist für Zeitpläne vorgesehen. In der config.yaml bei dem Gerät <code>schedulable: true</code> setzen.</p> }
+      @if (loaded()) { <p class="card muted">{{ tr('schedules.kein_geraet_ist_fuer') }} <code>{{ tr('schedules.schedulable_true') }}</code> {{ tr('schedules.setzen') }}</p> }
     }
 
     <app-pump-schedules />
@@ -93,17 +94,17 @@ interface Draft extends ScheduleDraft { id?: number }
     <ng-template #editor>
       @if (draft(); as d) {
         <form class="editor" (ngSubmit)="save()">
-          <label>Name <input name="name" [(ngModel)]="d.name" maxlength="80" required /></label>
+          <label>{{ tr('schedules.name') }} <input name="name" [(ngModel)]="d.name" maxlength="80" required /></label>
 
-          <div class="days" role="group" aria-label="Wochentage">
+          <div class="days" role="group" [attr.aria-label]="tr('schedules.wochentage')">
             @for (n of dayNames; track n; let i = $index) {
               <button type="button" [class.on]="d.days.includes(i)" (click)="toggleDay(d, i)">{{ n }}</button>
             }
           </div>
           <div class="presets">
-            <button type="button" class="link" (click)="d.days = [0,1,2,3,4,5,6]">Täglich</button>
-            <button type="button" class="link" (click)="d.days = [0,1,2,3,4]">Mo–Fr</button>
-            <button type="button" class="link" (click)="d.days = [5,6]">Wochenende</button>
+            <button type="button" class="link" (click)="d.days = [0,1,2,3,4,5,6]">{{ tr('schedules.taeglich') }}</button>
+            <button type="button" class="link" (click)="d.days = [0,1,2,3,4]">{{ tr('schedules.mo_fr') }}</button>
+            <button type="button" class="link" (click)="d.days = [5,6]">{{ tr('schedules.wochenende') }}</button>
           </div>
 
           @for (sl of d.slots; track $index; let i = $index) {
@@ -112,52 +113,52 @@ interface Draft extends ScheduleDraft { id?: number }
               @let sunE = locationSet() || sl.end_mode !== 'fixed';
               <div class="tfield">
                 @if (sunS) {
-                  <label>Ein
-                    <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" aria-label="Einschaltzeit-Art">
-                      <option value="fixed">Uhrzeit</option>
-                      @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
-                      @if (locationSet() || sl.start_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                  <label>{{ tr('schedules.ein') }}
+                    <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" [attr.aria-label]="tr('schedules.einschaltzeit_art')">
+                      <option value="fixed">{{ tr('schedules.uhrzeit') }}</option>
+                      @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">{{ tr('schedules.sonnenaufgang') }}</option> }
+                      @if (locationSet() || sl.start_mode === 'sunset') { <option value="sunset">{{ tr('schedules.sonnenuntergang') }}</option> }
                     </select>
                   </label>
                 }
                 @if (sl.start_mode === 'fixed') {
-                  <label>{{ sunS ? 'Uhrzeit' : 'Ein' }} <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
+                  <label>{{ sunS ? tr('schedules.uhrzeit') : 'Ein' }} <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
                 } @else {
-                  <label class="off">Versatz in Minuten <input type="number" step="5" inputmode="numeric" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
+                  <label class="off">{{ tr('schedules.versatz_in_minuten') }} <input type="number" step="5" inputmode="numeric" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
                 }
               </div>
               <div class="tfield">
                 @if (sunE) {
-                  <label>Aus
-                    <select [name]="'em' + i" [(ngModel)]="sl.end_mode" aria-label="Ausschaltzeit-Art">
-                      <option value="fixed">Uhrzeit</option>
-                      @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">Sonnenaufgang</option> }
-                      @if (locationSet() || sl.end_mode === 'sunset') { <option value="sunset">Sonnenuntergang</option> }
+                  <label>{{ tr('schedules.aus') }}
+                    <select [name]="'em' + i" [(ngModel)]="sl.end_mode" [attr.aria-label]="tr('schedules.ausschaltzeit_art')">
+                      <option value="fixed">{{ tr('schedules.uhrzeit') }}</option>
+                      @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">{{ tr('schedules.sonnenaufgang') }}</option> }
+                      @if (locationSet() || sl.end_mode === 'sunset') { <option value="sunset">{{ tr('schedules.sonnenuntergang') }}</option> }
                     </select>
                   </label>
                 }
                 @if (sl.end_mode === 'fixed') {
-                  <label>{{ sunE ? 'Uhrzeit' : 'Aus' }} <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
+                  <label>{{ sunE ? tr('schedules.uhrzeit') : 'Aus' }} <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
                 } @else {
-                  <label class="off">Versatz in Minuten <input type="number" step="5" inputmode="numeric" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
+                  <label class="off">{{ tr('schedules.versatz_in_minuten') }} <input type="number" step="5" inputmode="numeric" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
                 }
               </div>
               @if (d.slots.length > 1 || (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start)) {
                 <div class="slotfoot">
-                  @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">über Mitternacht</span> }
-                  @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" aria-label="Zeitfenster entfernen">Entfernen</button> }
+                  @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">{{ tr('schedules.ueber_mitternacht') }}</span> }
+                  @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" [attr.aria-label]="tr('schedules.zeitfenster_entfernen')">{{ tr('schedules.entfernen') }}</button> }
                 </div>
               }
             </div>
           }
           @if (d.slots.length < 6) {
-            <button type="button" class="link" (click)="d.slots.push(newSlot('16:00', '21:00'))">+ Zeitfenster hinzufügen</button>
+            <button type="button" class="link" (click)="d.slots.push(newSlot('16:00', '21:00'))">{{ tr('schedules.zeitfenster_hinzufuegen') }}</button>
           }
 
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
-            <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
-            <button class="btn ghost" type="button" (click)="draft.set(null)">Abbrechen</button>
+            <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
+            <button class="btn ghost" type="button" (click)="draft.set(null)">{{ tr('control.abbrechen') }}</button>
           </div>
         </form>
       }
@@ -220,6 +221,7 @@ interface Draft extends ScheduleDraft { id?: number }
   `,
 })
 export class SchedulesPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   devices = signal<ScheduleDevice[]>([]);
   loaded = signal(false);
@@ -237,7 +239,7 @@ export class SchedulesPage implements OnInit {
   load() {
     this.api.schedules().subscribe({
       next: (r) => { this.devices.set(r.devices); this.locationSet.set(r.location_set); this.sun.set(r.sun); this.loaded.set(true); this.error.set(''); },
-      error: () => this.error.set('Die Zeitpläne konnten nicht geladen werden.'),
+      error: () => this.error.set(tl('schedules.die_zeitplaene_konnten_nicht')),
     });
   }
 
@@ -247,7 +249,7 @@ export class SchedulesPage implements OnInit {
 
   create(device: string) {
     this.formError.set('');
-    this.draft.set({ device, name: 'Neuer Zeitplan', enabled: true, days: [0, 1, 2, 3, 4, 5, 6], slots: [this.newSlot('08:00', '12:00')] });
+    this.draft.set({ device, name: tl('schedules.neuer_zeitplan'), enabled: true, days: [0, 1, 2, 3, 4, 5, 6], slots: [this.newSlot('08:00', '12:00')] });
   }
 
   edit(s: Schedule) {
@@ -262,34 +264,34 @@ export class SchedulesPage implements OnInit {
   save() {
     const d = this.draft();
     if (!d) return;
-    if (!d.name.trim()) { this.formError.set('Bitte einen Namen eingeben.'); return; }
-    if (!d.days.length) { this.formError.set('Bitte mindestens einen Wochentag wählen.'); return; }
+    if (!d.name.trim()) { this.formError.set(tl('schedules.bitte_einen_namen_eingeben')); return; }
+    if (!d.days.length) { this.formError.set(tl('schedules.bitte_mindestens_einen_wochentag')); return; }
     const bad = d.slots.some((s) => (s.start_mode === 'fixed' && !s.start) || (s.end_mode === 'fixed' && !s.end)
       || (s.start_mode === 'fixed' && s.end_mode === 'fixed' && s.start === s.end));
-    if (bad) { this.formError.set('Jedes Zeitfenster braucht eine Ein- und eine Aus-Zeit, die nicht gleich sind.'); return; }
+    if (bad) { this.formError.set(tl('schedules.jedes_zeitfenster_braucht_eine')); return; }
     d.slots = d.slots.map((s) => ({ ...s, start_offset: Math.round(Number(s.start_offset) || 0), end_offset: Math.round(Number(s.end_offset) || 0) }));
     const { id, ...body } = d;
     this.saving.set(true);
     const req = id === undefined ? this.api.createSchedule(body) : this.api.updateSchedule(id, body);
     req.subscribe({
       next: () => { this.saving.set(false); this.draft.set(null); this.load(); },
-      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },
     });
   }
 
   toggle(s: Schedule) {
     const { id, ...body } = s;
-    this.api.updateSchedule(id, { ...body, enabled: !s.enabled }).subscribe({ next: () => this.load(), error: () => this.error.set('Änderung fehlgeschlagen.') });
+    this.api.updateSchedule(id, { ...body, enabled: !s.enabled }).subscribe({ next: () => this.load(), error: () => this.error.set(tl('schedules.aenderung_fehlgeschlagen')) });
   }
 
   remove(s: Schedule) {
     this.deleting.set(null);
-    this.api.deleteSchedule(s.id).subscribe({ next: () => this.load(), error: () => this.error.set('Löschen fehlgeschlagen.') });
+    this.api.deleteSchedule(s.id).subscribe({ next: () => this.load(), error: () => this.error.set(tl('schedules.loeschen_fehlgeschlagen')) });
   }
 
   daysText(days: number[]) {
     const d = [...days].sort();
-    if (d.length === 7) return 'Täglich';
+    if (d.length === 7) return tl('schedules.taeglich');
     if (d.join() === '0,1,2,3,4') return 'Mo–Fr';
     if (d.join() === '5,6') return 'Wochenende';
     return d.map((i) => DAYS[i]).join(', ');
@@ -301,12 +303,12 @@ export class SchedulesPage implements OnInit {
   }
   slotsText(s: Schedule) { return s.slots.map((x) => `${this.timeText(x.start_mode, x.start, x.start_offset)} – ${this.timeText(x.end_mode, x.end, x.end_offset)}`).join(' · '); }
   todayText(dev: ScheduleDevice) {
-    return dev.today.length ? dev.today.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ') : 'nicht eingeschaltet';
+    return dev.today.length ? dev.today.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ') : tl('schedules.nicht_eingeschaltet');
   }
   when(ms: number) {
     const t = new Date(ms);
     return t.toDateString() === new Date().toDateString()
-      ? `um ${tm.format(t)}`
-      : `am ${t.toLocaleDateString('de-DE', { weekday: 'long' })} um ${tm.format(t)}`;
+      ? tl('when.today_at', { t: tm.format(t) })
+      : tl('when.day_at_long', { d: t.toLocaleDateString(locale(), { weekday: 'long' }), t: tm.format(t) });
   }
 }

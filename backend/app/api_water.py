@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 import logging
@@ -20,7 +21,8 @@ from .water import get_store, reminder, value_status
 log = logging.getLogger("aquarium.water")
 router = APIRouter(prefix="/api/water", dependencies=[Depends(auth.require_auth)])
 RANGES = {"30d": timedelta(days=30), "90d": timedelta(days=90), "1y": timedelta(days=365), "all": timedelta(days=1095)}
-INFLUX_ERR = "Die Wasserwerte konnten nicht aus der InfluxDB gelesen/geschrieben werden (Bucket, Token mit Schreibrecht prüfen)."
+def _influx_err() -> str:
+    return _("Die Wasserwerte konnten nicht aus der InfluxDB gelesen/geschrieben werden (Bucket, Token mit Schreibrecht prüfen).")
 
 
 def _ms(dt: datetime) -> int:
@@ -36,7 +38,7 @@ async def _store(fn, *args):
         return await asyncio.to_thread(fn, *args)
     except Exception:  # noqa: BLE001
         log.exception("InfluxDB-Zugriff für Wasserwerte fehlgeschlagen")
-        raise HTTPException(502, INFLUX_ERR)
+        raise HTTPException(502, _influx_err())
 
 
 # ----------------------------------------------------------- Parameter
@@ -55,7 +57,7 @@ class ParamIn(BaseModel):
     def _range(cls, v, info):
         lo = info.data.get("target_min")
         if v is not None and lo is not None and v < lo:
-            raise ValueError("Maximum darf nicht kleiner als das Minimum sein")
+            raise ValueError(_("Maximum darf nicht kleiner als das Minimum sein"))
         return v
 
 
@@ -109,7 +111,7 @@ def update_param(key: str, body: ParamIn):
     with session() as s:
         p = s.scalars(select(WaterParameter).where(WaterParameter.key == key)).first()
         if not p:
-            raise HTTPException(404, "Parameter nicht gefunden")
+            raise HTTPException(404, _("Parameter nicht gefunden"))
         for k, v in body.model_dump().items():
             setattr(p, k, v)
         return _param_out(p, None)
@@ -121,7 +123,7 @@ def delete_param(key: str):
     with session() as s:
         p = s.scalars(select(WaterParameter).where(WaterParameter.key == key)).first()
         if not p:
-            raise HTTPException(404, "Parameter nicht gefunden")
+            raise HTTPException(404, _("Parameter nicht gefunden"))
         s.delete(p)
 
 
@@ -139,13 +141,13 @@ class ValueEdit(BaseModel):
 def _check_time(t: int | None) -> datetime:
     when = _from_ms(t) if t else datetime.now(timezone.utc)
     if when > datetime.now(timezone.utc) + timedelta(minutes=5):
-        raise HTTPException(400, "Der Zeitpunkt liegt in der Zukunft.")
+        raise HTTPException(400, _("Der Zeitpunkt liegt in der Zukunft."))
     return when
 
 
 def _check_value(v: float) -> float:
     if not math.isfinite(v) or abs(v) > 1_000_000:
-        raise HTTPException(400, "Ungültiger Zahlenwert.")
+        raise HTTPException(400, _("Ungültiger Zahlenwert."))
     return v
 
 
@@ -155,7 +157,7 @@ async def add_values(body: ValuesIn):
     known = {p.key for p in await asyncio.to_thread(_load_params)}
     unknown = [k for k in body.values if k not in known]
     if unknown:
-        raise HTTPException(400, f"Unbekannter Parameter: {', '.join(unknown)}")
+        raise HTTPException(400, _("Unbekannter Parameter: {p}", p=", ".join(unknown)))
     await _store(get_store().write, {k: _check_value(v) for k, v in body.values.items()}, when)
     return {"saved": len(body.values), "t": int(when.timestamp() * 1000)}
 
@@ -177,10 +179,10 @@ async def delete_value(key: str, t: int):
 @router.get("/values/{key}")
 async def values(key: str, range: str = "90d"):
     if range not in RANGES:
-        raise HTTPException(400, f"Unbekannter Bereich. Erlaubt: {', '.join(RANGES)}")
+        raise HTTPException(400, _("Unbekannter Bereich. Erlaubt: {r}", r=", ".join(RANGES)))
     params = {p.key: p for p in await asyncio.to_thread(_load_params)}
     if key not in params:
-        raise HTTPException(404, "Parameter nicht gefunden")
+        raise HTTPException(404, _("Parameter nicht gefunden"))
     now = datetime.now(timezone.utc)
     pts = await _store(get_store().series, key, now - RANGES[range], now)
     vals = [v for _, v in pts]
@@ -262,7 +264,7 @@ def delete_change(cid: int):
     with session() as s:
         row = s.get(WaterChange, cid)
         if not row:
-            raise HTTPException(404, "Eintrag nicht gefunden")
+            raise HTTPException(404, _("Eintrag nicht gefunden"))
         s.delete(row)
 
 
@@ -306,15 +308,15 @@ async def reminders():
             if st in ("warn", "alarm"):
                 lo, hi, d = p.target_min, p.target_max, p.decimals
                 rng = (f"{_fmt(lo, d)}–{_fmt(hi, d)}" if lo is not None and hi is not None and hi > lo
-                       else f"bis {_fmt(hi, d)}" if hi is not None else f"ab {_fmt(lo, d)}")  # type: ignore[arg-type]
-                alerts.append({"level": st, "text": f"{p.name} {_fmt(last[1], d)} {p.unit}".strip() + f" liegt außerhalb des Sollbereichs ({rng})."})
+                       else _("bis {v}", v=_fmt(hi, d)) if hi is not None else _("ab {v}", v=_fmt(lo, d)))  # type: ignore[arg-type]
+                alerts.append({"level": st, "text": _("{what} liegt außerhalb des Sollbereichs ({rng}).", what=f"{p.name} {_fmt(last[1], d)} {p.unit}".strip(), rng=rng)})
 
     with session() as s:
         row = s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(1)).first()
     interval = int(get_setting("water_change_interval_days"))
     r = reminder(_ms(row.time) if row else None, interval, now_ms)
     if r:
-        items.append({"kind": "water_change", "key": "water_change", "name": "Wasserwechsel",
+        items.append({"kind": "water_change", "key": "water_change", "name": _("Wasserwechsel"),
                       "last": _ms(row.time) if row else None, "interval_days": interval, **r})
 
     items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))

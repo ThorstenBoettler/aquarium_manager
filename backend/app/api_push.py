@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 
@@ -59,8 +60,8 @@ def unsubscribe(body: EndpointIn):
 @router.post("/test")
 async def test():
     if not await asyncio.to_thread(push.subscription_count):
-        raise HTTPException(400, "Auf keinem Gerät sind Benachrichtigungen aktiviert.")
+        raise HTTPException(400, _("Auf keinem Gerät sind Benachrichtigungen aktiviert."))
     sent = await push.send_all("Aquarium", "Testnachricht: Benachrichtigungen funktionieren.", tag="test")
     if not sent:
-        raise HTTPException(502, "Die Nachricht konnte nicht zugestellt werden (Push-Dienst nicht erreichbar oder Abo ungültig).")
+        raise HTTPException(502, _("Die Nachricht konnte nicht zugestellt werden (Push-Dienst nicht erreichbar oder Abo ungültig)."))
     return {"sent": sent}

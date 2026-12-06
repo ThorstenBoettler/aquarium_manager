@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 import logging
@@ -38,21 +39,21 @@ def _errors(e: ValidationError) -> list[str]:
 
 def _check(section: str, value: dict | None) -> object:
     if section not in SECTIONS:
-        raise HTTPException(404, "Unbekannter Abschnitt")
+        raise HTTPException(404, _("Unbekannter Abschnitt"))
     if value is None and section not in ("pump", "feeding", "waterchange"):
-        raise HTTPException(422, "Dieser Abschnitt darf nicht leer sein.")
+        raise HTTPException(422, _("Dieser Abschnitt darf nicht leer sein."))
     if section == "devices":
         bad = [k for k in (value or {}) if not KEY_RE.match(k)]
         if bad:
-            raise HTTPException(422, f"Ungültiger Geräte-Schlüssel: {', '.join(bad)} (nur a-z, 0-9 und _, mit Buchstabe beginnen)")
+            raise HTTPException(422, _("Ungültiger Geräte-Schlüssel: {k} (nur a-z, 0-9 und _, mit Buchstabe beginnen)", k=", ".join(bad)))
     try:
         cand = build_config({**read_overrides(), section: value})
     except ValidationError as e:
         raise HTTPException(422, detail=_errors(e))
     if cand.failsafe.enabled and cand.failsafe.device not in cand.devices:
-        raise HTTPException(422, f"failsafe.device: Gerät „{cand.failsafe.device}“ existiert nicht in den Geräten.")
+        raise HTTPException(422, _("failsafe.device: Gerät „{d}“ existiert nicht in den Geräten.", d=cand.failsafe.device))
     if cand.failsafe.release_temp >= cand.failsafe.max_temp:
-        raise HTTPException(422, "failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“.")
+        raise HTTPException(422, _("failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“."))
     return cand
 
 
@@ -91,7 +92,7 @@ def put_section(section: str, body: SectionIn):
 @router.delete("/settings/{section}")
 def reset_section(section: str):
     if section not in SECTIONS:
-        raise HTTPException(404, "Unbekannter Abschnitt")
+        raise HTTPException(404, _("Unbekannter Abschnitt"))
     write_override(section, None, reset=True)
     return {"ok": True, "restart_required": _apply_hot(section)}
 
@@ -114,11 +115,11 @@ async def test_state(body: StateTest):
     try:
         states, reachable = await get_controls().io.get_many([body.id.strip()])
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"ioBroker nicht erreichbar ({type(e).__name__})"}
+        return {"ok": False, "error": _("ioBroker nicht erreichbar ({e})", e=type(e).__name__)}
     if not reachable:
-        return {"ok": False, "error": "ioBroker nicht erreichbar"}
+        return {"ok": False, "error": _("ioBroker nicht erreichbar")}
     st = states.get(body.id.strip())
-    return {"ok": True, "value": st.get("val")} if st else {"ok": False, "error": "Datenpunkt nicht gefunden"}
+    return {"ok": True, "value": st.get("val")} if st else {"ok": False, "error": _("Datenpunkt nicht gefunden")}
 
 
 @router.post("/settings/test-series")
@@ -131,9 +132,9 @@ async def test_series(body: SeriesTest):
     try:
         res = await asyncio.to_thread(last_value, MeterCfg(measurement=body.measurement.strip(), bucket=body.bucket or None, field=body.field or "value"))
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": f"InfluxDB-Abfrage fehlgeschlagen ({type(e).__name__})"}
+        return {"ok": False, "error": _("InfluxDB-Abfrage fehlgeschlagen ({e})", e=type(e).__name__)}
     if not res:
-        return {"ok": False, "error": "Keine Werte in den letzten 30 Tagen (Bucket, Measurement oder Field prüfen)"}
+        return {"ok": False, "error": _("Keine Werte in den letzten 30 Tagen (Bucket, Measurement oder Field prüfen)")}
     return {"ok": True, "value": round(res[0], 3), "age_min": int((time.time() * 1000 - res[1]) / 60000)}
 
 

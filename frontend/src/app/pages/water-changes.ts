@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService, SaltPlan, WaterChange, WaterChanges, fmt, fmtEur } from '../core/api';
@@ -6,7 +7,7 @@ import { ago, parseNum, remText, toLocalInput } from '../core/format';
 import { ControlStore } from '../core/controls';
 import { ReminderStore } from '../core/reminders';
 
-const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-water-changes',
@@ -16,14 +17,14 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
 
     @if (store.data()?.waterchange; as wc) {
       <section class="card mode" [class.active]="wc.active">
-        <h2>Wasserwechsel-Modus</h2>
+        <h2>{{ tr('settings.wasserwechsel_modus') }}</h2>
         @if (wc.active) {
-          <p class="running">Läuft seit {{ elapsed(wc.since) }}</p>
-          <p class="muted small">Der Modus endet nicht von selbst. Nach dem Wasserwechsel hier beenden.</p>
-          <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">Wasserwechsel beenden</button>
+          <p class="running">{{ tr('water_changes.laeuft_seit', {p0: (elapsed(wc.since))}) }}</p>
+          <p class="muted small">{{ tr('water_changes.der_modus_endet_nicht') }}</p>
+          <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">{{ tr('water_changes.wasserwechsel_beenden') }}</button>
         } @else {
-          <p class="muted small">Startet den Wasserwechsel-Modus in ioBroker. Die Menge trägst du unten separat ein.</p>
-          <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">Wasserwechsel starten</button>
+          <p class="muted small">{{ tr('water_changes.startet_den_wasserwechsel_modus') }}</p>
+          <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">{{ tr('water_changes.wasserwechsel_starten') }}</button>
         }
         @if (store.error()) { <p class="err" role="alert">{{ store.error() }}</p> }
       </section>
@@ -32,81 +33,81 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
     @if (data(); as d) {
       <section class="card status" [attr.data-state]="d.reminder?.state">
         @if (d.changes[0]; as last) {
-          <strong>Letzter Wasserwechsel: {{ ago(last.t) }}</strong>
+          <strong>{{ tr('water_changes.letzter_wasserwechsel', {p0: (ago(last.t))}) }}</strong>
           <span class="muted">{{ amount(last) }}</span>
         } @else {
-          <strong>Noch kein Wasserwechsel eingetragen</strong>
+          <strong>{{ tr('water_changes.noch_kein_wasserwechsel_eingetragen') }}</strong>
         }
         @if (rem(); as r) { <span class="rem">{{ r }}</span> }
       </section>
 
       <form class="card form" (ngSubmit)="save()">
-        <h2>Wasserwechsel eintragen</h2>
-        <label class="when">Zeitpunkt <input type="datetime-local" name="when" [(ngModel)]="time" /></label>
+        <h2>{{ tr('water_changes.wasserwechsel_eintragen') }}</h2>
+        <label class="when">{{ tr('water_changes.zeitpunkt') }} <input type="datetime-local" name="when" [(ngModel)]="time" /></label>
         <div class="row">
-          <label>Menge (Liter) <input inputmode="decimal" name="liters" autocomplete="off" [ngModel]="liters()" (ngModelChange)="onLiters($event, d.volume_l)" /></label>
-          <label>Anteil (%) <input inputmode="decimal" name="percent" autocomplete="off" [ngModel]="percent()" (ngModelChange)="onPercent($event, d.volume_l)" /></label>
+          <label>{{ tr('water_changes.menge_liter') }} <input inputmode="decimal" name="liters" autocomplete="off" [ngModel]="liters()" (ngModelChange)="onLiters($event, d.volume_l)" /></label>
+          <label>{{ tr('water_changes.anteil') }} <input inputmode="decimal" name="percent" autocomplete="off" [ngModel]="percent()" (ngModelChange)="onPercent($event, d.volume_l)" /></label>
         </div>
         @let fl = formLiters(d.volume_l);
         @if (fl) {
           @if (d.price_per_m3 !== null) {
-            <p class="cost">Wasserkosten dieses Wechsels: ca. {{ eur(fl / 1000 * d.price_per_m3) }} <span class="muted">({{ fmtN(fl, 0) }} l bei {{ eur(d.price_per_m3) }} pro m³ inkl. Abwasser)</span></p>
+            <p class="cost">{{ tr('water_changes.wasserkosten_dieses_wechsels_ca', {p0: (eur(fl / 1000 * d.price_per_m3))}) }} <span class="muted">{{ tr('water_changes.l_bei_pro_m', {p0: (fmtN(fl, 0)), p1: (eur(d.price_per_m3))}) }}</span></p>
           } @else {
-            <p class="muted small">Für die Wasserkosten den Wasserpreis unter Einstellungen &gt; Allgemein eintragen.</p>
+            <p class="muted small">{{ tr('water_changes.fuer_die_wasserkosten_den') }}</p>
           }
         }
-        @if (d.volume_l) { <p class="muted small">Beckeninhalt {{ fmtN(d.volume_l, 0) }} l: Liter und Prozent werden umgerechnet.</p> }
-        <label>Notiz <input name="note" maxlength="200" [(ngModel)]="note" placeholder="z. B. Wasseraufbereiter verwendet" /></label>
+        @if (d.volume_l) { <p class="muted small">{{ tr('water_changes.beckeninhalt_l_liter_und', {p0: (fmtN(d.volume_l, 0))}) }}</p> }
+        <label>{{ tr('water_changes.notiz') }} <input name="note" maxlength="200" [(ngModel)]="note" [placeholder]="tr('water_changes.z_b_wasseraufbereiter_verwendet')" /></label>
         @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
-        <button class="btn" type="submit" [disabled]="saving()">Speichern</button>
+        <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
       </form>
 
       <section class="card salt">
-        <h2>Mineralsalz berechnen</h2>
-        <p class="muted small">Berechnet, wie viel Salz nach dem Wasserwechsel nötig ist, damit die Härte wieder auf dem Zielwert liegt. Menge oben eingeben.</p>
+        <h2>{{ tr('water_changes.mineralsalz_berechnen') }}</h2>
+        <p class="muted small">{{ tr('water_changes.berechnet_wie_viel_salz') }}</p>
         <div class="fields">
-          <label>KH vor dem Wechsel <input type="number" step="any" inputmode="decimal" name="khb" [ngModel]="khBefore()" (ngModelChange)="khBefore.set($event); calcSoon()" /></label>
-          <label>Ziel-KH <input type="number" step="any" inputmode="decimal" name="kht" placeholder="wie vorher" [ngModel]="khTarget()" (ngModelChange)="khTarget.set($event); calcSoon()" /></label>
-          <label>GH vor dem Wechsel <input type="number" step="any" inputmode="decimal" name="ghb" [ngModel]="ghBefore()" (ngModelChange)="ghBefore.set($event); calcSoon()" /></label>
-          <label>Ziel-GH <input type="number" step="any" inputmode="decimal" name="ght" placeholder="wie vorher" [ngModel]="ghTarget()" (ngModelChange)="ghTarget.set($event); calcSoon()" /></label>
+          <label>{{ tr('water_changes.kh_vor_dem_wechsel') }} <input type="number" step="any" inputmode="decimal" name="khb" [ngModel]="khBefore()" (ngModelChange)="khBefore.set($event); calcSoon()" /></label>
+          <label>{{ tr('water_changes.ziel_kh') }} <input type="number" step="any" inputmode="decimal" name="kht" [placeholder]="tr('water_changes.wie_vorher')" [ngModel]="khTarget()" (ngModelChange)="khTarget.set($event); calcSoon()" /></label>
+          <label>{{ tr('water_changes.gh_vor_dem_wechsel') }} <input type="number" step="any" inputmode="decimal" name="ghb" [ngModel]="ghBefore()" (ngModelChange)="ghBefore.set($event); calcSoon()" /></label>
+          <label>{{ tr('water_changes.ziel_gh') }} <input type="number" step="any" inputmode="decimal" name="ght" [placeholder]="tr('water_changes.wie_vorher')" [ngModel]="ghTarget()" (ngModelChange)="ghTarget.set($event); calcSoon()" /></label>
         </div>
         @if (saltError()) { <p class="err" role="alert">{{ saltError() }}</p> }
         @if (plan(); as p) {
           @if (!p.ready) {
-            <p class="miss">Zum Berechnen fehlt noch: {{ p.missing.join(', ') }}. <a routerLink="/einstellungen">Einstellungen</a></p>
+            <p class="miss">{{ tr('water_changes.zum_berechnen_fehlt_noch', {p0: (p.missing.join(', '))}) }} <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
           } @else {
             <div class="results">
               @if (p.kh; as k) {
                 <div class="res main">
-                  <span class="muted">Für das KH-Ziel ({{ fmtN(k.target, 1) }} °dH)</span>
+                  <span class="muted">{{ tr('water_changes.fuer_das_kh_ziel', {p0: (fmtN(k.target, 1))}) }}</span>
                   <strong>{{ fmtN(k.grams, 1) }} g</strong>
-                  <span class="muted">KH: {{ fmtN(k.after_water, 1) }} nach dem Wechsel → {{ fmtN(k.after_salt, 1) }} °dH{{ k.gh_after !== undefined ? ' · GH danach ≈ ' + fmtN(k.gh_after, 1) : '' }}</span>
+                  <span class="muted">{{ tr('water_changes.kh_nach_dem_wechsel', {p0: (fmtN(k.after_water, 1)), p1: (fmtN(k.after_salt, 1)), p2: (k.gh_after !== undefined ? ' · GH danach ≈ ' + fmtN(k.gh_after, 1) : '')}) }}</span>
                 </div>
               }
               @if (p.gh; as g) {
                 <div class="res">
-                  <span class="muted">Für das GH-Ziel ({{ fmtN(g.target, 1) }} °dH)</span>
+                  <span class="muted">{{ tr('water_changes.fuer_das_gh_ziel', {p0: (fmtN(g.target, 1))}) }}</span>
                   <strong>{{ fmtN(g.grams, 1) }} g</strong>
-                  <span class="muted">GH: {{ fmtN(g.after_water, 1) }} nach dem Wechsel → {{ fmtN(g.after_salt, 1) }} °dH{{ g.kh_after !== undefined ? ' · KH danach ≈ ' + fmtN(g.kh_after, 1) : '' }}</span>
+                  <span class="muted">{{ tr('water_changes.gh_nach_dem_wechsel', {p0: (fmtN(g.after_water, 1)), p1: (fmtN(g.after_salt, 1)), p2: (g.kh_after !== undefined ? ' · KH danach ≈ ' + fmtN(g.kh_after, 1) : '')}) }}</span>
                 </div>
               }
             </div>
-            <p class="muted small">{{ p.product }} · Becken {{ fmtN(p.volume_l ?? 0, 0) }} l, Wechsel {{ fmtN(p.change_l ?? 0, 0) }} l. Das Salz erhöht KH und GH zugleich, richte dich nach dem Wert, der dir wichtiger ist. Nach dem Auffüllen messen und nachjustieren.</p>
+            <p class="muted small">{{ tr('water_changes.becken_l_wechsel_l', {p0: (p.product), p1: (fmtN(p.volume_l ?? 0, 0)), p2: (fmtN(p.change_l ?? 0, 0))}) }}</p>
           }
         }
       </section>
 
       <section class="card">
-        <h2>Erinnerung</h2>
+        <h2>{{ tr('water_changes.erinnerung') }}</h2>
         <div class="interval">
-          <label>Wasserwechsel alle (Tage) <input inputmode="numeric" name="iv" [(ngModel)]="interval" /></label>
-          <button class="btn ghost" type="button" (click)="saveInterval()">Übernehmen</button>
+          <label>{{ tr('water_changes.wasserwechsel_alle_tage') }} <input inputmode="numeric" name="iv" [(ngModel)]="interval" /></label>
+          <button class="btn ghost" type="button" (click)="saveInterval()">{{ tr('water_changes.uebernehmen') }}</button>
         </div>
       </section>
 
       <section class="card">
-        <h2>Verlauf</h2>
-        @if (d.changes.length === 0) { <p class="muted">Noch keine Einträge.</p> }
+        <h2>{{ tr('water_changes.verlauf') }}</h2>
+        @if (d.changes.length === 0) { <p class="muted">{{ tr('water_changes.noch_keine_eintraege') }}</p> }
         <ul>
           @for (c of d.changes; track c.id) {
             <li>
@@ -115,9 +116,9 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
                 <span class="muted">{{ amount(c) }}{{ c.cost !== null ? ' · ' + eur(c.cost) : '' }}{{ c.note ? ' · ' + c.note : '' }}</span>
               </div>
               @if (deleting() === c.id) {
-                <button type="button" class="link danger" (click)="remove(c)">Wirklich löschen</button>
+                <button type="button" class="link danger" (click)="remove(c)">{{ tr('schedules.wirklich_loeschen') }}</button>
               } @else {
-                <button type="button" class="link" (click)="deleting.set(c.id)">Löschen</button>
+                <button type="button" class="link" (click)="deleting.set(c.id)">{{ tr('schedules.loeschen') }}</button>
               }
             </li>
           }
@@ -169,6 +170,7 @@ const dt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', 
   `,
 })
 export class WaterChangesPage implements OnInit {
+  protected readonly tr = t;
   private api = inject(ApiService);
   private reminderStore = inject(ReminderStore);
   private destroyRef = inject(DestroyRef);
@@ -201,14 +203,14 @@ export class WaterChangesPage implements OnInit {
   elapsed(since: number | null) {
     if (!since) return 'unbekannter Zeit';
     const m = Math.max(0, Math.floor((Date.now() - since) / 60000));
-    return m < 60 ? `${m} Min.` : `${Math.floor(m / 60)} Std. ${m % 60} Min.`;
+    return m < 60 ? tl('wc.min', { m }) : tl('wc.h_min', { h: Math.floor(m / 60), m: m % 60 });
   }
 
   private load() {
     this.reminderStore.load();
     this.api.waterChanges().subscribe({
       next: (d) => { this.data.set(d); this.interval = String(d.interval_days); this.error.set(''); },
-      error: () => this.error.set('Die Wasserwechsel konnten nicht geladen werden.'),
+      error: () => this.error.set(tl('water_changes.die_wasserwechsel_konnten_nicht')),
     });
   }
 
@@ -232,15 +234,15 @@ export class WaterChangesPage implements OnInit {
         if (this.khBefore() === null && p.inputs?.kh_before != null) this.khBefore.set(p.inputs.kh_before);  // zuletzt gemessener Wert
         if (this.ghBefore() === null && p.inputs?.gh_before != null) this.ghBefore.set(p.inputs.gh_before);
       },
-      error: (e) => { this.plan.set(null); this.saltError.set(e.error?.detail ?? 'Berechnung fehlgeschlagen.'); },
+      error: (e) => { this.plan.set(null); this.saltError.set(e.error?.detail ?? tl('costs.berechnung_fehlgeschlagen')); },
     });
   }
 
   amount(c: WaterChange) {
     const parts: string[] = [];
-    if (c.liters !== null) parts.push(`${fmt(c.liters, c.liters % 1 ? 1 : 0)} Liter`);
+    if (c.liters !== null) parts.push(tl('wc.liter', { n: fmt(c.liters, c.liters % 1 ? 1 : 0) }));
     if (c.percent !== null) parts.push(`${fmt(c.percent, c.percent % 1 ? 1 : 0)} %`);
-    return parts.join(' / ') || 'Menge nicht angegeben';
+    return parts.join(' / ') || tl('water_changes.menge_nicht_angegeben');
   }
 
   onLiters(v: string, vol: number | null) {
@@ -259,26 +261,26 @@ export class WaterChangesPage implements OnInit {
 
   save() {
     const liters = parseNum(this.liters()), percent = parseNum(this.percent()), t = new Date(this.time).getTime();
-    if (this.liters().trim() && liters === null || this.percent().trim() && percent === null) { this.formError.set('Bitte gültige Zahlen eingeben.'); return; }
-    if (isNaN(t)) { this.formError.set('Bitte einen gültigen Zeitpunkt wählen.'); return; }
+    if (this.liters().trim() && liters === null || this.percent().trim() && percent === null) { this.formError.set(tl('water_changes.bitte_gueltige_zahlen_eingeben')); return; }
+    if (isNaN(t)) { this.formError.set(tl('water_changes.bitte_einen_gueltigen_zeitpunkt')); return; }
     this.saving.set(true);
     this.api.addChange({ t, liters, percent, note: this.note }).subscribe({
       next: () => {
         this.saving.set(false); this.formError.set(''); this.liters.set(''); this.percent.set(''); this.note = '';
         this.time = toLocalInput(new Date()); this.load();
       },
-      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? 'Speichern fehlgeschlagen.'); },
+      error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },
     });
   }
 
   saveInterval() {
     const n = parseNum(this.interval);
-    if (n === null || n < 1 || n > 365 || !Number.isInteger(n)) { this.error.set('Das Intervall muss eine ganze Zahl von 1 bis 365 Tagen sein.'); return; }
-    this.api.setChangeInterval(n).subscribe({ next: () => this.load(), error: () => this.error.set('Speichern fehlgeschlagen.') });
+    if (n === null || n < 1 || n > 365 || !Number.isInteger(n)) { this.error.set(tl('water_changes.das_intervall_muss_eine')); return; }
+    this.api.setChangeInterval(n).subscribe({ next: () => this.load(), error: () => this.error.set(tl('schedules.speichern_fehlgeschlagen')) });
   }
 
   remove(c: WaterChange) {
     this.deleting.set(null);
-    this.api.deleteChange(c.id).subscribe({ next: () => this.load(), error: () => this.error.set('Löschen fehlgeschlagen.') });
+    this.api.deleteChange(c.id).subscribe({ next: () => this.load(), error: () => this.error.set(tl('schedules.loeschen_fehlgeschlagen')) });
   }
 }

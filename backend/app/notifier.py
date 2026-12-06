@@ -1,5 +1,6 @@
 """Benachrichtigungen: prüft jede Minute die Lage und sendet bei Änderungen eine Push-Nachricht."""
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 import logging
@@ -46,16 +47,16 @@ class Notifier:
             else:
                 value, age_min = last[1], (now - last[0] / 1000) / 60
                 if age_min > lim.stale_after_min:
-                    out["temp:stale"] = ("temperature", "Temperaturwert veraltet", f"Seit {int(age_min)} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", "/")
+                    out["temp:stale"] = ("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)), "/")
                 off = max(lim.min - value, value - lim.max, 0)
                 if off > lim.warn_margin:
-                    out["temp:alarm"] = ("temperature", "Temperatur im Alarmbereich", f"{value:.1f} °C liegt deutlich außerhalb von {lim.min:g}–{lim.max:g} °C.", "/")
+                    out["temp:alarm"] = ("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), "/")
                 elif off > 0:
-                    out["temp:warn"] = ("temperature", "Temperatur knapp außerhalb", f"{value:.1f} °C liegt knapp außerhalb von {lim.min:g}–{lim.max:g} °C.", "/")
+                    out["temp:warn"] = ("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), "/")
         except Exception:  # noqa: BLE001
             self.influx_down_since = self.influx_down_since or now
             if now - self.influx_down_since > DOWN_AFTER_S:
-                out["down:influx"] = ("connection", "InfluxDB nicht erreichbar", "Temperatur und Stromdaten sind nicht abrufbar.", "/")
+                out["down:influx"] = ("connection", _("InfluxDB nicht erreichbar"), _("Temperatur und Stromdaten sind nicht abrufbar."), "/")
 
         # ioBroker
         if ctl.io_ok or not ctl.updated:
@@ -63,19 +64,19 @@ class Notifier:
         else:
             self.io_down_since = self.io_down_since or now
             if now - self.io_down_since > DOWN_AFTER_S:
-                out["down:iobroker"] = ("connection", "ioBroker nicht erreichbar", "Geräte können nicht gelesen oder geschaltet werden.", "/steuerung")
+                out["down:iobroker"] = ("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung")
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
-            why = "wegen fehlender Temperaturwerte" if fs["reason"] == "no_data" else f"wegen Übertemperatur ({fs['temp']} °C)"
-            out["failsafe"] = ("failsafe", "Sicherheitsabschaltung", f"Der Heizstab wurde {why} abgeschaltet und gesperrt.", "/")
+            why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=fs["temp"])
+            out["failsafe"] = ("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why), "/")
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
-            out["wc:long"] = ("waterchange_mode", "Wasserwechsel-Modus noch aktiv", "Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?", "/wasser/wechsel")
+            out["wc:long"] = ("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
 
         try:
             for a in (await water_reminders())["alerts"]:
-                out["wv:" + a["text"]] = ("water_values", "Wasserwert auffällig", a["text"], "/wasser")
+                out["wv:" + a["text"]] = ("water_values", _("Wasserwert auffällig"), a["text"], "/wasser")
         except Exception:  # noqa: BLE001
             log.debug("Wasserwerte für Hinweise nicht lesbar", exc_info=True)
         return out
@@ -115,8 +116,8 @@ class Notifier:
             return
         self.last_digest = today
         if items:
-            text = ", ".join(f"{i['name']} ({'überfällig' if i['state'] == 'overdue' else 'bald fällig'})" for i in items)
-            await push.send_all("Fällige Aufgaben", text, tag="reminders", url="/wasser")
+            text = ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
+            await push.send_all(_("Fällige Aufgaben"), text, tag="reminders", url="/wasser")
 
     async def run(self) -> None:
         await asyncio.sleep(20)

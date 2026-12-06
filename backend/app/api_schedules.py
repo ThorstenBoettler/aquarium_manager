@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .i18n import _
 
 import asyncio
 
@@ -30,9 +31,9 @@ class SlotIn(BaseModel):
     @model_validator(mode="after")
     def _check(self):
         if self.start_mode not in MODES or self.end_mode not in MODES:
-            raise ValueError("Unbekannter Zeitmodus")
+            raise ValueError(_("Unbekannter Zeitmodus"))
         if self.start_mode == "fixed" and self.end_mode == "fixed" and self.start == self.end:
-            raise ValueError("Start und Ende dürfen nicht gleich sein")
+            raise ValueError(_("Start und Ende dürfen nicht gleich sein"))
         return self
 
 
@@ -46,7 +47,7 @@ class ScheduleIn(BaseModel):
     @model_validator(mode="after")
     def _days(self):
         if any(d < 0 or d > 6 for d in self.days):
-            raise ValueError("Wochentage müssen 0 (Mo) bis 6 (So) sein")
+            raise ValueError(_("Wochentage müssen 0 (Mo) bis 6 (So) sein"))
         return self
 
 
@@ -59,14 +60,14 @@ def _out(s: Schedule) -> dict:
 def _check_device(key: str) -> None:
     dev = get_config().devices.get(key)
     if not dev or not dev.schedulable:
-        raise HTTPException(400, "Für dieses Gerät sind keine Zeitpläne vorgesehen (schedulable: true in der config.yaml).")
+        raise HTTPException(400, _("Für dieses Gerät sind keine Zeitpläne vorgesehen (schedulable: true in der config.yaml)."))
 
 
 def _fill(s: Schedule, body: ScheduleIn) -> None:
     s.device_key, s.name, s.enabled = body.device, body.name.strip(), body.enabled
     s.days = ",".join(str(d) for d in sorted(set(body.days)))
     if not get_config().location.set and any(x.start_mode != "fixed" or x.end_mode != "fixed" for x in body.slots):
-        raise HTTPException(400, "Für Sonnenauf-/untergang fehlt der Standort (Einstellungen > Allgemein).")
+        raise HTTPException(400, _("Für Sonnenauf-/untergang fehlt der Standort (Einstellungen > Allgemein)."))
     s.slots = [Slot(start=x.start, end=x.end, start_mode=x.start_mode, start_offset=x.start_offset,
                     end_mode=x.end_mode, end_offset=x.end_offset) for x in body.slots]
 
@@ -122,7 +123,7 @@ async def update(sid: int, body: ScheduleIn):
         with session() as s:
             row = s.get(Schedule, sid)
             if not row:
-                raise HTTPException(404, "Zeitplan nicht gefunden")
+                raise HTTPException(404, _("Zeitplan nicht gefunden"))
             _fill(row, body)
             s.flush()
             return _out(row)
@@ -138,7 +139,7 @@ async def delete(sid: int):
         with session() as s:
             row = s.get(Schedule, sid)
             if not row:
-                raise HTTPException(404, "Zeitplan nicht gefunden")
+                raise HTTPException(404, _("Zeitplan nicht gefunden"))
             s.delete(row)
 
     await asyncio.to_thread(run)

@@ -1,4 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { tl } from '../core/i18n';
+import { locale, t } from '../core/i18n';
 import { ControlStore } from '../core/controls';
 import { DeviceList } from '../ui/device-list';
 import { RouterLink } from '@angular/router';
@@ -7,23 +9,23 @@ import { RouterLink } from '@angular/router';
   selector: 'app-control',
   imports: [DeviceList, RouterLink],
   template: `
-    <h1>Steuerung</h1>
+    <h1>{{ tr('control.steuerung') }}</h1>
 
-    @if (store.failed()) { <p class="alert alarm" role="alert">Der Server ist nicht erreichbar.</p> }
+    @if (store.failed()) { <p class="alert alarm" role="alert">{{ tr('control.der_server_ist_nicht') }}</p> }
     @if (store.data(); as c) {
       @if (!c.iobroker_ok) {
-        <p class="alert alarm" role="alert">ioBroker ist nicht erreichbar. Die angezeigten Zustände sind nicht aktuell. URL und Zugangsdaten in der config.yaml prüfen.</p>
+        <p class="alert alarm" role="alert">{{ tr('control.iobroker_ist_nicht_erreichbar') }}</p>
       }
-      @if (c.failsafe.tripped) { <p class="alert alarm" role="alert">Sicherheitsabschaltung aktiv: Der Heizstab ist gesperrt, bis die Temperatur wieder unter {{ c.failsafe.release }} °C liegt.</p> }
+      @if (c.failsafe.tripped) { <p class="alert alarm" role="alert">{{ tr('control.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.release)}) }}</p> }
       @if (c.log_error) { <p class="alert">{{ c.log_error }}</p> }
-      @if (c.demo) { <p class="alert">Demo-Modus: Es werden keine echten Geräte geschaltet.</p> }
+      @if (c.demo) { <p class="alert">{{ tr('control.demo_modus_es_werden') }}</p> }
     }
     @if (store.error()) { <p class="alert alarm" role="alert">{{ store.error() }}</p> }
 
     @if (store.data(); as c) {
       <div class="grid">
         <section class="card">
-          <h2>Geräte</h2>
+          <h2>{{ tr('control.geraete') }}</h2>
           <app-device-list />
         </section>
 
@@ -31,7 +33,7 @@ import { RouterLink } from '@angular/router';
           <section class="card pump">
             <h2>{{ p.name }}</h2>
             <div class="speed"><span class="num">{{ shown() }}</span><span class="unit">%</span></div>
-            <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" aria-label="Drehzahl in Prozent"
+            <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" [attr.aria-label]="tr('control.drehzahl_in_prozent')"
                    [disabled]="store.busy().has('pump') || p.speed === null"
                    (input)="drag.set(+$any($event.target).value)" (change)="release(+$any($event.target).value)" />
             <div class="presets">
@@ -39,30 +41,30 @@ import { RouterLink } from '@angular/router';
                 <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump')" (click)="release(v)">{{ v }} %</button>
               }
             </div>
-            <p class="muted small">Der Wert wird beim Loslassen gesendet.</p>
+            <p class="muted small">{{ tr('control.der_wert_wird_beim') }}</p>
             @if (c.pump_schedule; as ps) {
-              <p class="muted small plan">Pumpenplan{{ ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : ' aktiv' }}{{ ps.override ? ' · manuell übersteuert' : '' }} · <a routerLink="/zeitplaene">Zeitpläne</a></p>
+              <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
             }
           </section>
         }
 
         @if (c.feeding; as f) {
           <section class="card feed" [class.active]="f.active">
-            <h2>Fütterung</h2>
+            <h2>{{ tr('control.fuetterung') }}</h2>
             @if (f.active) {
-              <div class="speed"><span class="num">{{ clock() }}</span><span class="unit">min</span></div>
-              <p class="muted">Fütterungsmodus läuft.</p>
-              <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">Abbrechen</button>
+              <div class="speed"><span class="num">{{ clock() }}</span><span class="unit">{{ tr('control.min') }}</span></div>
+              <p class="muted">{{ tr('control.fuetterungsmodus_laeuft') }}</p>
+              <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button>
             } @else {
-              <p class="muted">Startet den Fütterungsmodus der Strömungspumpe.</p>
-              <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">Fütterung starten</button>
+              <p class="muted">{{ tr('control.startet_den_fuetterungsmodus_der') }}</p>
+              <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button>
             }
           </section>
         }
       </div>
-      <p class="muted"><a routerLink="/zeitplaene">Zeitpläne</a> · <a routerLink="/protokoll">Schaltprotokoll</a> · <a routerLink="/einstellungen">Einstellungen</a></p>
+      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
     } @else if (!store.failed()) {
-      <p class="muted">Lade Geräte …</p>
+      <p class="muted">{{ tr('control.lade_geraete') }}</p>
     }
   `,
   styles: `
@@ -87,6 +89,7 @@ import { RouterLink } from '@angular/router';
   `,
 })
 export class Control implements OnInit {
+  protected readonly tr = t;
   store = inject(ControlStore);
   private destroyRef = inject(DestroyRef);
   drag = signal<number | null>(null);
@@ -114,8 +117,8 @@ export class Control implements OnInit {
   }
 
   planWhen(ms: number) {
-    const t = new Date(ms), tm = t.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    return t.toDateString() === new Date().toDateString() ? `um ${tm}` : `am ${t.toLocaleDateString('de-DE', { weekday: 'short' })} ${tm}`;
+    const t = new Date(ms), tm = t.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    return t.toDateString() === new Date().toDateString() ? tl('when.today_at', { t: tm }) : tl('when.day_short', { d: t.toLocaleDateString(locale(), { weekday: 'short' }), t: tm });
   }
 
   presets(min: number, max: number) {

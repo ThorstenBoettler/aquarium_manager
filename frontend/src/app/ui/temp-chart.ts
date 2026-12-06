@@ -1,4 +1,6 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, viewChild } from '@angular/core';
+import { tl } from '../core/i18n';
+import { dtf } from '../core/i18n';
 import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, MarkAreaComponent, TooltipComponent } from 'echarts/components';
@@ -8,9 +10,9 @@ import { ThemeService } from '../core/session';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkAreaComponent, DataZoomComponent, CanvasRenderer]);
 
-const dateFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const timeFmt = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
-const dayFmt = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
+const dateFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
+const timeFmt: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
+const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit' }).format(d) };
 
 @Component({
   selector: 'app-temp-chart',
@@ -107,7 +109,7 @@ export class TempChart {
             },
             markLine: lim?.target != null
               ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: muted }, data: [{ yAxis: lim.target }],
-                  label: { show: !compact, color: muted, formatter: `Ziel ${fmt(lim.target)} °C`, position: 'insideEndTop' } }
+                  label: { show: !compact, color: muted, formatter: tl('format.target', { v: fmt(lim.target) + ' °C' }), position: 'insideEndTop' } }
               : undefined,
             markArea: lim
               ? { silent: true, itemStyle: { color: this.css('--band') }, data: [[{ yAxis: lim.min }, { yAxis: lim.max }]] }
