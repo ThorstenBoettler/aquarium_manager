@@ -2,7 +2,21 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [1.8.2] – unveröffentlicht
+## [1.8.3] – unveröffentlicht
+
+### Sicherheit
+- **Login-Sperre übersteht Neustarts:** Die Fehlversuche bei der PIN-Anmeldung lagen bisher nur im Speicher; ein
+  Neustart des Dienstes hob eine laufende Sperre auf. Jetzt stehen sie in der Datenbank (Tabelle `login_failures`).
+  Verfallene Einträge (älter als `auth.lockout_min`) werden bei jedem Anmeldeversuch gelöscht.
+
+### Upgrade
+- Nichts zu tun: Die neue Tabelle legt die App beim Start selbst an.
+
+### Bekannt
+- Die Sperre gilt weiter je Client-IP der Verbindung. Hinter einem Reverse Proxy (z. B. Caddy im selben LXC) sehen
+  alle Geräte gleich aus, eine Sperre trifft dann alle. Die Auswertung von `X-Forwarded-For` folgt separat.
+
+## [1.8.2] – 2026-12-06
 
 ### Sicherheit
 - **Fehlender Secret Key:** War `AQUARIUM_SECRET_KEY` leer, wurden die Anmelde-Token mit einem leeren Schlüssel
