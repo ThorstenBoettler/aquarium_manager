@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api_control, api_costs, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
+from . import api_control, api_costs, api_export, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
 from .db import get_setting, init_db, set_setting
 from .failsafe import get_failsafe
 from .notifier import get_notifier
@@ -184,6 +184,7 @@ app.include_router(api_supplies.router)
 app.include_router(api_push.router)
 app.include_router(api_pump.router)
 app.include_router(api_costs.router)
+app.include_router(api_export.router)
 app.include_router(api_settings.router)
 
 

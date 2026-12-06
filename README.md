@@ -20,6 +20,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 | Protokoll | Wann war was an: Zeitleiste, Laufzeiten, Ereignisse mit Quelle (App, Zeitplan, Extern, Sicherheit, ioBroker-Log) |
 | Wasser | Messwerte eintragen und auswerten, Sollbereiche, Wasserwechsel mit Kosten, Wasserwechsel-Modus, Salzrechner (auch mit zwei Salzen) |
 | Einstellungen | Datenpunkte, Preise, Grenzwerte, Standort, Benachrichtigungen und mehr, ohne `config.yaml` zu bearbeiten |
+| Export | Temperatur, Wasserwerte, Wasserwechsel, Schaltprotokoll, Wartung, Strom/Kosten und Vorrat als CSV-Datei für Excel (auf den Seiten und unter Einstellungen) |
 
 ## Voraussetzungen
 
@@ -154,6 +155,9 @@ Aufgaben mit Name, Intervall (Tage), optionalem Voralarm und Notiz. „Erledigt�
 
 ### Vorrat
 Artikel mit Bestand, Einheit und Packungsgröße. Verbrauch von Hand, **pro Fütterung** (wird bei jedem Start der Fütterung abgebucht, auch wenn ioBroker sie startet) als **feste Gabe** (z. B. täglich 5 ml Dünger) oder **beim Wasserwechsel** (Salz und Aufbereiter: fest je Liter oder die Menge aus dem Salzrechner; beim Eintragen des Wasserwechsels vorgeschlagen und änderbar, Löschen bucht zurück). Die App zeigt die Reichweite in Tagen und meldet per Push, in der Übersicht und auf der Einkaufsliste, wenn der Mindestbestand erreicht ist, der Vorrat nur noch für die eingestellten Tage reicht oder die Haltbarkeit abläuft. „Nachfüllen“ schlägt die Packungsgröße vor. Viewer sehen den Vorrat nur.
+
+### CSV-Export
+Auf den Seiten Verlauf, Wasserwerte, Wasserwechsel, Protokoll, Kosten, Wartung und Vorrat lädt der Knopf **CSV** die Daten als Datei herunter, gesammelt auch unter **Einstellungen → Daten exportieren**. Mit deutscher Oberfläche: Semikolon als Trenner, Dezimalkomma, Datum `TT.MM.JJJJ`, UTF-8 mit BOM, also per Doppelklick richtig in Excel. Mit englischer Oberfläche: Komma und Dezimalpunkt. Zeiten in Ortszeit (`app.timezone`). Exportieren darf jede Rolle, die die Daten auch ansehen darf (Viewer, User, Admin, Gastzugang).
 
 ### Preise und Kosten
 Feste Preise (Strom €/kWh, Wasser und Abwasser €/m³) stehen in den Einstellungen. Optional liefert ioBroker über Datenpunkte den aktuellen Preis (z. B. dynamischer Strompreis). Die App schreibt jede Änderung mit und bewertet Strom stundengenau und Wasserwechsel mit dem Preis zum Zeitpunkt des Wechsels. Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor und bei Ausfall gilt der feste Preis. Ohne dynamische Preise gilt der eingestellte Preis auch rückwirkend. Nicht enthalten: Salz, Aufbereiter und andere Betriebskosten.

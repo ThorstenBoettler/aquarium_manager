@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
@@ -14,7 +15,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
 
 @Component({
   selector: 'app-water-values',
-  imports: [FormsModule, EChart, Sparkline],
+  imports: [ExportButton, FormsModule, EChart, Sparkline],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
@@ -92,7 +93,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
       </section>
 
       <section class="card">
-        <h2>{{ tr('water_values.letzte_eintraege', {p0: (p.name)}) }}</h2>
+        <div class="export-head"><h2>{{ tr('water_values.letzte_eintraege', {p0: (p.name)}) }}</h2><app-export-button path="water-values" [label]="tr('export.alle_werte')" /></div>
         @if (entries().length === 0) { <p class="muted">{{ tr('water_changes.noch_keine_eintraege') }}</p> }
         <ul>
           @for (e of entries(); track e.t) {

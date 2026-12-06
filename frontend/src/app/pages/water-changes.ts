@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
@@ -14,7 +15,7 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
 import { Session } from '../core/session';
 @Component({
   selector: 'app-water-changes',
-  imports: [FormsModule, RouterLink],
+  imports: [ExportButton, FormsModule, RouterLink],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
@@ -133,7 +134,7 @@ import { Session } from '../core/session';
       </section>
 
       <section class="card">
-        <h2>{{ tr('water_changes.verlauf') }}</h2>
+        <div class="export-head"><h2>{{ tr('water_changes.verlauf') }}</h2><app-export-button path="water-changes" /></div>
         @if (d.changes.length === 0) { <p class="muted">{{ tr('water_changes.noch_keine_eintraege') }}</p> }
         <ul>
           @for (c of d.changes; track c.id) {

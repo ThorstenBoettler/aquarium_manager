@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { ApiService, LogEvent, Timeline } from '../core/api';
@@ -18,6 +19,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
 import { userLabel } from '../core/user-label';
 @Component({
   selector: 'app-log',
+  imports: [ExportButton],
   template: `
     <h1>{{ tr('control.schaltprotokoll') }}</h1>
 
@@ -78,6 +80,7 @@ import { userLabel } from '../core/user-label';
           <option value="">{{ tr('log.alle_geraete') }}</option>
           @for (row of tl()?.devices ?? []; track row.key) { <option [value]="row.key">{{ row.name }}</option> }
         </select>
+        <app-export-button path="log" [params]="{ range: range(), device: device() }" />
       </div>
       @if (events().length === 0) { <p class="muted">{{ tr('log.keine_ereignisse_in_diesem') }}</p> }
       <ul>

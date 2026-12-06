@@ -122,3 +122,8 @@ select:not([multiple]):not([hidden]) {
 }
 select option { background: var(--deep); color: var(--text); }
 label { align-content: start; }
+
+/* ---- CSV-Export: Knopf rechts neben Überschriften bzw. in einer eigenen Zeile ---- */
+.push-right { margin-left: auto; }
+.export-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: -4px 0 14px; }
+.export-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }

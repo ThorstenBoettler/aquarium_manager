@@ -1,3 +1,4 @@
+import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -26,10 +27,14 @@ const toDateInput = (ms: number) => toLocalInput(new Date(ms)).slice(0, 10);
 
 @Component({
   selector: 'app-supplies',
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [ExportButton, FormsModule, NgTemplateOutlet],
   template: `
     <h1>{{ tr('sup.title') }}</h1>
     <p class="muted intro">{{ tr('sup.intro') }}</p>
+    <div class="export-row">
+      <app-export-button path="supplies/stock" [label]="tr('export.bestand')" />
+      <app-export-button path="supplies" [label]="tr('export.buchungen')" />
+    </div>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
     @if (shopping().length) {

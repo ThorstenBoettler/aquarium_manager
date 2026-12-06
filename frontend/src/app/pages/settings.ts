@@ -10,6 +10,7 @@ import { PushService } from '../core/push';
 import { Session } from '../core/session';
 import { UpdateStore } from '../core/updates';
 import { APP_VERSION } from '../core/version';
+import { ExportButton } from '../ui/export-button';
 
 interface DevRow {
   key: string; isNew: boolean; name: string; switch_id: string; confirm_off: boolean; schedulable: boolean;
@@ -23,7 +24,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
 
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink],
+  imports: [ExportButton, FormsModule, NgTemplateOutlet, RouterLink],
   template: `
     <h1>{{ tr('control.einstellungen') }}</h1>
     @if (loadError()) { <p class="alert" role="alert">{{ loadError() }}</p> }
@@ -195,6 +196,25 @@ const meter = (orig: any, measurement: string, unit?: string) => {
         }
       </section>
       }
+
+      <!-- ------------------------------------------------------ Daten exportieren (alle Rollen) -->
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('export')" [attr.aria-expanded]="open() === 'export'"><h2>{{ tr('export.titel') }}</h2><span class="sub">{{ tr('export.sub') }}</span></button>
+        @if (open() === 'export') {
+          <p class="muted hint">{{ tr('export.hinweis') }}</p>
+          <ul class="exports">
+            <li><span>{{ tr('export.temperatur_30') }}</span><app-export-button path="temperature" [params]="{ range: '30d' }" /></li>
+            <li><span>{{ tr('export.temperatur_90') }}</span><app-export-button path="temperature" [params]="{ range: '90d' }" /></li>
+            <li><span>{{ tr('export.wasserwerte') }}</span><app-export-button path="water-values" /></li>
+            <li><span>{{ tr('export.wasserwechsel') }}</span><app-export-button path="water-changes" /></li>
+            <li><span>{{ tr('export.schaltprotokoll') }}</span><app-export-button path="log" [params]="{ range: '90d' }" /></li>
+            <li><span>{{ tr('export.wartung') }}</span><app-export-button path="maintenance" /></li>
+            <li><span>{{ tr('export.kosten') }}</span><app-export-button path="costs" /></li>
+            <li><span>{{ tr('export.vorrat_bestand') }}</span><app-export-button path="supplies/stock" /></li>
+            <li><span>{{ tr('export.vorrat_buchungen') }}</span><app-export-button path="supplies" /></li>
+          </ul>
+        }
+      </section>
 
       <!-- ------------------------------------------------------ Sicherung (Admin) -->
       @if (session.isAdmin()) {
@@ -537,6 +557,10 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .alert .link { margin-left: 12px; }
     .buttons { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
+    .exports { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+    .exports li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--card-edge); }
+    .exports li:first-child { border-top: 0; }
+    .exports li span { flex: 1; min-width: 0; }
     .errs { margin: 14px 0 0; padding: 10px 16px 10px 32px; border-radius: 12px; border: 1px solid var(--alarm); color: var(--alarm); font-size: 0.92rem; }
     .err { color: var(--alarm); margin: 8px 0 0; }
     .okbox { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--accent); color: var(--accent); }
