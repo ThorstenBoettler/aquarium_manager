@@ -3,8 +3,11 @@ import { t, tl , locale } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { ApiService, SettingsResponse } from '../core/api';
+import { Router } from '@angular/router';
+import { ApiService, AuthSessionInfo, SettingsResponse } from '../core/api';
+import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
+import { Session } from '../core/session';
 
 interface DevRow {
   key: string; isNew: boolean; name: string; switch_id: string; confirm_off: boolean; schedulable: boolean;
@@ -271,6 +274,34 @@ const meter = (orig: any, measurement: string, unit?: string) => {
         }
       </section>
 
+      <!-- ------------------------------------------------------ Angemeldete Geräte -->
+      @if (d.info.auth_mode === 'pin') {
+        <section class="card">
+          <button type="button" class="head" (click)="toggle('auth'); loadSessions()" [attr.aria-expanded]="open() === 'auth'"><h2>{{ tr('settings.angemeldete_geraete') }}</h2><span class="sub">{{ tr('settings.anmeldungen_verwalten') }}</span></button>
+          @if (open() === 'auth') {
+            @if (sessErr()) { <p class="err" role="alert">{{ sessErr() }}</p> }
+            <ul class="sessions">
+              @for (s of sessions(); track s.id) {
+                <li>
+                  <div class="sess">
+                    <b>{{ deviceName(s.user_agent) }}</b>
+                    @if (s.current) { <span class="tag">{{ tr('settings.dieses_geraet_markierung') }}</span> }
+                    <span class="when">{{ tr('settings.angemeldet_seit', {p0: when(s.created)}) }} · {{ tr('settings.zuletzt_aktiv', {p0: when(s.last_seen)}) }}</span>
+                  </div>
+                  @if (!s.current) { <button type="button" class="link danger" [disabled]="sessBusy()" (click)="revokeOne(s.id)">{{ tr('settings.geraet_abmelden') }}</button> }
+                </li>
+              }
+            </ul>
+            @if (sessMsg()) { <p class="okbox" role="status">{{ sessMsg() }}</p> }
+            <div class="buttons">
+              <button type="button" class="btn ghost" [disabled]="sessBusy() || sessions().length < 2" (click)="revokeOthers()">{{ tr('settings.andere_geraete_abmelden') }}</button>
+              <button type="button" class="link danger" [disabled]="sessBusy()" (click)="logoutEverywhere()">{{ tr('settings.ueberall_abmelden') }}</button>
+            </div>
+            <p class="muted hint">{{ tr('settings.geraete_hinweis') }}</p>
+          }
+        </section>
+      }
+
       <!-- ------------------------------------------------------ System -->
       <section class="card">
         <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }}</span></button>
@@ -338,12 +369,25 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .info dt { color: var(--muted); } .info dd { margin: 0; overflow-wrap: anywhere; }
     .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(2, 10, 14, 0.7); }
     code { font-size: 0.9em; }
+    .sessions { list-style: none; margin: 14px 0 0; padding: 0; }
+    .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--card-edge); }
+    .sessions li:first-child { border-top: 0; }
+    .sess { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+    .sess .when { flex-basis: 100%; color: var(--muted); font-size: 0.85rem; }
+    .tag { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); }
   `,
 })
 export class SettingsPage implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
   push = inject(PushService);
+  private session = inject(Session);
+  private router = inject(Router);
+  protected readonly deviceName = deviceName;
+  sessions = signal<AuthSessionInfo[]>([]);
+  sessBusy = signal(false);
+  sessMsg = signal('');
+  sessErr = signal('');
   data = signal<SettingsResponse | null>(null);
   open = signal<string | null>('general');
   loadError = signal('');
@@ -482,6 +526,37 @@ export class SettingsPage implements OnInit {
     return (async () => { await this.put('tapwater', this.tap); await this.put('salt', this.salt); await this.put('salt2', this.salt2); })();
   }
   saveNotif() { return this.put('notifications', this.notif); }
+
+  // ---- Angemeldete Geräte
+  when(ms: number) { return new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); }
+
+  loadSessions() {
+    this.sessErr.set('');
+    this.api.authSessions().subscribe({
+      next: (list) => this.sessions.set(list),
+      error: () => this.sessErr.set(tl('settings.geraete_laden_fehlgeschlagen')),
+    });
+  }
+
+  private async sessAction(call: () => Promise<number>) {
+    this.sessBusy.set(true); this.sessMsg.set(''); this.sessErr.set('');
+    try {
+      const n = await call();
+      this.sessMsg.set(n ? tl('settings.geraete_abgemeldet', { n }) : tl('settings.keine_anderen_geraete'));
+      this.loadSessions();
+    } catch { this.sessErr.set(tl('settings.geraete_laden_fehlgeschlagen')); }
+    finally { this.sessBusy.set(false); }
+  }
+
+  revokeOne(id: number) { this.sessAction(async () => { await firstValueFrom(this.api.revokeSession(id)); return 1; }); }
+  revokeOthers() { this.sessAction(async () => (await firstValueFrom(this.api.revokeSessions(true))).revoked); }
+
+  async logoutEverywhere() {
+    this.sessBusy.set(true);
+    try { await firstValueFrom(this.api.revokeSessions(false)); } catch { /* Token ist danach ohnehin ungültig */ }
+    this.session.setToken(null);
+    this.router.navigateByUrl('/login');
+  }
 
   // ---- Neustart
   async restartApp() {

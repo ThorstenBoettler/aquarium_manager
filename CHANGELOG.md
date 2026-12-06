@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.8.0] – unveröffentlicht
+
+### Hinzugefügt
+- **Token-Widerruf:** Jede PIN-Anmeldung ist jetzt eine Sitzung in der Datenbank (neue Tabelle `auth_sessions`,
+  wird beim Start automatisch angelegt). Abmelden widerruft das Token auf dem Server, statt es nur im Browser zu löschen.
+- Einstellungen → **Angemeldete Geräte**: Liste aller angemeldeten Geräte (Browser/System, angemeldet seit,
+  zuletzt aktiv) mit „Abmelden“ je Gerät, „Alle anderen Geräte abmelden“ und „Überall abmelden“.
+- API: `POST /api/auth/logout`, `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{id}`, `DELETE /api/auth/sessions`.
+
+### Geändert
+- Eine neue PIN (`AQUARIUM_PIN_HASH`) meldet nach dem Neustart alle Geräte ab, wie bisher schon ein neuer Secret Key.
+- Neues Token-Format `<Sitzungs-ID>.<Ablauf>.<Signatur>`. **Nach dem Update muss sich jedes Gerät einmal neu anmelden.**
+
 ## [1.7.3] – 2026-12-06
 
 ### Hinzugefügt

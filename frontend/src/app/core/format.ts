@@ -43,3 +43,12 @@ export function targetText(p: Pick<WaterParam, 'decimals' | 'target_value' | 'ta
   if (tv !== null) return tl('format.target', { v: f(tv) }) + (range && range !== f(tv) ? ` (${range})` : '');
   return range ? tl('format.range', { v: range }) : '';
 }
+
+/** Kurzer Gerätename aus dem User-Agent, z. B. "Chrome · Android". */
+export function deviceName(ua: string): string {
+  const pick = (rules: [RegExp, string][]) => rules.find(([re]) => re.test(ua))?.[1];
+  const browser = pick([[/Edg\//, 'Edge'], [/OPR\/|Opera/, 'Opera'], [/Firefox\/|FxiOS/, 'Firefox'], [/Chrome\/|CriOS/, 'Chrome'], [/Safari\//, 'Safari']]);
+  const os = pick([[/iPhone|iPad|iPod/, 'iOS'], [/Android/, 'Android'], [/Windows/, 'Windows'], [/Mac OS X|Macintosh/, 'macOS'], [/CrOS/, 'ChromeOS'], [/Linux/, 'Linux']]);
+  const parts = [browser, os].filter(Boolean);
+  return parts.length ? parts.join(' · ') : (ua.trim().slice(0, 40) || tl('settings.unbekanntes_geraet'));
+}

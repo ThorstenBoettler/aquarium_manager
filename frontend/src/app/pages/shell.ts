@@ -118,6 +118,9 @@ export class Shell {
   reload() { location.reload(); }
 
   logout() {
+    // Token serverseitig widerrufen; auch ohne Antwort (offline) lokal abmelden
+    const token = this.session.token();
+    if (token) this.api.logout(token).subscribe({ error: () => undefined });
     this.session.setToken(null);
     this.router.navigateByUrl('/login');
   }
