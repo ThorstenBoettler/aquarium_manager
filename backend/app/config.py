@@ -196,6 +196,7 @@ class Config(BaseModel):
     location: LocationCfg = LocationCfg()
     tapwater: TapwaterCfg = TapwaterCfg()
     salt: SaltCfg = SaltCfg()
+    salt2: SaltCfg = SaltCfg(name="Mineralsalz 2")  # optional zweites Salz, kombinierbar mit dem ersten
     notifications: NotificationsCfg = NotificationsCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
@@ -229,6 +230,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "price_sources": (("price_sources",), True),
     "tapwater": (("tapwater",), True),
     "salt": (("salt",), True),
+    "salt2": (("salt2",), True),
     "notifications": (("notifications",), True),
     "temperature_limits": (("temperature_limits",), True),
     "temperature_series": (("influx", "temperature"), False),

@@ -389,3 +389,9 @@ Außerdem: Die Wassergrafik zeigt keine Einheit mehr am Messwert, die Grenzwerte
 ### Voralarm für Wartung (Version 1.6.1)
 
 Bei jeder Wartungsaufgabe lässt sich ein **Voralarm** in Tagen einstellen (z. B. 5). Dann kommt so viele Tage vor der Fälligkeit einmalig eine Push-Nachricht („Wartung bald fällig“), damit noch Zeit bleibt, Material zu besorgen. Die Aufgabe steht ab diesem Zeitpunkt auch als „bald fällig“ (gelb) in der Übersicht. Ohne Voralarm gilt wie bisher die Standardregel (die letzten 15 % des Intervalls) nur für die Anzeige, ohne Push. Bestehende Datenbanken werden beim Start automatisch ergänzt.
+
+## Zwei Salze kombinieren (Version 1.7)
+
+Unter **Einstellungen > Leitungswasser & Salz** lässt sich neben „Mineralsalz 1“ ein **zweites Mineralsalz** mit eigener Herstellerangabe eintragen (Gramm, Liter, Anhebung von KH und GH). Hebt ein Salz KH und GH nicht im passenden Verhältnis an, berechnet der Salzrechner beim Wasserwechsel zusätzlich die **Kombination**: wie viel Gramm von Salz 1 und wie viel von Salz 2 nötig sind, damit KH und GH gleichzeitig wieder auf dem Zielwert liegen. Die Einzelwerte je Salz bleiben daneben stehen.
+
+Rechnerisch ist das ein Gleichungssystem mit zwei Unbekannten (Gramm je Salz). Wirken beide Salze zu ähnlich (gleiches KH/GH-Verhältnis) oder wäre eine negative Menge nötig, zeigt die App die beste Näherung und weist darauf hin, dass das Ziel nicht exakt erreichbar ist. Ist kein zweites Salz eingetragen, erscheint die Kombination nicht.

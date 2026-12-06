@@ -537,4 +537,11 @@ export const de: Record<string, string> = {
   'mt.pre_info': "Voralarm {n} Tage vorher",
   'mt.bad_pre': "Voralarm: ganze Zahl von 1 bis 3650 Tagen oder leer.",
   'mt.pre_too_long': "Der Voralarm muss kürzer als das Intervall sein.",
+  'salt.combo_title': "Kombination beider Salze",
+  'salt.combo_hint': "Beide Werte gleichzeitig auf das Ziel bringen: Das zweite Salz gleicht aus, was das erste nicht gleichmäßig anhebt.",
+  'salt.combo_after': "Danach: KH {kh} · GH {gh} °dH",
+  'salt.combo_inexact': "Mit diesen beiden Salzen ist das Ziel nicht exakt erreichbar (negative Menge nötig oder die Salze wirken zu ähnlich). Das ist die beste Näherung.",
+  'salt.salt2_title': "Zweites Mineralsalz (optional)",
+  'salt.salt2_hint': "Hebt das erste Salz KH und GH nicht im richtigen Verhältnis an, trage hier ein zweites Salz mit anderem Verhältnis ein. Beim Wasserwechsel wird dann auch die Kombination beider Salze berechnet.",
+  'salt.salt1_title': "Mineralsalz 1",
 };

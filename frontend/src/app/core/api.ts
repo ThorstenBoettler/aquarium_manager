@@ -201,8 +201,13 @@ export interface SaltBlock {
   name: string; before: number; target: number; tap: number; after_water: number; grams: number; after_salt: number;
   gh_after?: number; kh_after?: number;
 }
+export interface SaltCombo {
+  exact: boolean; salt1: { name: string; grams: number }; salt2: { name: string; grams: number };
+  kh_after: number; gh_after: number; kh_target: number; gh_target: number;
+}
 export interface SaltPlan {
   ready: boolean; missing: string[]; kh: SaltBlock | null; gh: SaltBlock | null; volume_l?: number; change_l?: number;
+  combo?: SaltCombo | null;
   product?: string; inputs?: { kh_before: number | null; gh_before: number | null };
 }
 export interface SettingsResponse {

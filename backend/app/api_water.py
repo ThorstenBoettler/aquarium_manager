@@ -350,7 +350,7 @@ async def salt_calc(body: SaltIn):
         kh = latest["kh"][1] if kh is None and "kh" in latest else kh
         gh = latest["gh"][1] if gh is None and "gh" in latest else gh
     try:
-        plan = salt_plan(cfg.tank.volume_l, body.liters, cfg.tapwater, cfg.salt, kh, gh, body.kh_target, body.gh_target)
+        plan = salt_plan(cfg.tank.volume_l, body.liters, cfg.tapwater, cfg.salt, kh, gh, body.kh_target, body.gh_target, salt2=cfg.salt2)
     except ValueError as e:
         raise HTTPException(400, str(e))
     plan["inputs"] = {"kh_before": kh, "gh_before": gh}

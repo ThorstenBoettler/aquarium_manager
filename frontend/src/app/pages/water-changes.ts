@@ -92,6 +92,15 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
                 </div>
               }
             </div>
+            @if (p.combo; as c) {
+              <div class="res combo">
+                <span class="muted">{{ tr('salt.combo_title') }}</span>
+                <strong>{{ c.salt1.name }}: {{ fmtN(c.salt1.grams, 1) }} g · {{ c.salt2.name }}: {{ fmtN(c.salt2.grams, 1) }} g</strong>
+                <span class="muted">{{ tr('salt.combo_after', {kh: (fmtN(c.kh_after, 1)), gh: (fmtN(c.gh_after, 1))}) }}</span>
+                @if (!c.exact) { <span class="warn small">{{ tr('salt.combo_inexact') }}</span> }
+                @else { <span class="muted small">{{ tr('salt.combo_hint') }}</span> }
+              </div>
+            }
             <p class="muted small">{{ tr('water_changes.becken_l_wechsel_l', {p0: (p.product), p1: (fmtN(p.volume_l ?? 0, 0)), p2: (fmtN(p.change_l ?? 0, 0))}) }}</p>
           }
         }
@@ -135,6 +144,8 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
     .mode p { margin: 4px 0 12px; }
     .running { font-family: var(--font-display); font-size: 1.5rem; font-weight: 700; color: var(--accent); }
     .btn.stop { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
+    .combo { margin-top: 12px; display: grid; gap: 2px; }
+    .combo .warn { color: var(--warn); }
     .salt .small { margin: 0 0 12px; }
     .cost { margin: 0; font-size: 0.92rem; color: var(--accent); }
     .salt .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }

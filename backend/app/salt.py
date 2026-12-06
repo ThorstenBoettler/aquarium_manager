@@ -51,7 +51,7 @@ def _block(name: str, v_total: float, v_change: float, before: float | None, tar
 
 def salt_plan(v_total: float | None, v_change: float, tap: TapwaterCfg, salt: SaltCfg,
               kh_before: float | None, gh_before: float | None,
-              kh_target: float | None = None, gh_target: float | None = None) -> dict:
+              kh_target: float | None = None, gh_target: float | None = None, salt2: SaltCfg | None = None) -> dict:
     """Berechnung für KH und GH. Das Salz erhöht beide Werte gleichzeitig: Je Ziel wird auch die Wirkung auf den anderen Wert genannt."""
     missing: list[str] = []
     if not v_total:
@@ -73,5 +73,49 @@ def salt_plan(v_total: float | None, v_change: float, tap: TapwaterCfg, salt: Sa
     if kh and gh and salt.delta_gh and salt.delta_kh:
         kh["gh_after"] = round(gh["after_water"] + kh["grams"] * salt.delta_gh * salt.liters / (salt.grams * v_total), 2)
         gh["kh_after"] = round(kh["after_water"] + gh["grams"] * salt.delta_kh * salt.liters / (salt.grams * v_total), 2)
+    combo = _combo(v_total, kh, gh, salt, salt2) if kh and gh and salt2 else None
     return {"ready": bool(kh or gh), "missing": [] if (kh or gh) else ["KH/GH vor dem Wechsel (zuletzt gemessener Wert)"],
-            "kh": kh, "gh": gh, "volume_l": v_total, "change_l": v_change, "product": salt.name}
+            "kh": kh, "gh": gh, "volume_l": v_total, "change_l": v_change, "product": salt.name, "combo": combo}
+
+
+def _per_gram(salt: SaltCfg, v_total: float) -> tuple[float, float] | None:
+    """°dH je Gramm im ganzen Becken (KH, GH); None, wenn das Salz nicht (vollständig) angegeben ist."""
+    if not (salt.grams and salt.liters and (salt.delta_kh or salt.delta_gh)):
+        return None
+    f = salt.liters / (salt.grams * v_total)
+    return (salt.delta_kh or 0.0) * f, (salt.delta_gh or 0.0) * f
+
+
+def _combo(v_total: float, kh: dict, gh: dict, salt1: SaltCfg, salt2: SaltCfg) -> dict | None:
+    """Zwei Salze kombinieren: Gramm x (Salz 1) und y (Salz 2) so, dass KH und GH gleichzeitig das Ziel erreichen.
+
+    Löst x*a_kh + y*b_kh = Δkh und x*a_gh + y*b_gh = Δgh. Sind negative Mengen nötig oder die Salze zu ähnlich
+    (Determinante ~0), wird die beste nichtnegative Näherung (kleinster Fehler in °dH) genommen und exact=False gemeldet."""
+    a, b = _per_gram(salt1, v_total), _per_gram(salt2, v_total)
+    if not a or not b:
+        return None
+    d_kh, d_gh = kh["target"] - kh["after_water"], gh["target"] - gh["after_water"]
+
+    def err(x: float, y: float) -> float:
+        return (x * a[0] + y * b[0] - d_kh) ** 2 + (x * a[1] + y * b[1] - d_gh) ** 2
+
+    cands: list[tuple[float, float]] = [(0.0, 0.0)]
+    det = a[0] * b[1] - a[1] * b[0]
+    exact = False
+    if abs(det) > 1e-9 * max(1.0, abs(a[0] * b[1]) + abs(a[1] * b[0])):
+        x, y = (d_kh * b[1] - d_gh * b[0]) / det, (a[0] * d_gh - a[1] * d_kh) / det
+        if x >= -1e-9 and y >= -1e-9:
+            cands.append((max(x, 0.0), max(y, 0.0)))
+            exact = True
+    if not exact:
+        for s in (a, b):  # nur ein Salz: Kleinste-Quadrate-Menge
+            den = s[0] ** 2 + s[1] ** 2
+            if den > 0:
+                g = max(0.0, (d_kh * s[0] + d_gh * s[1]) / den)
+                cands.append((g, 0.0) if s is a else (0.0, g))
+    x, y = min(cands, key=lambda c: err(*c))
+    return {
+        "exact": exact, "salt1": {"name": salt1.name, "grams": round(x, 2)}, "salt2": {"name": salt2.name, "grams": round(y, 2)},
+        "kh_after": round(kh["after_water"] + x * a[0] + y * b[0], 2), "gh_after": round(gh["after_water"] + x * a[1] + y * b[1], 2),
+        "kh_target": kh["target"], "gh_target": gh["target"],
+    }

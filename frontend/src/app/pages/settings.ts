@@ -212,7 +212,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label>{{ tr('settings.gh_dh') }} <input type="number" step="any" name="tg" [(ngModel)]="tap.gh" /></label>
             <label>{{ tr('settings.ph') }} <input type="number" step="any" name="tp" [(ngModel)]="tap.ph" /></label>
           </div>
-          <h3>{{ tr('settings.mineralsalz_herstellerangabe') }}</h3>
+          <h3>{{ tr('settings.mineralsalz_herstellerangabe') }}: {{ tr('salt.salt1_title') }}</h3>
           <div class="grid">
             <label class="wide">{{ tr('schedules.name') }} <input name="sn" [(ngModel)]="salt.name" /></label>
             <label>{{ tr('settings.gramm') }} <input type="number" step="any" name="sg" [(ngModel)]="salt.grams" /></label>
@@ -221,7 +221,16 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label>{{ tr('settings.erhoeht_gh_um_dh') }} <input type="number" step="any" name="sh" [(ngModel)]="salt.delta_gh" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.beispiel_5_g_in') }}</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTap', secs: ['tapwater', 'salt'] }" />
+          <h3>{{ tr('salt.salt2_title') }}</h3>
+          <div class="grid">
+            <label class="wide">{{ tr('schedules.name') }} <input name="s2n" [(ngModel)]="salt2.name" /></label>
+            <label>{{ tr('settings.gramm') }} <input type="number" step="any" name="s2g" [(ngModel)]="salt2.grams" /></label>
+            <label>{{ tr('settings.in_litern_wasser') }} <input type="number" step="any" name="s2l" [(ngModel)]="salt2.liters" /></label>
+            <label>{{ tr('settings.erhoeht_kh_um_dh') }} <input type="number" step="any" name="s2k" [(ngModel)]="salt2.delta_kh" /></label>
+            <label>{{ tr('settings.erhoeht_gh_um_dh') }} <input type="number" step="any" name="s2h" [(ngModel)]="salt2.delta_gh" /></label>
+          </div>
+          <p class="muted hint">{{ tr('salt.salt2_hint') }}</p>
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTap', secs: ['tapwater', 'salt', 'salt2'] }" />
         }
       </section>
 
@@ -351,7 +360,7 @@ export class SettingsPage implements OnInit {
   devices: DevRow[] = [];
   pump: any = {}; pumpOn = false; pumpPower = ''; pumpEnergy = ''; pumpUnit = 'Wh';
   feed: any = {}; feedOn = false; wc: any = {}; wcOn = false;
-  sched: any = {}; tap: any = {}; salt: any = {}; notif: any = {};
+  sched: any = {}; tap: any = {}; salt: any = {}; salt2: any = {}; notif: any = {};
 
   ngOnInit() { this.load(); }
 
@@ -374,7 +383,7 @@ export class SettingsPage implements OnInit {
     this.pumpPower = this.pump.power?.measurement ?? ''; this.pumpEnergy = this.pump.energy?.measurement ?? ''; this.pumpUnit = this.pump.energy?.unit ?? 'Wh';
     this.feedOn = !!s['feeding']; this.feed = s['feeding'] ?? { trigger_id: '', active_id: '', remaining_id: '' };
     this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '' };
-    this.sched = s['scheduler']; this.tap = s['tapwater']; this.salt = s['salt']; this.notif = s['notifications'];
+    this.sched = s['scheduler']; this.tap = s['tapwater']; this.salt = s['salt']; this.salt2 = s['salt2'] ?? { name: 'Mineralsalz 2' }; this.notif = s['notifications'];
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
   }
 
@@ -470,7 +479,7 @@ export class SettingsPage implements OnInit {
   }
   saveSched() { return this.put('scheduler', this.sched); }
   saveTap() {
-    return (async () => { await this.put('tapwater', this.tap); await this.put('salt', this.salt); })();
+    return (async () => { await this.put('tapwater', this.tap); await this.put('salt', this.salt); await this.put('salt2', this.salt2); })();
   }
   saveNotif() { return this.put('notifications', this.notif); }
 

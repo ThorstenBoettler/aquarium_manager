@@ -537,4 +537,11 @@ export const en: Record<string, string> = {
   'mt.pre_info': "Pre-alert {n} days before",
   'mt.bad_pre': "Pre-alert: whole number from 1 to 3650 days or empty.",
   'mt.pre_too_long': "The pre-alert must be shorter than the interval.",
+  'salt.combo_title': "Combination of both salts",
+  'salt.combo_hint': "Brings both values to the target at the same time: the second salt compensates for what the first one does not raise evenly.",
+  'salt.combo_after': "Afterwards: KH {kh} · GH {gh} °dH",
+  'salt.combo_inexact': "The target cannot be reached exactly with these two salts (a negative amount would be needed or the salts act too similarly). This is the best approximation.",
+  'salt.salt2_title': "Second mineral salt (optional)",
+  'salt.salt2_hint': "If the first salt does not raise KH and GH in the right ratio, enter a second salt with a different ratio here. The water change calculator then also works out the combination of both salts.",
+  'salt.salt1_title': "Mineral salt 1",
 };
