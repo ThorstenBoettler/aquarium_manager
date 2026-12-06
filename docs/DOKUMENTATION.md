@@ -328,7 +328,7 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `WaterCostCfg` | `price_eur_m3`, `sewage_eur_m3` |
 | `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
 | `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours` |
-| `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min` |
+| `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min`, `trusted_proxies` |
 
 Die kommentierte Vorlage mit allen Feldern ist `config/config.example.yaml`.
 
@@ -591,7 +591,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
 - **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage). Signiert wird mit einem Schlüssel aus `AQUARIUM_SECRET_KEY` **und** `AQUARIUM_PIN_HASH`: eine neue PIN oder ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
-- **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Hinter einem Reverse Proxy sieht die App nur dessen IP, die Sperre trifft dann alle Geräte gemeinsam.
+- **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Gezählt wird je Geräte-IP (`auth.client_key`): Normalerweise ist das die IP der Verbindung. Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, liest die App `X-Forwarded-For` von rechts und nimmt den ersten Eintrag, der kein vertrauenswürdiger Proxy ist; weiter links stehende (vom Gerät fälschbare) Einträge werden nie verwendet. Ein Proxy im selben LXC auf `127.0.0.1` braucht keinen Eintrag, weil uvicorn `X-Forwarded-For` von localhost schon selbst auswertet (Standard `--forwarded-allow-ips 127.0.0.1`).
 - **Geheimnisse** (Influx-Token, ioBroker-Zugang, PIN-Hash, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).
 - **Statische Dateien:** Pfade werden aufgelöst und müssen innerhalb des Frontend-Ordners liegen.

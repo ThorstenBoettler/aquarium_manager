@@ -2,7 +2,18 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [1.8.3] – unveröffentlicht
+## [1.8.4] – unveröffentlicht
+
+### Sicherheit
+- **Login-Sperre hinter einem Reverse Proxy auf einem anderen Rechner:** Neue Einstellung `auth.trusted_proxies`
+  (IP-Adressen oder Netze). Kommt eine Anfrage von einem dieser Proxys, ermittelt die App die Geräte-IP aus
+  `X-Forwarded-For`, und zwar von rechts, damit ein Gerät sich keine fremde IP unterschieben kann. Vorher sahen
+  alle Geräte wie der Proxy aus, und eine Sperre traf alle gemeinsam.
+- Standard ist eine leere Liste: Der Header wird dann ignoriert, es ändert sich nichts.
+- Ein Reverse Proxy im selben LXC (Caddy auf `127.0.0.1`) braucht keinen Eintrag, das erledigt uvicorn schon.
+- Ungültige Einträge (z. B. Hostnamen) lehnt die App beim Start mit einer Fehlermeldung ab.
+
+## [1.8.3] – 2026-12-06
 
 ### Sicherheit
 - **Login-Sperre übersteht Neustarts:** Die Fehlversuche bei der PIN-Anmeldung lagen bisher nur im Speicher; ein
@@ -11,10 +22,6 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 
 ### Upgrade
 - Nichts zu tun: Die neue Tabelle legt die App beim Start selbst an.
-
-### Bekannt
-- Die Sperre gilt weiter je Client-IP der Verbindung. Hinter einem Reverse Proxy (z. B. Caddy im selben LXC) sehen
-  alle Geräte gleich aus, eine Sperre trifft dann alle. Die Auswertung von `X-Forwarded-For` folgt separat.
 
 ## [1.8.2] – 2026-12-06
 

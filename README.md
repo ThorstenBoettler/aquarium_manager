@@ -121,6 +121,13 @@ aquarium.heim.lan {
 ```
 Das Wurzelzertifikat von Caddy muss auf den Geräten als vertrauenswürdig installiert werden; der Name muss im Heimnetz auflösen (Router-DNS oder Pi-hole). Alternativ ein Let's-Encrypt-Zertifikat über eine eigene Domain, etwa mit Nginx Proxy Manager. (Nicht Teil der App.)
 
+**Login-Sperre hinter dem Proxy:** Läuft der Proxy im selben LXC (wie oben), ist nichts zu tun. Läuft er auf einem anderen Rechner oder LXC, dessen IP in `config.yaml` eintragen, sonst sieht die App alle Geräte als eines und sperrt bei Fehlversuchen alle gemeinsam:
+```yaml
+auth:
+  trusted_proxies: ["192.168.1.5"]   # IP des Proxys, auch Netze wie "10.0.0.0/24"
+```
+Danach `systemctl restart aquarium`. Nur Proxys eintragen, die `X-Forwarded-For` selbst setzen (Caddy, Nginx Proxy Manager und Traefik tun das).
+
 ## Als App installieren
 iPhone/iPad (Safari): Teilen > „Zum Home-Bildschirm“. Android (Chrome): Menü > „App installieren“. Die App startet dann ohne Browserleiste.
 

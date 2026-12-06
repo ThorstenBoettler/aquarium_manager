@@ -5,6 +5,7 @@ from .i18n import _
 import base64
 import hashlib
 import hmac
+import ipaddress
 import logging
 import os
 import secrets
@@ -186,10 +187,35 @@ def auth_required() -> bool:
     return get_config().auth.mode == "pin"
 
 
+@lru_cache
+def _networks(entries: tuple[str, ...]) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    return tuple(ipaddress.ip_network(e, strict=False) for e in entries)
+
+
+def _is_trusted(addr: str, nets) -> bool:  # noqa: ANN001
+    try:
+        ip = ipaddress.ip_address(addr.strip().strip("[]"))
+    except ValueError:
+        return False
+    return any(ip in n for n in nets)
+
+
 def client_key(request: Request) -> str:
-    """Schlüssel für die Login-Sperre: die Client-IP der Verbindung.
-    Hinter einem Reverse Proxy ist das die IP des Proxys; eine Auswertung von X-Forwarded-For gehört hierher."""
-    return (request.client.host if request.client else "unknown")[:64]
+    """Schlüssel für die Login-Sperre: die IP des Geräts.
+
+    Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, wird X-Forwarded-For von rechts gelesen und
+    der erste Eintrag genommen, der kein vertrauenswürdiger Proxy ist. Weiter links stehende Einträge kann der Client
+    selbst gefälscht haben und werden deshalb nie verwendet. Ohne konfigurierte Proxys zählt nur die Verbindungs-IP.
+    """
+    host = request.client.host if request.client else "unknown"
+    nets = _networks(tuple(get_config().auth.trusted_proxies))
+    if nets and _is_trusted(host, nets):
+        hops = [h.strip() for line in request.headers.getlist("x-forwarded-for") for h in line.split(",") if h.strip()]
+        for hop in reversed(hops):
+            host = hop
+            if not _is_trusted(hop, nets):
+                break
+    return host[:64]
 
 
 def check_lockout(client: str) -> int:
