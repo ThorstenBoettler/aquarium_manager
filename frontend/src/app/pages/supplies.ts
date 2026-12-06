@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiService, SupplyCategory, SupplyDraft, SupplyItem, SupplyMode } from '../core/api';
+import { ApiService, SaltLink, SupplyCategory, SupplyDraft, SupplyItem, SupplyList, SupplyMode } from '../core/api';
 import { parseNum, toLocalInput } from '../core/format';
 import { dtf, locale, t, tl } from '../core/i18n';
 import { ReminderStore } from '../core/reminders';
@@ -11,12 +11,12 @@ import { supplyStatus, qty, rangeText } from '../core/supplies';
 
 interface Form {
   id?: number; name: string; category: SupplyCategory; unit: string; quantity: string; pack: string; min: string; warnDays: string;
-  mode: SupplyMode; amount: string; interval: string; nextDose: string; expires: string; note: string; enabled: boolean;
+  mode: SupplyMode; amount: string; interval: string; nextDose: string; expires: string; note: string; enabled: boolean; link: '' | SaltLink;
 }
 type BookKind = 'refill' | 'use' | 'set';
 interface Booking { id: number; kind: BookKind; amount: string; expires: string; note: string }
 
-const CATS: SupplyCategory[] = ['food', 'fertilizer', 'other'];
+const CATS: SupplyCategory[] = ['food', 'fertilizer', 'salt', 'other'];
 const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Würfel', 'Tabletten', 'Portionen'];
 const date = (ms: number) => dtf({ day: '2-digit', month: '2-digit', year: '2-digit' }).format(ms);
 const dateTime = (ms: number) => dtf({ weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ms);
@@ -138,6 +138,7 @@ const toDateInput = (ms: number) => toLocalInput(new Date(ms)).slice(0, 10);
           <option value="manual">{{ tr('sup.mode.manual') }}</option>
           <option value="dose">{{ tr('sup.mode.dose') }}</option>
           @if (feedingAvailable() || f.mode === 'feeding') { <option value="feeding">{{ tr('sup.mode.feeding') }}</option> }
+          <option value="waterchange">{{ tr('sup.mode.waterchange') }}</option>
         </select>
         @switch (f.mode) {
           @case ('dose') {
@@ -151,6 +152,17 @@ const toDateInput = (ms: number) => toLocalInput(new Date(ms)).slice(0, 10);
           @case ('feeding') {
             <label>{{ tr('sup.amount_feeding', { u: f.unit }) }} <input name="amount" inputmode="decimal" [(ngModel)]="f.amount" /></label>
             <p class="muted small">{{ tr('sup.feeding_hint') }}</p>
+          }
+          @case ('waterchange') {
+            <label>{{ tr('sup.wc_source') }}
+              <select name="link" [(ngModel)]="f.link">
+                <option value="">{{ tr('sup.wc_per_liter') }}</option>
+                @for (s of saltChoices(f.link); track s.key) { <option [value]="s.key">{{ tr('sup.wc_salt', { name: s.name }) }}</option> }
+              </select>
+            </label>
+            @if (!f.link) { <label>{{ tr('sup.amount_liter', { u: f.unit }) }} <input name="amount" inputmode="decimal" [(ngModel)]="f.amount" /></label> }
+            <p class="muted small">{{ tr(f.link ? 'sup.wc_salt_hint' : 'sup.wc_hint') }}</p>
+            @if (!salts().length && !f.link) { <p class="muted small">{{ tr('sup.wc_no_salt') }}</p> }
           }
           @default { <p class="muted small">{{ tr('sup.manual_hint') }}</p> }
         }
@@ -263,6 +275,7 @@ export class SuppliesPage implements OnInit {
   private reminderStore = inject(ReminderStore);
   items = signal<SupplyItem[]>([]);
   feedingAvailable = signal(false);
+  salts = signal<SupplyList['salts']>([]);
   form = signal<Form | null>(null);
   booking = signal<Booking | null>(null);
   error = signal('');
@@ -279,9 +292,15 @@ export class SuppliesPage implements OnInit {
   load() {
     this.reminderStore.load();
     this.api.supplies().subscribe({
-      next: (r) => { this.items.set(r.items); this.feedingAvailable.set(r.feeding_available); this.loading.set(false); },
+      next: (r) => { this.items.set(r.items); this.feedingAvailable.set(r.feeding_available); this.salts.set(r.salts ?? []); this.loading.set(false); },
       error: () => { this.loading.set(false); this.error.set(tl('sup.load_failed')); },
     });
+  }
+
+  /** Salze aus dem Salzrechner; ein bereits verknüpftes, inzwischen nicht mehr eingerichtetes Salz bleibt wählbar. */
+  saltChoices(cur: '' | SaltLink) {
+    const list = this.salts();
+    return cur && !list.some((s) => s.key === cur) ? [...list, { key: cur, name: cur === 'salt' ? 'Salz 1' : 'Salz 2' }] : list;
   }
 
   itemById(id: number) { return this.items().find((i) => i.id === id); }
@@ -300,6 +319,9 @@ export class SuppliesPage implements OnInit {
     else if (x.mode === 'dose' && x.amount) {
       parts.push(tl('sup.info_dose', { a: qty(x.amount), u: x.unit, n: x.interval_days }));
       if (x.next_dose) parts.push(tl('sup.info_next', { t: dateTime(x.next_dose) }));
+    } else if (x.mode === 'waterchange') {
+      const salt = x.salt_link ? this.salts().find((s) => s.key === x.salt_link)?.name ?? x.salt_link : '';
+      parts.push(salt ? tl('sup.info_wc_salt', { name: salt }) : tl('sup.info_wc', { a: qty(x.amount ?? 0), u: x.unit }));
     } else parts.push(tl('sup.info_manual'));
     if (x.min_quantity !== null) parts.push(tl('sup.info_min', { a: qty(x.min_quantity), u: x.unit }));
     if (x.warn_days !== null) parts.push(tl('sup.info_warn_days', { n: x.warn_days }));
@@ -352,7 +374,7 @@ export class SuppliesPage implements OnInit {
   create() {
     this.formError.set(''); this.confirmDelete.set(false); this.booking.set(null);
     this.form.set({ name: '', category: 'food', unit: 'g', quantity: '', pack: '', min: '', warnDays: '14', mode: 'manual', amount: '', interval: '1',
-      nextDose: '', expires: '', note: '', enabled: true });
+      nextDose: '', expires: '', note: '', enabled: true, link: '' });
   }
 
   edit(x: SupplyItem) {
@@ -361,7 +383,7 @@ export class SuppliesPage implements OnInit {
     this.form.set(this.form()?.id === x.id ? null : {
       id: x.id, name: x.name, category: x.category, unit: x.unit, quantity: '', pack: s(x.pack_size), min: s(x.min_quantity), warnDays: s(x.warn_days),
       mode: x.mode, amount: s(x.amount), interval: String(x.interval_days), nextDose: x.next_dose ? toLocalInput(new Date(x.next_dose)) : '',
-      expires: x.expires ? toDateInput(x.expires) : '', note: x.note, enabled: x.enabled,
+      expires: x.expires ? toDateInput(x.expires) : '', note: x.note, enabled: x.enabled, link: x.salt_link ?? '',
     });
   }
 
@@ -376,12 +398,13 @@ export class SuppliesPage implements OnInit {
       return err('sup.bad_amount');
     }
     if (f.warnDays.trim() && (warn === null || !Number.isInteger(warn) || warn < 1 || warn > 365)) return err('sup.bad_warn_days');
-    if (f.mode !== 'manual' && (amount === null || amount <= 0)) return err('sup.need_amount');
+    const link = f.mode === 'waterchange' && f.link ? f.link : null;
+    if (f.mode !== 'manual' && !link && (amount === null || amount <= 0)) return err('sup.need_amount');
     if (f.mode === 'dose' && (iv === null || !Number.isInteger(iv) || iv < 1 || iv > 365)) return err('sup.bad_interval');
     const next = f.mode === 'dose' && f.nextDose ? new Date(f.nextDose).getTime() : null;
     const body: SupplyDraft = {
       name: f.name.trim(), category: f.category, unit: f.unit.trim(), pack_size: pack, min_quantity: min, warn_days: warn,
-      mode: f.mode, amount, interval_days: f.mode === 'dose' ? iv! : 1, next_dose: next,
+      mode: f.mode, amount: link ? null : amount, salt_link: link, interval_days: f.mode === 'dose' ? iv! : 1, next_dose: next,
       expires: f.expires ? endOfDay(f.expires) : null, note: f.note.trim(), enabled: f.enabled,
     };
     if (!f.id) body.quantity = quantity;

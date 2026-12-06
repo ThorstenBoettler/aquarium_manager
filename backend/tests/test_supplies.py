@@ -267,3 +267,46 @@ def test_taegliche_uebersicht_mit_einkaufsliste(make_config, monkeypatch):
     n.last_digest = None
     asyncio.run(n.digest())
     assert sent[-1] == ("Fällige Aufgaben", "UV-Röhre (überfällig)\nNachkaufen: Granulat", "/wartung")
+
+
+def test_wasserwechsel_bucht_salz_und_aufbereiter_aus(client):
+    aufb = make(client, name="Aufbereiter", category="salt", unit="ml", quantity=500, mode="waterchange", amount=0.1)
+    salz = make(client, name="Malawi-Salz", category="salt", unit="kg", quantity=5, mode="waterchange", salt_link="salt")
+    assert salz["salt_link"] == "salt" and salz["amount"] is None
+    assert client.get("/api/supplies").json()["salts"] == []  # Salzrechner nicht eingerichtet
+
+    # ohne Angabe: nur „je Liter“ (100 l * 0,1 ml)
+    r = client.post("/api/water/changes", json={"liters": 100})
+    assert r.status_code == 201, r.text
+    assert r.json()["supplies"] == [{"name": "Aufbereiter", "amount": 10, "unit": "ml"}]
+
+    # aus der Oberfläche: Mengen wie bestätigt (Salz in kg umgerechnet)
+    r = client.post("/api/water/changes", json={"liters": 80, "supplies": [{"id": aufb["id"], "amount": 8}, {"id": salz["id"], "amount": 0.25}]})
+    change = r.json()
+    items = {i["id"]: i for i in client.get("/api/supplies").json()["items"]}
+    assert items[aufb["id"]]["quantity"] == 482 and items[salz["id"]]["quantity"] == 4.75
+    assert items[salz["id"]]["log"][0]["kind"] == "wc"
+    hist = client.get("/api/water/changes").json()["changes"]
+    assert {s["name"] for s in hist[0]["supplies"]} == {"Aufbereiter", "Malawi-Salz"}
+
+    # Wasserwechsel löschen bucht zurück
+    assert client.delete(f"/api/water/changes/{change['id']}").status_code == 204
+    items = {i["id"]: i for i in client.get("/api/supplies").json()["items"]}
+    assert items[aufb["id"]]["quantity"] == 490 and items[salz["id"]]["quantity"] == 5
+    assert client.post("/api/water/changes", json={"liters": 10, "supplies": [{"id": 9999, "amount": 1}]}).status_code == 404
+
+
+def test_wasserwechsel_ohne_menge_nur_mit_salzrechner(client):
+    r = client.post("/api/supplies", json={"name": "Aufbereiter", "unit": "ml", "mode": "waterchange"})
+    assert r.status_code == 422
+    # salt_link nur beim Wasserwechsel
+    it = make(client, mode="manual", salt_link="salt")
+    assert it["salt_link"] is None
+
+
+def test_salze_aus_dem_salzrechner(make_config):
+    make_config({"salt": {"name": "Malawi-Salz", "grams": 10, "liters": 100, "delta_kh": 1, "delta_gh": 1}})
+    from app.main import app
+
+    with TestClient(app) as c:
+        assert c.get("/api/supplies").json()["salts"] == [{"key": "salt", "name": "Malawi-Salz"}]

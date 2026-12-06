@@ -134,14 +134,16 @@ class SupplyItem(Base):
     __tablename__ = "supply_items"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80))
-    category: Mapped[str] = mapped_column(String(20), default="food")  # food | fertilizer | other
+    category: Mapped[str] = mapped_column(String(20), default="food")  # food | fertilizer | salt | other
     unit: Mapped[str] = mapped_column(String(20), default="g")
     quantity: Mapped[float] = mapped_column(default=0.0)  # aktueller Bestand
     pack_size: Mapped[float | None] = mapped_column(default=None)  # Packungsgröße (Vorschlag beim Nachfüllen)
     min_quantity: Mapped[float | None] = mapped_column(default=None)  # Mindestbestand
     warn_days: Mapped[int | None] = mapped_column(default=None)  # Hinweis, wenn die Reichweite darunter fällt
-    # manual = nur von Hand, dose = alle interval_days Tage `amount`, feeding = `amount` pro Fütterung
+    # manual = nur von Hand, dose = alle interval_days Tage `amount`, feeding = `amount` pro Fütterung,
+    # waterchange = beim Wasserwechsel (`amount` je Liter oder, mit `salt_link`, die Menge aus dem Salzrechner)
     mode: Mapped[str] = mapped_column(String(10), default="manual")
+    salt_link: Mapped[str | None] = mapped_column(String(10), default=None)  # salt | salt2 (Salzrechner)
     amount: Mapped[float | None] = mapped_column(default=None)
     interval_days: Mapped[int] = mapped_column(default=1)
     next_dose: Mapped[datetime | None] = mapped_column(default=None)  # UTC: nächste automatische Gabe (mode dose)
@@ -154,7 +156,8 @@ class SupplyItem(Base):
 
 
 class SupplyLog(Base):
-    """Buchung: refill (nachgefüllt), use (verbraucht), auto (automatisch), set (Bestand gesetzt). `amount` = Änderung."""
+    """Buchung: refill (nachgefüllt), use (verbraucht), auto (automatisch), wc (Wasserwechsel), set (Bestand gesetzt).
+    `amount` = Änderung."""
     __tablename__ = "supply_log"
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("supply_items.id", ondelete="CASCADE"), index=True)
@@ -163,6 +166,8 @@ class SupplyLog(Base):
     amount: Mapped[float]
     note: Mapped[str] = mapped_column(String(200), default="")
     user: Mapped[str] = mapped_column(String(40), default="", server_default="")  # Benutzername (Text)
+    # Wasserwechsel, zu dem die Buchung gehört (wird mit ihm zurückgenommen)
+    water_change_id: Mapped[int | None] = mapped_column(ForeignKey("water_changes.id", ondelete="SET NULL"), default=None, index=True)
 
 
 class User(Base):
@@ -346,7 +351,9 @@ def init_db() -> None:
                           expires=now + timedelta(days=200))
                 demo_item("Aminosäuren", "fertilizer", "ml", 18.0, 1.5, pack_size=100.0, warn_days=14, mode="dose", amount=3.0,
                           interval_days=2, next_dose=now + timedelta(hours=20))
-                demo_item("Meersalz", "other", "kg", 9.5, 0.4, pack_size=20.0, min_quantity=4.0, expires=now + timedelta(days=9))
+                demo_item("Malawi-Salz", "salt", "kg", 2.4, 0.06, pack_size=5.0, min_quantity=1.0, expires=now + timedelta(days=9),
+                          mode="waterchange", salt_link="salt")
+                demo_item("Wasseraufbereiter", "salt", "ml", 180.0, 1.6, pack_size=500.0, warn_days=30, mode="waterchange", amount=0.1)
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

@@ -214,18 +214,25 @@ async def entries(key: str | None = None, limit: int = Query(10, ge=1, le=200)):
 
 
 # ------------------------------------------------------- Wasserwechsel
+class SupplyUse(BaseModel):
+    id: int
+    amount: float = Field(ge=0, le=1_000_000)
+
+
 class ChangeIn(BaseModel):
     t: int | None = None
     liters: float | None = Field(None, gt=0, le=100_000)
     percent: float | None = Field(None, gt=0, le=100)
     note: str = Field("", max_length=200)
+    # Aus dem Vorrat ausbuchen: (Artikel, Menge in seiner Einheit). Fehlt die Angabe, gelten die Artikel „je Liter“.
+    supplies: list[SupplyUse] | None = None
 
 
 class SettingsIn(BaseModel):
     water_change_interval_days: int = Field(ge=1, le=365)
 
 
-def _change_out(c: WaterChange, lookup=None, gone: set[str] | None = None) -> dict:
+def _change_out(c: WaterChange, lookup=None, gone: set[str] | None = None, supplies: list[dict] | None = None) -> dict:
     from .costs import water_price_lookup
     from .users import deleted_names
 
@@ -234,7 +241,7 @@ def _change_out(c: WaterChange, lookup=None, gone: set[str] | None = None) -> di
     liters = c.liters or (vol * c.percent / 100 if c.percent and vol else None)
     per_m3 = lookup(_ms(c.time))
     gone = deleted_names() if gone is None else gone
-    return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note,
+    return {"id": c.id, "t": _ms(c.time), "liters": c.liters, "percent": c.percent, "note": c.note, "supplies": supplies or [],
             "user": c.user or None, "user_deleted": bool(c.user) and c.user in gone,
             "cost": round(liters / 1000 * per_m3, 4) if liters and per_m3 is not None else None}
 
@@ -247,7 +254,10 @@ def changes(limit: int = Query(100, ge=1, le=500)):
 
     from .users import deleted_names
 
+    from .api_supplies import water_change_bookings
+
     lookup, gone = water_price_lookup(), deleted_names()
+    booked = water_change_bookings([c.id for c in rows])
     interval = int(get_setting("water_change_interval_days"))
     last = _ms(rows[0].time) if rows else None
     return {
@@ -255,7 +265,7 @@ def changes(limit: int = Query(100, ge=1, le=500)):
         "price_per_m3": water_price_per_m3(),
         "interval_days": interval,
         "reminder": reminder(last, interval),
-        "changes": [_change_out(c, lookup, gone) for c in rows],
+        "changes": [_change_out(c, lookup, gone, booked.get(c.id)) for c in rows],
     }
 
 
@@ -268,12 +278,18 @@ def add_change(body: ChangeIn, request: Request):
         percent = round(liters / vol * 100, 1)
     if vol and percent and not liters:
         liters = round(vol * percent / 100, 1)
+    from .api_supplies import book_water_change, water_change_bookings, water_change_default
+
+    user = auth.user_of(request).username or ""
+    bookings = [(u.id, u.amount) for u in body.supplies] if body.supplies is not None else water_change_default(liters)
     with session() as s:
-        row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip(),
-                         user=auth.user_of(request).username or "")
+        row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip(), user=user)
         s.add(row)
         s.flush()
-        return _change_out(row)
+        book_water_change(s, row.id, row.time, bookings, user)
+        cid = row.id
+    with session() as s:
+        return _change_out(s.get(WaterChange, cid), supplies=water_change_bookings([cid]).get(cid))
 
 
 @router.delete("/changes/{cid}", status_code=204)
@@ -282,6 +298,9 @@ def delete_change(cid: int):
         row = s.get(WaterChange, cid)
         if not row:
             raise HTTPException(404, _("Eintrag nicht gefunden"))
+        from .api_supplies import revert_water_change
+
+        revert_water_change(s, cid)  # ausgebuchten Vorrat zurückbuchen
         s.delete(row)
 
 

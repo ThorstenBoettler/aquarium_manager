@@ -2,7 +2,8 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { ApiService, SaltPlan, WaterChange, WaterChanges, fmt, fmtEur } from '../core/api';
+import { ApiService, SaltPlan, SupplyItem, WaterChange, WaterChanges, fmt, fmtEur } from '../core/api';
+import { qty, waterChangeAmount } from '../core/supplies';
 import { ago, parseNum, remText, toLocalInput } from '../core/format';
 import { ControlStore } from '../core/controls';
 import { ReminderStore } from '../core/reminders';
@@ -60,6 +61,19 @@ import { Session } from '../core/session';
           }
         }
         @if (d.volume_l) { <p class="muted small">{{ tr('water_changes.beckeninhalt_l_liter_und', {p0: (fmtN(d.volume_l, 0))}) }}</p> }
+        @if (wcRows().length) {
+          <fieldset class="supplies">
+            <legend>{{ tr('wc.supplies') }}</legend>
+            @for (r of wcRows(); track r.id) {
+              <div class="srow">
+                <label class="check"><input type="checkbox" [name]="'su' + r.id" [ngModel]="r.use" (ngModelChange)="setRow(r.id, { use: $event })" /> {{ r.name }}</label>
+                <span class="amt"><input inputmode="decimal" [name]="'sa' + r.id" autocomplete="off" [attr.aria-label]="tr('wc.amount_of', { name: r.name })"
+                  [ngModel]="r.amount" (ngModelChange)="setRow(r.id, { amount: $event, touched: true, use: true })" [disabled]="!r.use" [placeholder]="r.hint" /> {{ r.unit }}</span>
+              </div>
+            }
+            <p class="muted small">{{ tr('wc.supplies_hint') }} <a routerLink="/vorrat">{{ tr('nav.supplies') }}</a></p>
+          </fieldset>
+        }
         <label>{{ tr('water_changes.notiz') }} <input name="note" maxlength="200" [(ngModel)]="note" [placeholder]="tr('water_changes.z_b_wasseraufbereiter_verwendet')" /></label>
         @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
         <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
@@ -127,6 +141,7 @@ import { Session } from '../core/session';
               <div class="txt">
                 <strong>{{ dt(c.t) }}</strong>
                 <span class="muted">{{ amount(c) }}{{ c.cost !== null ? ' · ' + eur(c.cost) : '' }}{{ c.note ? ' · ' + c.note : '' }}{{ c.user ? ' · ' + userLabel(c.user, c.user_deleted) : '' }}</span>
+                @if (c.supplies?.length) { <span class="muted small">{{ suppliesText(c) }}</span> }
               </div>
               @if (!session.canEdit()) {
               } @else if (deleting() === c.id) {
@@ -181,6 +196,15 @@ import { Session } from '../core/session';
     ul { list-style: none; margin: 0; padding: 0; }
     li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--card-edge); }
     .txt { display: grid; line-height: 1.3; }
+    .supplies { border: 1px solid var(--card-edge); border-radius: 14px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; min-width: 0; }
+    .supplies legend { padding: 0 6px; color: var(--text); font-weight: 600; font-size: 0.92rem; }
+    .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .srow .check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 0.95rem; flex: 1 1 110px; min-width: 0; }
+    .srow input[type='checkbox'] { width: 22px; min-height: 22px; height: 22px; accent-color: var(--accent); }
+    .amt { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+    .amt input { width: 110px; text-align: right; }
+    .amt input:disabled { opacity: 0.4; }
+    .supplies a { color: var(--accent); }
     .link { background: none; border: 0; padding: 8px 0; color: var(--accent); min-height: 40px; }
     .link.danger { color: var(--alarm); }
   `,
@@ -212,11 +236,45 @@ export class WaterChangesPage implements OnInit {
   ghBefore = signal<number | null>(null);
   ghTarget = signal<number | null>(null);
   private calcTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Vorratsartikel „beim Wasserwechsel“ mit vorgeschlagener Menge (bis man sie selbst ändert). */
+  private wcItems: SupplyItem[] = [];
+  wcRows = signal<{ id: number; name: string; unit: string; use: boolean; amount: string; touched: boolean; hint: string }[]>([]);
   ago = ago;
   dt = (t: number) => dt.format(t);
   rem = () => remText(this.data()?.reminder ?? null);
 
-  ngOnInit() { this.load(); this.store.watch(this.destroyRef); }
+  ngOnInit() {
+    this.load(); this.store.watch(this.destroyRef);
+    if (this.session.canEdit()) {
+      this.api.supplies().subscribe({
+        next: (r) => {
+          this.wcItems = r.items.filter((i) => i.enabled && i.mode === 'waterchange');
+          this.wcRows.set(this.wcItems.map((i) => ({ id: i.id, name: i.name, unit: i.unit, use: true, amount: '', touched: false, hint: '' })));
+          this.propose();
+        },
+        error: () => undefined,
+      });
+    }
+  }
+
+  setRow(id: number, patch: Partial<{ use: boolean; amount: string; touched: boolean }>) {
+    this.wcRows.update((rows) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  }
+
+  /** Mengen aus Wechselmenge und Salzrechner vorschlagen (selbst geänderte bleiben). */
+  private propose() {
+    const liters = this.formLiters(this.data()?.volume_l ?? null);
+    this.wcRows.update((rows) => rows.map((r) => {
+      const it = this.wcItems.find((i) => i.id === r.id);
+      if (!it || r.touched) return r;
+      const n = waterChangeAmount(it, liters, this.plan());
+      return { ...r, amount: n !== null ? qty(n) : '', hint: it.salt_link ? tl('wc.from_calc') : '' };
+    }));
+  }
+
+  suppliesText(c: WaterChange) {
+    return (c.supplies ?? []).map((s) => `${s.name} ${qty(s.amount)} ${s.unit}`.trim()).join(', ');
+  }
 
   elapsed(since: number | null) {
     if (!since) return 'unbekannter Zeit';
@@ -245,14 +303,14 @@ export class WaterChangesPage implements OnInit {
 
   private calc() {
     const liters = this.formLiters(this.data()?.volume_l ?? null);
-    if (liters === null) { this.plan.set(null); this.saltError.set(''); return; }
+    if (liters === null) { this.plan.set(null); this.saltError.set(''); this.propose(); return; }
     this.api.saltCalc({ liters, kh_before: this.khBefore(), gh_before: this.ghBefore(), kh_target: this.khTarget(), gh_target: this.ghTarget() }).subscribe({
       next: (p) => {
-        this.plan.set(p); this.saltError.set('');
+        this.plan.set(p); this.saltError.set(''); this.propose();
         if (this.khBefore() === null && p.inputs?.kh_before != null) this.khBefore.set(p.inputs.kh_before);  // zuletzt gemessener Wert
         if (this.ghBefore() === null && p.inputs?.gh_before != null) this.ghBefore.set(p.inputs.gh_before);
       },
-      error: (e) => { this.plan.set(null); this.saltError.set(e.error?.detail ?? tl('costs.berechnung_fehlgeschlagen')); },
+      error: (e) => { this.plan.set(null); this.propose(); this.saltError.set(e.error?.detail ?? tl('costs.berechnung_fehlgeschlagen')); },
     });
   }
 
@@ -281,10 +339,19 @@ export class WaterChangesPage implements OnInit {
     const liters = parseNum(this.liters()), percent = parseNum(this.percent()), t = new Date(this.time).getTime();
     if (this.liters().trim() && liters === null || this.percent().trim() && percent === null) { this.formError.set(tl('water_changes.bitte_gueltige_zahlen_eingeben')); return; }
     if (isNaN(t)) { this.formError.set(tl('water_changes.bitte_einen_gueltigen_zeitpunkt')); return; }
+    const supplies: { id: number; amount: number }[] = [];
+    for (const r of this.wcRows()) {
+      if (!r.use || !r.amount.trim()) continue;
+      const n = parseNum(r.amount);
+      if (n === null || n < 0) { this.formError.set(tl('sup.bad_amount')); return; }
+      if (n > 0) supplies.push({ id: r.id, amount: n });
+    }
     this.saving.set(true);
-    this.api.addChange({ t, liters, percent, note: this.note }).subscribe({
+    this.api.addChange({ t, liters, percent, note: this.note, supplies }).subscribe({
       next: () => {
         this.saving.set(false); this.formError.set(''); this.liters.set(''); this.percent.set(''); this.note = '';
+        this.wcRows.update((rows) => rows.map((r) => ({ ...r, use: true, amount: '', touched: false, hint: '' })));
+        this.reminderStore.load();
         this.time = toLocalInput(new Date()); this.load();
       },
       error: (e) => { this.saving.set(false); this.formError.set(e.error?.detail?.[0]?.msg ?? e.error?.detail ?? tl('schedules.speichern_fehlgeschlagen')); },

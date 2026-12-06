@@ -28,7 +28,8 @@ EXPIRY_SOON_DAYS = 14   # Mindesthaltbarkeit: so viele Tage vorher „läuft bal
 MAX_CATCH_UP = 400      # automatische Gaben, die nach längerer Pause höchstens nachgebucht werden
 KEEP_AUTO_DAYS = 400    # automatische Buchungen so lange aufheben (für den Durchschnitt reichen 30 Tage)
 LOG_SHOWN = 15
-CATEGORIES = ("food", "fertilizer", "other")
+CATEGORIES = ("food", "fertilizer", "salt", "other")
+SALT_KEYS = ("salt", "salt2")
 
 
 def _now() -> datetime:
@@ -56,7 +57,7 @@ def daily_rate(it: SupplyItem, now: datetime) -> float | None:
     days = (now - start).total_seconds() / 86400
     if days < RATE_MIN_DAYS:
         return None
-    used = -sum(e.amount for e in it.logs if e.kind in ("use", "auto") and e.time >= start)
+    used = -sum(e.amount for e in it.logs if e.kind in ("use", "auto", "wc") and e.time >= start)
     return used / days if used > 0 else None
 
 
@@ -90,7 +91,7 @@ def item_out(it: SupplyItem, now: datetime | None = None, gone: set[str] | None 
     return {
         "id": it.id, "name": it.name, "category": it.category, "unit": it.unit, "quantity": _round(it.quantity),
         "pack_size": it.pack_size, "min_quantity": it.min_quantity, "warn_days": it.warn_days,
-        "mode": it.mode, "amount": it.amount, "interval_days": it.interval_days,
+        "mode": it.mode, "amount": it.amount, "interval_days": it.interval_days, "salt_link": it.salt_link,
         "next_dose": _ms(it.next_dose) if it.next_dose and it.mode == "dose" and it.enabled else None,
         "expires": _ms(it.expires) if it.expires else None, "note": it.note, "enabled": it.enabled,
         "rate_per_day": _round(ev["rate"]) if ev["rate"] else None,
@@ -120,9 +121,12 @@ def attention_items() -> list[dict]:
 
 
 # ------------------------------------------------------------------ Automatischer Verbrauch
-def _book(it: SupplyItem, kind: str, delta: float, when: datetime, note: str = "", user: str = "") -> None:
+def _book(it: SupplyItem, kind: str, delta: float, when: datetime, note: str = "", user: str = "",
+          water_change_id: int | None = None) -> None:
+    before = it.quantity
     it.quantity = _round(max(0.0, it.quantity + delta))
-    it.logs.append(SupplyLog(time=when, kind=kind, amount=_round(delta), note=note, user=user))
+    delta = it.quantity - before  # tatsächliche Änderung (nicht unter 0), damit Rückgängig genau zurücksetzt
+    it.logs.append(SupplyLog(time=when, kind=kind, amount=_round(delta), note=note, user=user, water_change_id=water_change_id))
     it.logs.sort(key=lambda e: e.time, reverse=True)
 
 
@@ -182,6 +186,55 @@ async def run() -> None:
         await asyncio.sleep(60)
 
 
+# ------------------------------------------------------------------ Wasserwechsel
+def salt_options() -> list[dict]:
+    """Salze aus dem Salzrechner, die sich mit einem Vorratsartikel verknüpfen lassen."""
+    cfg = get_config()
+    return [{"key": k, "name": getattr(cfg, k).name} for k in SALT_KEYS if getattr(cfg, k).grams]
+
+
+def water_change_default(liters: float | None) -> list[tuple[int, float]]:
+    """Ohne Angabe aus der Oberfläche: Artikel „je Liter Wechselwasser“ (Salz aus dem Salzrechner nur über die Oberfläche,
+    weil die Menge von den gewählten Zielwerten abhängt)."""
+    if not liters:
+        return []
+    with session() as s:
+        items = s.scalars(select(SupplyItem).where(SupplyItem.enabled, SupplyItem.mode == "waterchange",
+                                                   SupplyItem.salt_link.is_(None)))
+        return [(it.id, _round(it.amount * liters)) for it in items if it.amount]
+
+
+def book_water_change(s, change_id: int, when: datetime, bookings: list[tuple[int, float]], user: str) -> None:
+    """Verbrauch eines Wasserwechsels abbuchen (in derselben Sitzung wie der Wasserwechsel)."""
+    for item_id, amount in bookings:
+        it = s.get(SupplyItem, item_id)
+        if it is None:
+            raise HTTPException(404, _("Artikel nicht gefunden"))
+        if amount > 0:
+            _book(it, "wc", -amount, when, _("Wasserwechsel"), user, change_id)
+
+
+def revert_water_change(s, change_id: int) -> None:
+    """Wasserwechsel gelöscht: seine Buchungen zurücknehmen."""
+    for e in list(s.scalars(select(SupplyLog).where(SupplyLog.water_change_id == change_id))):
+        it = s.get(SupplyItem, e.item_id)
+        it.quantity = _round(max(0.0, it.quantity - e.amount))
+        it.logs.remove(e)
+
+
+def water_change_bookings(change_ids: list[int]) -> dict[int, list[dict]]:
+    """Ausgebuchte Artikel je Wasserwechsel, für den Verlauf."""
+    if not change_ids:
+        return {}
+    out: dict[int, list[dict]] = {}
+    with session() as s:
+        rows = s.execute(select(SupplyLog, SupplyItem.name, SupplyItem.unit).join(SupplyItem, SupplyItem.id == SupplyLog.item_id)
+                         .where(SupplyLog.water_change_id.in_(change_ids)))
+        for e, name, unit in rows:
+            out.setdefault(e.water_change_id, []).append({"name": name, "amount": _round(-e.amount), "unit": unit})
+    return out
+
+
 # ------------------------------------------------------------------ Push
 def mark_notified() -> list[dict]:
     """Artikel, deren Hinweis sich seit der letzten Meldung verschärft oder geändert hat. Merkt sich den Stand."""
@@ -217,8 +270,8 @@ def describe(o: dict) -> str:
 
 
 # ------------------------------------------------------------------ API
-Mode = Literal["manual", "dose", "feeding"]
-Category = Literal["food", "fertilizer", "other"]
+Mode = Literal["manual", "dose", "feeding", "waterchange"]
+Category = Literal["food", "fertilizer", "salt", "other"]
 Amount = Field(gt=0, le=1_000_000)
 
 
@@ -231,6 +284,7 @@ class ItemIn(BaseModel):
     warn_days: int | None = Field(None, ge=1, le=365)
     mode: Mode = "manual"
     amount: float | None = Field(None, gt=0, le=1_000_000)
+    salt_link: Literal["salt", "salt2"] | None = None  # nur beim Wasserwechsel: Menge aus dem Salzrechner
     interval_days: int = Field(1, ge=1, le=365)
     next_dose: int | None = None  # ms; feste Gabe: wann die nächste fällig ist (leer = jetzt + Intervall)
     expires: int | None = None    # ms
@@ -240,7 +294,9 @@ class ItemIn(BaseModel):
 
     @model_validator(mode="after")
     def _amount(self) -> ItemIn:
-        if self.mode != "manual" and not self.amount:
+        if self.mode != "waterchange":
+            self.salt_link = None
+        if self.mode != "manual" and not self.amount and not self.salt_link:
             raise ValueError(_("Für automatischen Verbrauch fehlt die Menge."))
         return self
 
@@ -270,6 +326,7 @@ def _apply(it: SupplyItem, body: ItemIn, now: datetime) -> None:
     it.name, it.category, it.unit, it.note = body.name.strip(), body.category, body.unit.strip(), body.note.strip()
     it.pack_size, it.min_quantity, it.warn_days = body.pack_size, body.min_quantity, body.warn_days
     it.mode, it.amount, it.interval_days, it.enabled = body.mode, body.amount, body.interval_days, body.enabled
+    it.salt_link = body.salt_link
     it.expires = _dt(body.expires) if body.expires else None
     if it.mode != "dose":
         it.next_dose = None
@@ -289,7 +346,7 @@ def list_items():
     order = {"empty": 0, "low": 1, "ok": 2}
     out.sort(key=lambda o: (not o["enabled"], CATEGORIES.index(o["category"]), not needs_attention(o),
                             order[o["state"]], o["name"].lower()))
-    return {"items": out, "feeding_available": get_config().feeding is not None}
+    return {"items": out, "feeding_available": get_config().feeding is not None, "salts": salt_options()}
 
 
 @router.post("")
