@@ -87,7 +87,10 @@ Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit I
 Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
 
 ### 2.10 Einstellungen
-Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Unter „System“ steht die Version; passt die Oberfläche nicht zum Server (alter Frontend-Build), erscheint ein Hinweis. Bei PIN-Anmeldung listet der Abschnitt „Angemeldete Geräte“ alle Anmeldungen (Browser/System, angemeldet seit, zuletzt aktiv); einzelne Geräte, alle anderen oder alle lassen sich abmelden.
+Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Unter „System“ steht die Version; passt die Oberfläche nicht zum Server (alter Frontend-Build), erscheint ein Hinweis. Konfiguration und System sehen nur Admins. Für alle sichtbar: „Konto“ (Rolle, Passwort ändern, Abmelden), „Benachrichtigungen“ (Push für dieses Gerät) und „Angemeldete Geräte“ (eigene Anmeldungen mit Browser/System, angemeldet seit, zuletzt aktiv; einzelne, alle anderen oder alle abmelden; Admins wahlweise die Geräte aller Benutzer).
+
+### 2.10a Benutzer und Rollen (ab 2.0.0)
+Anmeldung mit Benutzername und Passwort (mind. 8 Zeichen). Rollen: **Viewer** (nur ansehen), **User** (zusätzlich schalten, Wasserwechsel, Zeitpläne, Pumpenplan, Wasserwerte und Wartung pflegen, Aufgaben abhaken, Messwerte eintragen), **Admin** (alles, auch Einstellungen, Neustart und Benutzerverwaltung). Der Server prüft die Rolle bei jeder Anfrage (`auth.guard`), die Oberfläche blendet nicht Erlaubtes aus. Unter Einstellungen → Benutzer legt der Admin Konten an, ändert Rollen, setzt Passwörter zurück, deaktiviert (sofort abgemeldet) oder löscht Konten (Sitzungen und Push-Abos weg, Name bleibt gesperrt, Protokolle zeigen den Namen mit „gelöscht“). Eigenes Konto und letzter aktiver Admin sind geschützt. Neue Konten und zurückgesetzte Passwörter müssen bei der nächsten Anmeldung geändert werden; bis dahin antwortet der Server mit 403 und `X-Auth-Reason: password_change_required`. Gastzugang (Standard aus) erlaubt Ansehen ohne Anmeldung mit Viewer-Rechten. Bei einer neuen Installation bzw. dem Update von 1.x legt die App das Konto `admin` mit Passwort `aquarium` an. Notfall: `bash scripts/reset_password.sh <name> [--admin]` (als root).
 
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
@@ -219,16 +222,19 @@ auth_sessions      login_failures
 | `notified_pre` | Integer, optional | Fälligkeit (ms), für die der Voralarm schon kam |
 
 #### `maintenance_log` – Erledigt-Einträge
-`id`, `task_id` (FK, Cascade), `time` (UTC), `note` (200). Die letzte Erledigung bestimmt die nächste Fälligkeit.
+`id`, `task_id` (FK, Cascade), `time` (UTC), `note` (200), `user` (40, Benutzername als Text, leer bei Einträgen vor 2.0.0). Die letzte Erledigung bestimmt die nächste Fälligkeit.
 
 #### `push_subscriptions` – Browser-Abonnements
-`id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`. Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
+`id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`, `user_id` (FK `users`, leer bei Gästen und Abos von vor 2.0.0). Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
 
 #### `auth_sessions` – angemeldete Geräte
-`id`, `sid` (64, eindeutig; zufällige Sitzungs-ID, steht im Token), `created`, `expires`, `last_seen` (alle UTC), `user_agent` (200). Jede PIN-Anmeldung legt eine Zeile an; Abmelden löscht sie und widerruft damit das Token. `last_seen` wird höchstens alle 5 Minuten aktualisiert, abgelaufene Zeilen werden bei der nächsten Anmeldung entfernt.
+`id`, `sid` (64, eindeutig; zufällige Sitzungs-ID, steht im Token), `user_id` (FK `users`), `created`, `expires`, `last_seen` (alle UTC), `user_agent` (200). Jede Anmeldung legt eine Zeile an; Abmelden löscht sie und widerruft damit das Token. `last_seen` wird höchstens alle 5 Minuten aktualisiert, abgelaufene Zeilen werden bei der nächsten Anmeldung entfernt.
+
+#### `users` – Benutzerkonten (ab 2.0.0)
+`id`, `username` (40, eindeutig, klein geschrieben), `password_hash` (scrypt), `role` (`viewer`/`user`/`admin`), `active`, `must_change_password`, `created`, `last_login`, `deleted` (Zeitpunkt; gelöschte Konten bleiben als Zeile, damit der Name gesperrt bleibt). Wasserwechsel (`water_changes.user`) und Wartung (`maintenance_log.user`) speichern den Namen als Text.
 
 #### `login_failures` – fehlgeschlagene Anmeldungen
-`id`, `client` (64; Schlüssel der Sperre, derzeit die Client-IP), `time` (UTC). Eine Zeile je falscher PIN; Grundlage der Login-Sperre, übersteht Neustarts. Einträge älter als `auth.lockout_min` werden bei jedem Anmeldeversuch gelöscht, eine erfolgreiche Anmeldung löscht die Einträge dieses Clients.
+`id`, `client` (64; Schlüssel der Sperre, derzeit die Client-IP), `time` (UTC). Eine Zeile je fehlgeschlagener Anmeldung; Grundlage der Login-Sperre, übersteht Neustarts. Einträge älter als `auth.lockout_min` werden bei jedem Anmeldeversuch gelöscht, eine erfolgreiche Anmeldung löscht die Einträge dieses Clients.
 
 #### `settings` – einfache Schlüssel/Wert-Paare
 | Schlüssel | Inhalt |
@@ -247,6 +253,7 @@ Das Schema wird mit **Alembic** gepflegt (`backend/app/migrations`, Revisionen i
 - Steht die Datenbank schon auf der neuesten Revision, passiert nichts.
 - Sonst sichert die App eine vorhandene Datenbank per SQLite-Backup-API nach `backups/aquarium-vor-migration-<Zeit>.db` (neben der Datenbank, die letzten 5 bleiben) und wendet die Migrationen an. Dabei sind die Fremdschlüssel abgeschaltet, damit ein Neuaufbau einer Tabelle (Batch-Modus, `render_as_batch`) keine abhängigen Zeilen per `ON DELETE CASCADE` löscht; danach prüft `PRAGMA foreign_key_check`.
 - **Baseline `0001`** entspricht dem Schema von v1.8.4 und arbeitet idempotent: Auf einer leeren Datenbank legt sie alles an, auf einer Datenbank von vor Alembic (bis v1.8.4, ohne `alembic_version`) nur, was fehlt (Tabellen wie `auth_sessions`/`login_failures`, früher per `ALTER TABLE` ergänzte Spalten, Indizes). Danach steht die Datenbank auf `0001`.
+- **`0002` (2.0.0, Benutzerverwaltung):** Tabelle `users`, `user_id` an `auth_sessions` (alle alten PIN-Sitzungen werden gelöscht, jedes Gerät meldet sich neu an) und `push_subscriptions`, Spalte `user` an `water_changes` und `maintenance_log`. Das Standard-Admin-Konto legt danach `db.init_db()` an, wenn es noch kein Konto gibt.
 - `config_overrides` legt die Baseline mit an; Autogenerate ignoriert sie (`include_object` in `env.py`), weil sie nicht über SQLAlchemy läuft.
 
 Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && alembic revision --autogenerate -m "…"` (Datenbank aus `AQUARIUM_CONFIG` bzw. `sqlalchemy.url` in `alembic.ini`), Skript prüfen; Änderungen an bestehenden Tabellen gehören in `op.batch_alter_table`. `alembic check` meldet, ob Modelle und Migrationen auseinanderlaufen. Im Betrieb: `python -m app.migrate status` bzw. `upgrade`.
@@ -290,7 +297,6 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 |---|---|
 | `INFLUX_TOKEN` | Token der InfluxDB |
 | `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
-| `AQUARIUM_PIN_HASH` | scrypt-Hash der PIN (`scripts/hash_pin.py`) |
 | `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token (mind. 32 Zeichen). `install.sh` trägt ihn ein, wenn er fehlt; fehlt er trotzdem, erzeugt die App einen und speichert ihn in `secret_key` neben der Datenbank |
 
 ### 5.2 Abschnitte der Einstellungsseite
@@ -449,22 +455,34 @@ Siehe Abschnitte 5, 10 und 9.
 
 ## 7. REST-API
 
-Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Schema: `/api/openapi.json`. Alle Routen außer den öffentlichen verlangen `Authorization: Bearer <Token>` (entfällt bei `auth.mode: none`). Zeiten sind Millisekunden seit 1970 (UTC). Fehler kommen als `{"detail": "…"}` in der aktiven Sprache.
+Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Schema: `/api/openapi.json`. Alle Routen außer den öffentlichen verlangen `Authorization: Bearer <Token>` (bei Gastzugang dürfen Gäste lesen). Lesen (GET) braucht mindestens Viewer, Schreiben mindestens User; Einstellungen, System und `/users` nur Admin. Ausnahmen für Viewer: Push für das eigene Gerät, Salzrechner, eigenes Passwort und eigene Geräte. Fehlende Rolle → 403. Zeiten sind Millisekunden seit 1970 (UTC). Fehler kommen als `{"detail": "…"}` in der aktiven Sprache.
 
 ### Öffentlich
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/auth/status` | Ob eine Anmeldung nötig ist, ob der Aufrufer angemeldet ist, App-Titel |
-| POST | `/auth/login` | `{pin}` → `{token}`; 401 bei falscher PIN, 429 bei Sperre |
+| GET | `/auth/status` | `{authenticated, user, role, guest_access, title, version}` |
+| POST | `/auth/login` | `{username, password}` → `{token, user}`; 401 bei falschen Daten, 429 bei Sperre |
 | POST | `/auth/logout` | Widerruft das mitgeschickte Token (ohne gültiges Token ohne Wirkung) |
 | GET | `/health` | Lebenszeichen |
 
 ### Anmeldung (angemeldet)
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/auth/sessions` | Angemeldete Geräte `[{id, user_agent, created, last_seen, expires, current}]` (leer bei `auth.mode: none`) |
-| DELETE | `/auth/sessions/{id}` | Ein Gerät abmelden; 404, wenn unbekannt |
-| DELETE | `/auth/sessions?keep_current=true` | Alle anderen Geräte abmelden (`false`: auch dieses) → `{revoked}` |
+| GET | `/auth/me` | Eigenes Konto `{id, username, role, must_change_password}` |
+| POST | `/auth/password` | `{current, new}` – eigenes Passwort ändern, meldet die anderen Geräte des Kontos ab |
+| GET | `/auth/sessions?all_users=false` | Eigene Geräte `[{id, user, user_agent, created, last_seen, expires, current}]`; Admin mit `all_users=true` alle (leer für Gäste) |
+| DELETE | `/auth/sessions/{id}` | Ein Gerät abmelden (eigenes; Admin jedes); 404, wenn unbekannt |
+| DELETE | `/auth/sessions?keep_current=true` | Alle anderen eigenen Geräte abmelden (`false`: auch dieses) → `{revoked}` |
+
+### Benutzerverwaltung (Admin)
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/users` | `{users, guest_access, roles, min_password}` |
+| POST | `/users` | `{username, password, role}` → Konto (muss Passwort beim ersten Anmelden ändern); 409 bei vergebenem oder gesperrtem Namen |
+| PUT | `/users/{id}` | `{role?, active?}`; 409 für eigenes Konto bzw. letzten Admin |
+| POST | `/users/{id}/password` | `{password}` – zurücksetzen, meldet ab, erzwingt Änderung |
+| DELETE | `/users/{id}` | Löschen (Name bleibt gesperrt) |
+| PUT | `/users/guest-access` | `{enabled}` – Gastzugang |
 
 ### Übersicht und Temperatur
 | Methode | Pfad | Zweck |
@@ -541,7 +559,7 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 | POST | `/system/restart` | Dienst beenden, systemd startet ihn neu |
 
 ### Fehlercodes
-`400` ungültige Eingabe (z. B. unbekannter Zeitraum), `422` verletzte Regel (z. B. Pumpenplan-Überschneidung), `401` nicht angemeldet bzw. PIN falsch, `404` nicht gefunden, `409` Sperre durch Failsafe, `429` zu viele Anmeldeversuche, `502` InfluxDB oder ioBroker nicht erreichbar.
+`400` ungültige Eingabe (z. B. unbekannter Zeitraum), `422` verletzte Regel (z. B. Pumpenplan-Überschneidung), `401` nicht angemeldet bzw. Anmeldedaten falsch, `403` Rolle reicht nicht oder Passwort muss erst geändert werden, `404` nicht gefunden, `409` Sperre durch Failsafe, `429` zu viele Anmeldeversuche, `502` InfluxDB oder ioBroker nicht erreichbar.
 
 ---
 
@@ -562,7 +580,8 @@ Angular mit Standalone-Komponenten, Signals und lazy geladenen Routen; Diagramme
 
 | Pfad | Seite |
 |---|---|
-| `/login` | PIN-Anmeldung |
+| `/login` | Anmeldung (Benutzername, Passwort) |
+| `/passwort` | Passwort ändern (nach der ersten Anmeldung erzwungen) |
 | `/` | Übersicht |
 | `/verlauf` | Temperaturverlauf |
 | `/steuerung` | Geräte, Pumpe, Fütterung |
@@ -601,9 +620,9 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 ## 10. Sicherheit
 
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
-- **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage). Signiert wird mit einem Schlüssel aus `AQUARIUM_SECRET_KEY` **und** `AQUARIUM_PIN_HASH`: eine neue PIN oder ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
+- **Anmeldung (`auth.py`, `users.py`):** Benutzerkonten mit Passwort (mind. 8 Zeichen). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz); Vergleich mit `hmac.compare_digest`, bei unbekanntem Namen wird ein Pseudo-Hash geprüft (gleiche Antwortzeit). Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage), signiert mit einem Schlüssel aus `AQUARIUM_SECRET_KEY`: ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Ein Token gilt nur für ein aktives, nicht gelöschtes Konto. **Rollen** prüft `auth.guard` als Router-Abhängigkeit: GET braucht die Lese-, alles andere die Schreibrolle des Routers, einzelne Endpunkte weichen per `@auth.min_role` ab. So ist jeder neue schreibende Endpunkt automatisch mindestens auf User beschränkt; `tests/test_users.py` prüft jede Route für jede Rolle. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
 - **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Gezählt wird je Geräte-IP (`auth.client_key`): Normalerweise ist das die IP der Verbindung. Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, liest die App `X-Forwarded-For` von rechts und nimmt den ersten Eintrag, der kein vertrauenswürdiger Proxy ist; weiter links stehende (vom Gerät fälschbare) Einträge werden nie verwendet. Ein Proxy im selben LXC auf `127.0.0.1` braucht keinen Eintrag, weil uvicorn `X-Forwarded-For` von localhost schon selbst auswertet (Standard `--forwarded-allow-ips 127.0.0.1`).
-- **Geheimnisse** (Influx-Token, ioBroker-Zugang, PIN-Hash, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
+- **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).
 - **Statische Dateien:** Pfade werden aufgelöst und müssen innerhalb des Frontend-Ordners liegen.
 - **Dienst:** läuft als eigener Benutzer `aquarium` (siehe `deploy/aquarium.service`).

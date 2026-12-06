@@ -90,10 +90,12 @@ systemctl is-active --quiet aquarium && systemctl restart aquarium && echo "Dien
 cat <<MSG
 
 Installation fertig. Noch zu tun:
-  1. PIN erzeugen:        python3 $SRC/scripts/hash_pin.py
-  2. Eintragen:           nano /etc/aquarium/aquarium.env   (Influx-Token, PIN-Hash; Secret Key ist schon gesetzt)
-  3. Anpassen:            nano /etc/aquarium/config.yaml    (Influx-URL, Bucket, Measurement ...)
-  4. Starten:             systemctl restart aquarium
-  5. Log ansehen:         journalctl -u aquarium -f
+  1. Eintragen:           nano /etc/aquarium/aquarium.env   (Influx-Token; Secret Key ist schon gesetzt)
+  2. Anpassen:            nano /etc/aquarium/config.yaml    (Influx-URL, Bucket, Measurement ...)
+  3. Starten:             systemctl restart aquarium
+  4. Log ansehen:         journalctl -u aquarium -f
 Danach erreichbar unter  http://<LXC-IP>:8081
+Erste Anmeldung (ab 2.0.0): Benutzer „admin“, Passwort „aquarium“ – die App verlangt sofort ein neues Passwort.
+Nach einem Update von 1.x melden sich alle Geräte einmal neu an. Passwort vergessen:
+  bash $SRC/scripts/reset_password.sh admin
 MSG

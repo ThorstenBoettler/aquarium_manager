@@ -88,8 +88,10 @@ def test_legacy_database_is_upgraded_and_keeps_data(file_db, schema):
         assert q("SELECT count(*) FROM water_parameters") == len(db.DEFAULT_PARAMS)
         if schema != "early_9b0d1b4":
             assert q("SELECT count(*) FROM maintenance_log") == 1
-        if schema == "v1.8.4":
-            assert q("SELECT sid FROM auth_sessions") == "abc"  # angemeldete Geräte bleiben angemeldet
+            assert q("SELECT user FROM maintenance_log") == ""
+        assert q("SELECT user FROM water_changes") == ""
+        assert q("SELECT count(*) FROM auth_sessions") == 0  # 2.0.0: PIN-Sitzungen weg, alle melden sich neu an
+        assert q("SELECT username || role || must_change_password FROM users") == "adminadmin1"  # Standard-Admin
         assert q("PRAGMA foreign_keys") == 1
     backups = list((path.parent / "backups").glob("aquarium-vor-migration-*.db"))
     assert len(backups) == 1

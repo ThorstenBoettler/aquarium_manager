@@ -3,8 +3,8 @@ import { t, tl , locale } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { Router } from '@angular/router';
-import { ApiService, AuthSessionInfo, SettingsResponse } from '../core/api';
+import { Router, RouterLink } from '@angular/router';
+import { ApiService, AuthSessionInfo, Role, SettingsResponse, UserInfo, UserList } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -22,7 +22,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
 
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, NgTemplateOutlet],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink],
   template: `
     <h1>{{ tr('control.einstellungen') }}</h1>
     @if (loadError()) { <p class="alert" role="alert">{{ loadError() }}</p> }
@@ -38,6 +38,157 @@ const meter = (orig: any, measurement: string, unit?: string) => {
         <button type="button" class="link danger" (click)="restartApp()">{{ tr('settings.neu_starten') }}</button>
         <button type="button" class="link" (click)="confirmRestart.set(false)">{{ tr('control.abbrechen') }}</button></p>
     }
+
+      <!-- ------------------------------------------------------ Konto -->
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('account')" [attr.aria-expanded]="open() === 'account'"><h2>{{ tr('auth.konto') }}</h2>
+          <span class="sub">@if (session.user(); as u) { {{ u.username }} · {{ roleName(u.role) }} } @else { {{ tr('auth.gast') }} }</span></button>
+        @if (open() === 'account') {
+          @if (session.user(); as u) {
+            <dl class="info">
+              <dt>{{ tr('auth.benutzername') }}</dt><dd>{{ u.username }}</dd>
+              <dt>{{ tr('auth.rolle') }}</dt><dd>{{ roleName(u.role) }} – {{ tr('auth.rolle_' + u.role + '_text') }}</dd>
+              @if (!session.isAdmin()) { <dt>{{ tr('settings.version') }}</dt><dd>{{ appVersion }}</dd> }
+            </dl>
+            <div class="buttons">
+              <a class="btn ghost" routerLink="/passwort">{{ tr('auth.passwort_aendern') }}</a>
+              <button type="button" class="link" (click)="logout()">{{ tr('shell.abmelden') }}</button>
+            </div>
+          } @else {
+            <p>{{ tr('auth.gast_text') }}</p>
+            <div class="buttons"><a class="btn" routerLink="/login">{{ tr('login.anmelden') }}</a></div>
+          }
+        }
+      </section>
+      <!-- ------------------------------------------------------ Benachrichtigungen -->
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('notif'); push.refresh()" [attr.aria-expanded]="open() === 'notif'"><h2>{{ tr('settings.benachrichtigungen') }}</h2><span class="sub">{{ tr('settings.push_auf_dieses_geraet') }}</span></button>
+        @if (open() === 'notif') {
+          <h3>{{ tr('settings.dieses_geraet') }}</h3>
+          @switch (push.state()) {
+            @case ('insecure') { <p class="warnbox">{{ tr('settings.browser_push_funktioniert_nur') }} <b>{{ tr('settings.https') }}</b> {{ tr('settings.oder_localhost_aktuell_wird') }}</p> }
+            @case ('unsupported') { <p class="warnbox">{{ tr('settings.dieser_browser_unterstuetzt_keine') }}</p> }
+            @case ('denied') { <p class="warnbox">{{ tr('settings.benachrichtigungen_sind_fuer_diese') }}</p> }
+            @case ('on') {
+              <p class="okbox">{{ tr('settings.aktiv_auf_diesem_geraet', {p0: (push.devices()), p1: (push.devices() === 1 ? tr('log.geraet') : tr('control.geraete'))}) }}</p>
+              <div class="buttons"><button type="button" class="btn" [disabled]="push.busy()" (click)="push.test()">{{ tr('settings.testnachricht_senden') }}</button>
+                <button type="button" class="btn ghost" [disabled]="push.busy()" (click)="push.disable()">{{ tr('settings.auf_diesem_geraet_ausschalten') }}</button></div>
+            }
+            @default { <button type="button" class="btn" [disabled]="push.busy()" (click)="push.enable()">{{ tr('settings.auf_diesem_geraet_aktivieren') }}</button> }
+          }
+          @if (push.error()) { <p class="err" role="alert">{{ push.error() }}</p> }
+          @if (!push.contactSet() && session.isAdmin()) { <p class="warnbox">{{ tr('settings.bitte_unten_deine_e') }}</p> }
+
+          @if (data()) {
+          <h3>{{ tr('settings.was_gemeldet_wird') }}</h3>
+          <div class="checks col">
+            <label class="check"><input type="checkbox" name="nt" [(ngModel)]="notif.temperature" /> {{ tr('settings.temperatur_ausserhalb_des_bereichs') }}</label>
+            <label class="check"><input type="checkbox" name="nf" [(ngModel)]="notif.failsafe" /> {{ tr('settings.sicherheitsabschaltung_des_heizstabs') }}</label>
+            <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
+            <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
+            <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
+            <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
+          </div>
+          <div class="grid">
+            <label>{{ tr('settings.taegliche_uebersicht_um') }} <input type="time" name="ntime" [(ngModel)]="notif.reminder_time" /></label>
+            <label>{{ tr('settings.alarm_wiederholen_nach_std') }} <input type="number" name="nrep" [(ngModel)]="notif.repeat_hours" /></label>
+            <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
+          </div>
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
+          }
+        }
+      </section>
+
+      <!-- ------------------------------------------------------ Angemeldete Geräte -->
+      <section class="card">
+          <button type="button" class="head" (click)="toggle('auth'); loadSessions()" [attr.aria-expanded]="open() === 'auth'"><h2>{{ tr('settings.angemeldete_geraete') }}</h2><span class="sub">{{ tr('settings.anmeldungen_verwalten') }}</span></button>
+          @if (open() === 'auth') {
+            @if (session.isAdmin()) {
+              <label class="check"><input type="checkbox" name="allsess" [ngModel]="allSessions()" (ngModelChange)="allSessions.set($event); loadSessions()" /> {{ tr('auth.geraete_aller_benutzer') }}</label>
+            }
+            @if (sessErr()) { <p class="err" role="alert">{{ sessErr() }}</p> }
+            <ul class="sessions">
+              @for (s of sessions(); track s.id) {
+                <li>
+                  <div class="sess">
+                    <b>{{ deviceName(s.user_agent) }}</b>
+                    @if (allSessions()) { <span class="when">{{ s.user }}</span> }
+                    @if (s.current) { <span class="tag">{{ tr('settings.dieses_geraet_markierung') }}</span> }
+                    <span class="when">{{ tr('settings.angemeldet_seit', {p0: when(s.created)}) }} · {{ tr('settings.zuletzt_aktiv', {p0: when(s.last_seen)}) }}</span>
+                  </div>
+                  @if (!s.current) { <button type="button" class="link danger" [disabled]="sessBusy()" (click)="revokeOne(s.id)">{{ tr('settings.geraet_abmelden') }}</button> }
+                </li>
+              }
+            </ul>
+            @if (sessMsg()) { <p class="okbox" role="status">{{ sessMsg() }}</p> }
+            <div class="buttons">
+              <button type="button" class="btn ghost" [disabled]="sessBusy() || ownSessions() < 2" (click)="revokeOthers()">{{ tr('settings.andere_geraete_abmelden') }}</button>
+              <button type="button" class="link danger" [disabled]="sessBusy()" (click)="logoutEverywhere()">{{ tr('settings.ueberall_abmelden') }}</button>
+            </div>
+            <p class="muted hint">{{ tr('settings.geraete_hinweis') }}</p>
+          }
+        </section>
+
+      <!-- ------------------------------------------------------ Benutzer (Admin) -->
+      @if (session.isAdmin()) {
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('users'); loadUsers()" [attr.aria-expanded]="open() === 'users'"><h2>{{ tr('auth.benutzer') }}</h2><span class="sub">{{ tr('auth.benutzer_sub') }}</span></button>
+        @if (open() === 'users') {
+          @if (userList(); as ul) {
+            <label class="check"><input type="checkbox" name="guest" [ngModel]="ul.guest_access" (ngModelChange)="setGuest($event)" [disabled]="userBusy()" /> {{ tr('auth.gastzugang') }}</label>
+            <p class="muted hint">{{ tr('auth.gastzugang_text') }}</p>
+            <ul class="users">
+              @for (u of ul.users; track u.id) {
+                <li [class.inactive]="!u.active">
+                  <div class="urow">
+                    <div class="sess">
+                      <b>{{ u.username }}</b>
+                      @if (u.id === session.user()?.id) { <span class="tag">{{ tr('auth.du') }}</span> }
+                      @if (!u.active) { <span class="tag off">{{ tr('auth.deaktiviert') }}</span> }
+                      @if (u.must_change_password) { <span class="tag warn">{{ tr('auth.muss_passwort_aendern') }}</span> }
+                      <span class="when">{{ u.last_login ? tr('auth.zuletzt_angemeldet', { p0: when(u.last_login) }) : tr('auth.noch_nie_angemeldet') }}</span>
+                    </div>
+                    <select [name]="'role' + u.id" [ngModel]="u.role" (ngModelChange)="setRole(u, $event)" [disabled]="userBusy() || u.id === session.user()?.id" [attr.aria-label]="tr('auth.rolle')">
+                      @for (r of ul.roles; track r) { <option [value]="r">{{ roleName(r) }}</option> }
+                    </select>
+                  </div>
+                  @if (u.id !== session.user()?.id) {
+                    <div class="uactions">
+                      <button type="button" class="link" [disabled]="userBusy()" (click)="toggleActive(u)">{{ u.active ? tr('auth.deaktivieren') : tr('auth.aktivieren') }}</button>
+                      <button type="button" class="link" [disabled]="userBusy()" (click)="resetFor.set(resetFor() === u.id ? null : u.id); resetPw = ''">{{ tr('auth.passwort_zuruecksetzen') }}</button>
+                      @if (deleting() === u.id) {
+                        <button type="button" class="link danger" [disabled]="userBusy()" (click)="removeUser(u)">{{ tr('auth.wirklich_loeschen', { u: u.username }) }}</button>
+                        <button type="button" class="link" (click)="deleting.set(null)">{{ tr('control.abbrechen') }}</button>
+                      } @else { <button type="button" class="link danger" [disabled]="userBusy()" (click)="deleting.set(u.id)">{{ tr('auth.loeschen') }}</button> }
+                    </div>
+                    @if (resetFor() === u.id) {
+                      <div class="inline">
+                        <input type="password" [name]="'reset' + u.id" autocomplete="new-password" [(ngModel)]="resetPw" [placeholder]="tr('auth.neues_passwort')" />
+                        <button type="button" class="btn" [disabled]="userBusy() || resetPw.length < ul.min_password" (click)="resetPassword(u)">{{ tr('schedules.speichern') }}</button>
+                      </div>
+                      <p class="muted hint">{{ tr('auth.zuruecksetzen_text') }}</p>
+                    }
+                  }
+                </li>
+              }
+            </ul>
+            <h3>{{ tr('auth.neuer_benutzer') }}</h3>
+            <div class="grid">
+              <label>{{ tr('auth.benutzername') }} <input name="nu" autocomplete="off" autocapitalize="none" [(ngModel)]="newUser.username" /></label>
+              <label>{{ tr('auth.start_passwort') }} <input name="np" type="password" autocomplete="new-password" [(ngModel)]="newUser.password" /></label>
+              <label>{{ tr('auth.rolle') }}
+                <select name="nr" [(ngModel)]="newUser.role">@for (r of ul.roles; track r) { <option [value]="r">{{ roleName(r) }}</option> }</select>
+              </label>
+            </div>
+            <p class="muted hint">{{ tr('auth.neuer_benutzer_text', { n: ul.min_password }) }}</p>
+            <div class="buttons"><button type="button" class="btn" [disabled]="userBusy() || !newUser.username.trim() || newUser.password.length < ul.min_password" (click)="createUser()">{{ tr('auth.anlegen') }}</button></div>
+            <p class="muted hint">{{ tr('auth.rollen_text') }}</p>
+          }
+          @if (userErr()) { <p class="err" role="alert">{{ userErr() }}</p> }
+          @if (userMsg()) { <p class="okbox" role="status">{{ userMsg() }}</p> }
+        }
+      </section>
+      }
 
     @if (data(); as d) {
       <!-- ------------------------------------------------------ Allgemein -->
@@ -238,71 +389,6 @@ const meter = (orig: any, measurement: string, unit?: string) => {
         }
       </section>
 
-      <!-- ------------------------------------------------------ Benachrichtigungen -->
-      <section class="card">
-        <button type="button" class="head" (click)="toggle('notif'); push.refresh()" [attr.aria-expanded]="open() === 'notif'"><h2>{{ tr('settings.benachrichtigungen') }}</h2><span class="sub">{{ tr('settings.push_auf_dieses_geraet') }}</span></button>
-        @if (open() === 'notif') {
-          <h3>{{ tr('settings.dieses_geraet') }}</h3>
-          @switch (push.state()) {
-            @case ('insecure') { <p class="warnbox">{{ tr('settings.browser_push_funktioniert_nur') }} <b>{{ tr('settings.https') }}</b> {{ tr('settings.oder_localhost_aktuell_wird') }}</p> }
-            @case ('unsupported') { <p class="warnbox">{{ tr('settings.dieser_browser_unterstuetzt_keine') }}</p> }
-            @case ('denied') { <p class="warnbox">{{ tr('settings.benachrichtigungen_sind_fuer_diese') }}</p> }
-            @case ('on') {
-              <p class="okbox">{{ tr('settings.aktiv_auf_diesem_geraet', {p0: (push.devices()), p1: (push.devices() === 1 ? tr('log.geraet') : tr('control.geraete'))}) }}</p>
-              <div class="buttons"><button type="button" class="btn" [disabled]="push.busy()" (click)="push.test()">{{ tr('settings.testnachricht_senden') }}</button>
-                <button type="button" class="btn ghost" [disabled]="push.busy()" (click)="push.disable()">{{ tr('settings.auf_diesem_geraet_ausschalten') }}</button></div>
-            }
-            @default { <button type="button" class="btn" [disabled]="push.busy()" (click)="push.enable()">{{ tr('settings.auf_diesem_geraet_aktivieren') }}</button> }
-          }
-          @if (push.error()) { <p class="err" role="alert">{{ push.error() }}</p> }
-          @if (!push.contactSet()) { <p class="warnbox">{{ tr('settings.bitte_unten_deine_e') }}</p> }
-
-          <h3>{{ tr('settings.was_gemeldet_wird') }}</h3>
-          <div class="checks col">
-            <label class="check"><input type="checkbox" name="nt" [(ngModel)]="notif.temperature" /> {{ tr('settings.temperatur_ausserhalb_des_bereichs') }}</label>
-            <label class="check"><input type="checkbox" name="nf" [(ngModel)]="notif.failsafe" /> {{ tr('settings.sicherheitsabschaltung_des_heizstabs') }}</label>
-            <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
-            <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
-            <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
-            <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
-          </div>
-          <div class="grid">
-            <label>{{ tr('settings.taegliche_uebersicht_um') }} <input type="time" name="ntime" [(ngModel)]="notif.reminder_time" /></label>
-            <label>{{ tr('settings.alarm_wiederholen_nach_std') }} <input type="number" name="nrep" [(ngModel)]="notif.repeat_hours" /></label>
-            <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
-          </div>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
-        }
-      </section>
-
-      <!-- ------------------------------------------------------ Angemeldete Geräte -->
-      <section class="card">
-          <button type="button" class="head" (click)="toggle('auth'); d.info.auth_mode === 'pin' && loadSessions()" [attr.aria-expanded]="open() === 'auth'"><h2>{{ tr('settings.angemeldete_geraete') }}</h2><span class="sub">{{ tr('settings.anmeldungen_verwalten') }}</span></button>
-          @if (open() === 'auth' && d.info.auth_mode !== 'pin') {
-            <p class="warnbox">{{ tr('settings.pin_anmeldung_aus') }} <code>auth: mode: pin</code> {{ tr('settings.pin_anmeldung_aus_2') }}</p>
-          } @else if (open() === 'auth') {
-            @if (sessErr()) { <p class="err" role="alert">{{ sessErr() }}</p> }
-            <ul class="sessions">
-              @for (s of sessions(); track s.id) {
-                <li>
-                  <div class="sess">
-                    <b>{{ deviceName(s.user_agent) }}</b>
-                    @if (s.current) { <span class="tag">{{ tr('settings.dieses_geraet_markierung') }}</span> }
-                    <span class="when">{{ tr('settings.angemeldet_seit', {p0: when(s.created)}) }} · {{ tr('settings.zuletzt_aktiv', {p0: when(s.last_seen)}) }}</span>
-                  </div>
-                  @if (!s.current) { <button type="button" class="link danger" [disabled]="sessBusy()" (click)="revokeOne(s.id)">{{ tr('settings.geraet_abmelden') }}</button> }
-                </li>
-              }
-            </ul>
-            @if (sessMsg()) { <p class="okbox" role="status">{{ sessMsg() }}</p> }
-            <div class="buttons">
-              <button type="button" class="btn ghost" [disabled]="sessBusy() || sessions().length < 2" (click)="revokeOthers()">{{ tr('settings.andere_geraete_abmelden') }}</button>
-              <button type="button" class="link danger" [disabled]="sessBusy()" (click)="logoutEverywhere()">{{ tr('settings.ueberall_abmelden') }}</button>
-            </div>
-            <p class="muted hint">{{ tr('settings.geraete_hinweis') }}</p>
-          }
-        </section>
-
       <!-- ------------------------------------------------------ System -->
       <section class="card">
         <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }} · {{ tr('settings.version') }} {{ appVersion }}</span></button>
@@ -314,7 +400,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <dt>{{ tr('settings.version') }}</dt><dd>{{ d.info.version ?? '?' }}@if (d.info.version !== appVersion) { · {{ tr('settings.oberflaeche_version', {p0: appVersion}) }} }</dd>
             <dt>{{ tr('settings.influxdb') }}</dt><dd>{{ tr('settings.org_bucket', {p0: (d.info.influx_url), p1: (d.info.influx_org), p2: (d.info.app_bucket)}) }}</dd>
             <dt>{{ tr('settings.iobroker') }}</dt><dd>{{ d.info.iobroker_url }}</dd>
-            <dt>{{ tr('settings.anmeldung') }}</dt><dd>{{ d.info.auth_mode === 'pin' ? 'PIN' : 'keine' }}</dd>
+            <dt>{{ tr('settings.anmeldung') }}</dt><dd>{{ tr('auth.benutzerkonten') }}</dd>
             <dt>{{ tr('settings.zeitzone') }}</dt><dd>{{ d.info.timezone }}</dd>
             <dt>{{ tr('settings.datenbank') }}</dt><dd>{{ d.info.db_path }}</dd>
             <dt>{{ tr('settings.config_yaml') }}</dt><dd>{{ d.info.config_file }}</dd>
@@ -380,13 +466,23 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .sess { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
     .sess .when { flex-basis: 100%; color: var(--muted); font-size: 0.85rem; }
     .tag { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); }
+    .tag.off { border-color: var(--muted); color: var(--muted); } .tag.warn { border-color: var(--warn); color: var(--warn); }
+    .users { list-style: none; margin: 14px 0 0; padding: 0; }
+    .users li { padding: 10px 0; border-top: 1px solid var(--card-edge); }
+    .users li:first-child { border-top: 0; }
+    .users .inactive b { color: var(--muted); }
+    .urow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .urow select { width: auto; min-width: 120px; }
+    .uactions { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+    .inline { display: flex; gap: 10px; margin-top: 4px; }
+    a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   `,
 })
 export class SettingsPage implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
   push = inject(PushService);
-  private session = inject(Session);
+  session = inject(Session);
   private router = inject(Router);
   protected readonly deviceName = deviceName;
   protected readonly appVersion = APP_VERSION;
@@ -395,7 +491,7 @@ export class SettingsPage implements OnInit {
   sessMsg = signal('');
   sessErr = signal('');
   data = signal<SettingsResponse | null>(null);
-  open = signal<string | null>('general');
+  open = signal<string | null>(null);
   loadError = signal('');
   msg = signal('');
   err = signal<string[]>([]);
@@ -412,7 +508,24 @@ export class SettingsPage implements OnInit {
   feed: any = {}; feedOn = false; wc: any = {}; wcOn = false;
   sched: any = {}; tap: any = {}; salt: any = {}; salt2: any = {}; notif: any = {};
 
-  ngOnInit() { this.load(); }
+  // Benutzerverwaltung (Admin)
+  userList = signal<UserList | null>(null);
+  userBusy = signal(false);
+  userMsg = signal('');
+  userErr = signal('');
+  deleting = signal<number | null>(null);
+  resetFor = signal<number | null>(null);
+  resetPw = '';
+  newUser: { username: string; password: string; role: Role } = { username: '', password: '', role: 'user' };
+  allSessions = signal(false);
+
+  ngOnInit() {
+    // Konfiguration nur für Admins; alle anderen sehen Konto, Benachrichtigungen dieses Geräts und ihre Geräte
+    if (this.session.isAdmin()) { this.open.set('general'); this.load(); } else { this.open.set('account'); }
+  }
+
+  roleName(r: Role | string) { return t('auth.role_' + r); }
+  ownSessions() { return this.sessions().filter((s) => s.user === this.session.user()?.username).length; }
 
   private load() {
     this.api.settings().subscribe({
@@ -538,7 +651,7 @@ export class SettingsPage implements OnInit {
 
   loadSessions() {
     this.sessErr.set('');
-    this.api.authSessions().subscribe({
+    this.api.authSessions(this.allSessions()).subscribe({
       next: (list) => this.sessions.set(list),
       error: () => this.sessErr.set(tl('settings.geraete_laden_fehlgeschlagen')),
     });
@@ -562,6 +675,52 @@ export class SettingsPage implements OnInit {
     try { await firstValueFrom(this.api.revokeSessions(false)); } catch { /* Token ist danach ohnehin ungültig */ }
     this.session.setToken(null);
     this.router.navigateByUrl('/login');
+  }
+
+  logout() {
+    const token = this.session.token();
+    if (token) this.api.logout(token).subscribe({ error: () => undefined });
+    this.session.setToken(null);
+    this.router.navigateByUrl('/login');
+  }
+
+  // ---- Benutzerverwaltung
+  loadUsers() {
+    this.api.users().subscribe({
+      next: (l) => this.userList.set(l),
+      error: () => this.userErr.set(tl('auth.benutzer_laden_fehlgeschlagen')),
+    });
+  }
+
+  private async userAction(call: () => Promise<unknown>, ok: string) {
+    this.userBusy.set(true); this.userMsg.set(''); this.userErr.set('');
+    try { await call(); this.userMsg.set(ok); }
+    catch (e: any) { this.userErr.set(typeof e?.error?.detail === 'string' ? e.error.detail : tl('schedules.speichern_fehlgeschlagen')); }
+    finally { this.userBusy.set(false); this.loadUsers(); }
+  }
+
+  setGuest(enabled: boolean) {
+    this.userAction(() => firstValueFrom(this.api.setGuestAccess(enabled)), enabled ? tl('auth.gastzugang_an') : tl('auth.gastzugang_aus'));
+  }
+  setRole(u: UserInfo, role: Role) {
+    this.userAction(() => firstValueFrom(this.api.updateUser(u.id, { role })), tl('auth.rolle_geaendert', { u: u.username, r: this.roleName(role) }));
+  }
+  toggleActive(u: UserInfo) {
+    this.userAction(() => firstValueFrom(this.api.updateUser(u.id, { active: !u.active })),
+      tl(u.active ? 'auth.deaktiviert_msg' : 'auth.aktiviert_msg', { u: u.username }));
+  }
+  resetPassword(u: UserInfo) {
+    const pw = this.resetPw;
+    this.userAction(async () => { await firstValueFrom(this.api.resetUserPassword(u.id, pw)); this.resetFor.set(null); this.resetPw = ''; },
+      tl('auth.passwort_zurueckgesetzt', { u: u.username }));
+  }
+  removeUser(u: UserInfo) {
+    this.userAction(async () => { await firstValueFrom(this.api.deleteUser(u.id)); this.deleting.set(null); }, tl('auth.geloescht_msg', { u: u.username }));
+  }
+  createUser() {
+    const b = { ...this.newUser, username: this.newUser.username.trim() };
+    this.userAction(async () => { await firstValueFrom(this.api.createUser(b)); this.newUser = { username: '', password: '', role: 'user' }; },
+      tl('auth.angelegt_msg', { u: b.username.toLowerCase() }));
   }
 
   // ---- Neustart

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from . import auth, costs
 
 log = logging.getLogger("aquarium.costs")
-router = APIRouter(prefix="/api/costs", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/costs", dependencies=[Depends(auth.guard())])
 
 
 @router.get("/overview")

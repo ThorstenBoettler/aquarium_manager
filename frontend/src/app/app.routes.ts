@@ -1,8 +1,9 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './core/session';
+import { accountGuard, authGuard } from './core/session';
 
 export const routes: Routes = [
   { path: 'login', loadComponent: () => import('./pages/login').then((m) => m.Login), title: 'title.login' },
+  { path: 'passwort', canActivate: [accountGuard], loadComponent: () => import('./pages/password').then((m) => m.PasswordPage), title: 'title.password' },
   {
     path: '',
     canActivate: [authGuard],

@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from . import auth
@@ -13,7 +13,7 @@ from .controls import Blocked, get_controls
 from .temperature import PRESETS
 
 log = logging.getLogger("aquarium.api")
-router = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api", dependencies=[Depends(auth.guard())])
 
 LOG_RANGES = {k: v for k, v in PRESETS.items() if k in ("24h", "7d", "30d")}
 
@@ -47,12 +47,12 @@ async def controls():
 
 
 @router.post("/devices/{key}/state")
-async def set_device(key: str, body: DeviceBody):
+async def set_device(key: str, body: DeviceBody, request: Request):
     c = get_controls()
     if key not in c.cfg.devices:
         raise HTTPException(404, _("Unbekanntes Gerät"))
     try:
-        await c.set_device(key, body.on)
+        await c.set_device(key, body.on, user=auth.user_of(request).username)
     except Blocked as e:
         raise HTTPException(409, str(e))
     except httpx.HTTPError as e:
@@ -73,24 +73,24 @@ async def set_speed(body: PumpBody):
 
 
 @router.post("/feeding")
-async def feeding(body: FeedBody):
+async def feeding(body: FeedBody, request: Request):
     c = get_controls()
     if not c.cfg.feeding:
         raise HTTPException(404, _("Keine Fütterung konfiguriert"))
     try:
-        await c.feeding(body.start)
+        await c.feeding(body.start, user=auth.user_of(request).username)
     except httpx.HTTPError as e:
         raise _io_error(e)
     return c.snapshot()
 
 
 @router.post("/waterchange")
-async def waterchange(body: WaterchangeBody):
+async def waterchange(body: WaterchangeBody, request: Request):
     c = get_controls()
     if not c.cfg.waterchange:
         raise HTTPException(404, _("Kein Wasserwechsel-Modus konfiguriert"))
     try:
-        await c.waterchange(body.start)
+        await c.waterchange(body.start, user=auth.user_of(request).username)
     except httpx.HTTPError as e:
         raise _io_error(e)
     return c.snapshot()

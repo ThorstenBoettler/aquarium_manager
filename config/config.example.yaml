@@ -13,7 +13,7 @@ app:
   frontend_dir: ../frontend/dist/aquarium/browser
 
 auth:
-  mode: pin              # pin | none
+  mode: users            # users = Anmeldung mit Benutzerkonto; none = ansehen ohne Anmeldung (Gastzugang)
   token_days: 90         # so lange bleibt ein Gerät angemeldet
   max_attempts: 5        # Fehlversuche, danach kurze Sperre
   lockout_min: 5

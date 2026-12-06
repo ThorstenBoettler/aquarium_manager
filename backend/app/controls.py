@@ -143,16 +143,17 @@ class Controls:
         for key, on in known.items():
             if self._prev.get(key) != on:
                 self._prev[key] = on
-                source = self._pop_action(key, on) or "extern"
-                await self._log(key, on, source)
+                source, user = self._pop_action(key, on) or ("extern", None)
+                await self._log(key, on, source, user)
                 if self.on_change:
                     self.on_change(key, on, source)
 
-    def _pop_action(self, key: str, on: bool) -> str | None:
+    def _pop_action(self, key: str, on: bool) -> tuple[str, str | None] | None:
+        """(Quelle, Benutzer) des eigenen Befehls, der zu diesem Zustandswechsel passt."""
         act = self._actions.get(key)
         if act and time.time() - act[0] < ACTION_WINDOW_S and act[2] == on:
             del self._actions[key]
-            return act[1]
+            return act[1], act[3]
         return None
 
     def _log_failed(self, e: Exception) -> None:
@@ -162,9 +163,12 @@ class Controls:
               bucket=self.cfg.influx.app_bucket)
         )
 
-    async def _log(self, key: str, on: bool, source: str) -> None:
+    async def _log(self, key: str, on: bool, source: str, user: str | None = None) -> None:
+        ev = {"t": int(time.time() * 1000), "device": key, "on": on, "source": source}
+        if user:
+            ev["user"] = user
         try:
-            await self.store.write({"t": int(time.time() * 1000), "device": key, "on": on, "source": source})
+            await self.store.write(ev)
             self.log_error = None
         except Exception as e:  # noqa: BLE001
             self._log_failed(e)
@@ -187,13 +191,13 @@ class Controls:
             await asyncio.sleep(max(2, self.cfg.iobroker.poll_interval_s))
 
     # --------------------------------------------------------- Schreiben
-    async def set_device(self, key: str, on: bool, source: str = "app") -> None:
+    async def set_device(self, key: str, on: bool, source: str = "app", user: str | None = None) -> None:
         dev = self.cfg.devices[key]
         from .failsafe import get_failsafe
 
         if on and source != "failsafe" and get_failsafe().blocks(key):
             raise Blocked(_("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden."))
-        self._actions[key] = (time.time(), source, on)
+        self._actions[key] = (time.time(), source, on, user)
         await self.io.set(dev.switch_id, on)
         await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
         await self.refresh()
@@ -224,27 +228,27 @@ class Controls:
             self.on_pump_change(value, "app")
         return value
 
-    async def feeding(self, start: bool) -> bool:
+    async def feeding(self, start: bool, user: str | None = None) -> bool:
         """Gibt False zurück, wenn nichts zu tun war (läuft bereits / läuft nicht)."""
         fd = self.cfg.feeding
         assert fd
         await self.refresh()
         if self.feed_active is not None and self.feed_active == start:
             return False
-        self._actions[FEEDING] = (time.time(), "app", start)
+        self._actions[FEEDING] = (time.time(), "app", start, user)
         await self.io.set(fd.trigger_id, start)
         await asyncio.sleep(0.8)
         await self.refresh()
         return True
 
-    async def waterchange(self, start: bool) -> bool:
+    async def waterchange(self, start: bool, user: str | None = None) -> bool:
         """Wasserwechsel-Modus starten/beenden. False, wenn nichts zu tun war."""
         wc = self.cfg.waterchange
         assert wc
         await self.refresh()
         if self.wc_active is not None and self.wc_active == start:
             return False
-        self._actions[WATERCHANGE] = (time.time(), "app", start)
+        self._actions[WATERCHANGE] = (time.time(), "app", start, user)
         await self.io.set(wc.trigger_id, start)
         await asyncio.sleep(0.8)
         await self.refresh()
@@ -302,8 +306,10 @@ class Controls:
     async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:
         evs = await self.store.query(start, stop, device)
         names = self.names()
-        out = [{**e, "name": names.get(e["device"], e["device"])} for e in reversed(evs)]
-        return out[:limit]
+        from .users import mark_deleted
+
+        out = [{**e, "user": e.get("user") or None, "name": names.get(e["device"], e["device"])} for e in reversed(evs)]
+        return mark_deleted(out[:limit])
 
     async def timeline(self, start: datetime, stop: datetime) -> dict:
         tz = ZoneInfo(self.cfg.app.timezone)

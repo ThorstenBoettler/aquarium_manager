@@ -5,6 +5,7 @@ import { ControlStore } from '../core/controls';
 import { DeviceList } from '../ui/device-list';
 import { RouterLink } from '@angular/router';
 
+import { Session } from '../core/session';
 @Component({
   selector: 'app-control',
   imports: [DeviceList, RouterLink],
@@ -34,14 +35,14 @@ import { RouterLink } from '@angular/router';
             <h2>{{ p.name }}</h2>
             <div class="speed"><span class="num">{{ shown() }}</span><span class="unit">%</span></div>
             <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" [attr.aria-label]="tr('control.drehzahl_in_prozent')"
-                   [disabled]="store.busy().has('pump') || p.speed === null"
+                   [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()"
                    (input)="drag.set(+$any($event.target).value)" (change)="release(+$any($event.target).value)" />
             <div class="presets">
               @for (v of presets(p.min, p.max); track v) {
-                <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump')" (click)="release(v)">{{ v }} %</button>
+                <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || !session.canEdit()" (click)="release(v)">{{ v }} %</button>
               }
             </div>
-            <p class="muted small">{{ tr('control.der_wert_wird_beim') }}</p>
+            @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
             @if (c.pump_schedule; as ps) {
               <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
             }
@@ -54,10 +55,10 @@ import { RouterLink } from '@angular/router';
             @if (f.active) {
               <div class="speed"><span class="num">{{ clock() }}</span><span class="unit">{{ tr('control.min') }}</span></div>
               <p class="muted">{{ tr('control.fuetterungsmodus_laeuft') }}</p>
-              <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button>
+              @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button> }
             } @else {
               <p class="muted">{{ tr('control.startet_den_fuetterungsmodus_der') }}</p>
-              <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button>
+              @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button> }
             }
           </section>
         }
@@ -91,6 +92,7 @@ import { RouterLink } from '@angular/router';
 export class Control implements OnInit {
   protected readonly tr = t;
   store = inject(ControlStore);
+  session = inject(Session);
   private destroyRef = inject(DestroyRef);
   drag = signal<number | null>(null);
   private now = signal(Date.now());

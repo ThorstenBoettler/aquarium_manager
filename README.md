@@ -34,13 +34,10 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
    bash deploy/install.sh
    ```
    Das legt den Dienst `aquarium` an (Code in `/opt/aquarium`, Konfiguration in `/etc/aquarium`, Datenbank in `/var/lib/aquarium`) und startet ihn.
-2. PIN erzeugen und den Hash in `/etc/aquarium/aquarium.env` eintragen:
-   ```bash
-   python3 scripts/hash_pin.py
-   ```
-   Dort auch den Influx-Token eintragen (`INFLUX_TOKEN`). Ohne PIN: in der `config.yaml` `auth.mode: none`.
+2. In `/etc/aquarium/aquarium.env` den Influx-Token eintragen (`INFLUX_TOKEN`).
 3. In `/etc/aquarium/config.yaml` mindestens eintragen: Influx-URL/Org/Bucket/Measurement der Temperatur, ioBroker-URL und die Datenpunkte der Geräte.
 4. `systemctl restart aquarium`. Die App ist unter `http://<LXC-IP>:8081` erreichbar.
+5. Anmelden mit Benutzer `admin` und Passwort `aquarium`; die App verlangt sofort ein eigenes Passwort. Weitere Konten (Rollen Viewer, User, Admin) unter Einstellungen → Benutzer anlegen. Passwort vergessen: `bash scripts/reset_password.sh admin`.
 
 Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich danach unter **Einstellungen** ändern.
 
@@ -50,7 +47,7 @@ Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich 
 ```bash
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-printf 'app: { demo: true }\nauth: { mode: none }\n' > /tmp/demo.yaml
+printf 'app: { demo: true }\nauth: { mode: none }\n' > /tmp/demo.yaml   # none = ansehen ohne Anmeldung; schalten: admin / aquarium
 AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
 ```
 
@@ -60,7 +57,7 @@ Es gibt drei Ebenen, die sich in dieser Reihenfolge überlagern:
 
 1. `/etc/aquarium/config.yaml`: Grundkonfiguration, kommentierte Vorlage in `config/config.example.yaml`
 2. **Einstellungen in der App**: gespeicherte Werte (in der Datenbank) haben je Abschnitt Vorrang vor der `config.yaml`; „Auf config.yaml zurücksetzen“ verwirft sie
-3. `/etc/aquarium/aquarium.env`: Geheimnisse (Influx-Token, PIN-Hash, Secret Key, optional ioBroker-Zugangsdaten)
+3. `/etc/aquarium/aquarium.env`: Geheimnisse (Influx-Token, Secret Key, optional ioBroker-Zugangsdaten)
 
 Sofort wirksam sind Beckeninhalt, Preise, Standort, Temperaturgrenzen, Salz/Leitungswasser und Benachrichtigungen. Für Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe und Zeitplan-Optionen bietet die Seite „Jetzt neu starten“ an (die App ist etwa 5 Sekunden weg und lädt sich selbst neu). Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Tokens stehen bewusst nur in den Dateien.
 
@@ -184,5 +181,5 @@ frontend/   Angular (src/app/: core, ui, pages, i18n; Tests: *.spec.ts)
 config/     config.example.yaml, aquarium.env.example
 docs/       DOKUMENTATION.md
 deploy/     aquarium.service, install.sh
-scripts/    hash_pin.py, build_frontend.sh
+scripts/    build_frontend.sh, reset_password.sh
 ```

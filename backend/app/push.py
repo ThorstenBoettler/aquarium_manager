@@ -38,9 +38,18 @@ def get_vapid() -> tuple[str, str]:
     return _keys
 
 
-def subscription_count() -> int:
+def _select(endpoint: str | None = None, user_id: int | None = None):  # noqa: ANN202
+    stmt = select(PushSubscription)
+    if endpoint is not None:
+        stmt = stmt.where(PushSubscription.endpoint == endpoint)
+    if user_id is not None:
+        stmt = stmt.where(PushSubscription.user_id == user_id)
+    return stmt
+
+
+def subscription_count(endpoint: str | None = None, user_id: int | None = None) -> int:
     with session() as s:
-        return len(list(s.scalars(select(PushSubscription))))
+        return len(list(s.scalars(_select(endpoint, user_id))))
 
 
 def _send_one(sub: dict, payload: str) -> int | None:
@@ -59,10 +68,13 @@ def _send_one(sub: dict, payload: str) -> int | None:
         return status or 0
 
 
-async def send_all(title: str, body: str, tag: str = "aquarium", url: str = "/") -> int:
-    """Sendet an alle Abonnements. Ungültige Abonnements werden entfernt. Gibt die Zahl erfolgreicher Zustellungen zurück."""
+async def send_all(title: str, body: str, tag: str = "aquarium", url: str = "/", endpoint: str | None = None,
+                   user_id: int | None = None) -> int:
+    """Sendet an alle Abonnements (oder nur an `endpoint` bzw. die Geräte von `user_id`). Ungültige Abonnements werden
+    entfernt. Gibt die Zahl erfolgreicher Zustellungen zurück."""
     with session() as s:
-        subs = [(x.id, {"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}}) for x in s.scalars(select(PushSubscription))]
+        subs = [(x.id, {"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}})
+                for x in s.scalars(_select(endpoint, user_id))]
     payload = json.dumps({"title": title, "body": body, "tag": tag, "url": url})
     ok, dead = 0, []
     for sid, sub in subs:

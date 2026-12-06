@@ -12,9 +12,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
-from . import api_control, api_costs, api_maintenance, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
+from . import api_control, api_costs, api_users, api_maintenance, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
 from .db import get_setting, init_db, set_setting
 from .failsafe import get_failsafe
 from .notifier import get_notifier
@@ -28,11 +27,10 @@ log = logging.getLogger("aquarium")
 async def lifespan(_: FastAPI):
     init_db()
     i18n.set_lang(get_setting("language"))
-    if auth.auth_required():
-        auth.signing_secret()  # Secret Key prüfen bzw. erzeugen, bevor das erste Token signiert wird
-        if not get_secrets().pin_hash:
-            log.warning("auth.mode ist pin, aber AQUARIUM_PIN_HASH fehlt – Anmeldung nicht möglich "
-                        "(PIN erzeugen: scripts/hash_pin.py)")
+    auth.signing_secret()  # Secret Key prüfen bzw. erzeugen, bevor das erste Token signiert wird
+    if get_secrets().pin_hash:
+        log.warning("AQUARIUM_PIN_HASH wird seit 2.0.0 nicht mehr verwendet (Anmeldung mit Benutzerkonten) "
+                    "und kann aus aquarium.env entfernt werden")
     ctl, sched = get_controls(), get_scheduler()
     ctl.on_change = sched.note_change
     ctl.on_pump_change = sched.note_pump_change
@@ -64,66 +62,7 @@ async def language_middleware(request: Request, call_next):
     return await call_next(request)
 
 public = APIRouter(prefix="/api")
-private = APIRouter(prefix="/api", dependencies=[Depends(auth.require_auth)])
-
-
-# ------------------------------------------------------------------ Auth
-class LoginBody(BaseModel):
-    pin: str
-
-
-@public.get("/auth/status")
-def auth_status(request: Request):
-    return {
-        "auth_required": auth.auth_required(),
-        "authenticated": auth.is_authenticated(request),
-        "title": get_config().app.title,
-    }
-
-
-@public.post("/auth/login")
-def login(body: LoginBody, request: Request):
-    ip = auth.client_key(request)
-    wait = auth.check_lockout(ip)
-    if wait:
-        raise HTTPException(429, detail=_("Zu viele Versuche. Bitte in {n} Min. erneut versuchen.", n=wait // 60 + 1))
-    stored = get_secrets().pin_hash
-    if not stored or not auth.verify_pin(body.pin, stored):
-        auth.register_failure(ip)
-        raise HTTPException(401, detail=_("PIN falsch"))
-    auth.clear_failures(ip)
-    return {"token": auth.create_token(request.headers.get("user-agent", ""))}
-
-
-@public.post("/auth/logout")
-def logout(request: Request):
-    """Widerruft das mitgeschickte Token (dieses Gerät). Ohne gültiges Token passiert nichts."""
-    sid = auth.current_session(request) if auth.auth_required() else None
-    if sid:
-        auth.revoke(sid)
-    return {"ok": True}
-
-
-@private.get("/auth/sessions")
-def auth_sessions(request: Request):
-    """Angemeldete Geräte (nur bei PIN-Anmeldung, sonst leer)."""
-    if not auth.auth_required():
-        return []
-    return auth.list_sessions(auth.current_session(request))
-
-
-@private.delete("/auth/sessions/{session_id}")
-def revoke_session(session_id: int):
-    if auth.revoke_id(session_id) is None:
-        raise HTTPException(404, detail=_("Sitzung nicht gefunden"))
-    return {"ok": True}
-
-
-@private.delete("/auth/sessions")
-def revoke_sessions(request: Request, keep_current: bool = True):
-    """Alle Geräte abmelden – standardmäßig außer dem aufrufenden."""
-    keep = auth.current_session(request) if keep_current else None
-    return {"revoked": auth.revoke_all(keep)}
+private = APIRouter(prefix="/api", dependencies=[Depends(auth.guard())])
 
 
 @public.get("/health")
@@ -227,6 +166,9 @@ def temperature_history(range: str = "24h", start: datetime | None = None, end: 
 
 
 app.include_router(public)
+app.include_router(api_users.public)
+app.include_router(api_users.account)
+app.include_router(api_users.admin)
 app.include_router(private)
 app.include_router(api_control.router)
 app.include_router(api_schedules.router)

@@ -6,9 +6,11 @@ import { ApiService, SaltPlan, WaterChange, WaterChanges, fmt, fmtEur } from '..
 import { ago, parseNum, remText, toLocalInput } from '../core/format';
 import { ControlStore } from '../core/controls';
 import { ReminderStore } from '../core/reminders';
+import { userLabel } from '../core/user-label';
 
 const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
 
+import { Session } from '../core/session';
 @Component({
   selector: 'app-water-changes',
   imports: [FormsModule, RouterLink],
@@ -21,10 +23,10 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
         @if (wc.active) {
           <p class="running">{{ tr('water_changes.laeuft_seit', {p0: (elapsed(wc.since))}) }}</p>
           <p class="muted small">{{ tr('water_changes.der_modus_endet_nicht') }}</p>
-          <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">{{ tr('water_changes.wasserwechsel_beenden') }}</button>
+          @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">{{ tr('water_changes.wasserwechsel_beenden') }}</button> }
         } @else {
           <p class="muted small">{{ tr('water_changes.startet_den_wasserwechsel_modus') }}</p>
-          <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">{{ tr('water_changes.wasserwechsel_starten') }}</button>
+          @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">{{ tr('water_changes.wasserwechsel_starten') }}</button> }
         }
         @if (store.error()) { <p class="err" role="alert">{{ store.error() }}</p> }
       </section>
@@ -41,6 +43,7 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
         @if (rem(); as r) { <span class="rem">{{ r }}</span> }
       </section>
 
+      @if (session.canEdit()) {
       <form class="card form" (ngSubmit)="save()">
         <h2>{{ tr('water_changes.wasserwechsel_eintragen') }}</h2>
         <label class="when">{{ tr('water_changes.zeitpunkt') }} <input type="datetime-local" name="when" [(ngModel)]="time" /></label>
@@ -61,6 +64,7 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
         @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
         <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
       </form>
+      }
 
       <section class="card salt">
         <h2>{{ tr('water_changes.mineralsalz_berechnen') }}</h2>
@@ -109,8 +113,8 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
       <section class="card">
         <h2>{{ tr('water_changes.erinnerung') }}</h2>
         <div class="interval">
-          <label>{{ tr('water_changes.wasserwechsel_alle_tage') }} <input inputmode="numeric" name="iv" [(ngModel)]="interval" /></label>
-          <button class="btn ghost" type="button" (click)="saveInterval()">{{ tr('water_changes.uebernehmen') }}</button>
+          <label>{{ tr('water_changes.wasserwechsel_alle_tage') }} <input inputmode="numeric" name="iv" [(ngModel)]="interval" [disabled]="!session.canEdit()" /></label>
+          @if (session.canEdit()) { <button class="btn ghost" type="button" (click)="saveInterval()">{{ tr('water_changes.uebernehmen') }}</button> }
         </div>
       </section>
 
@@ -122,9 +126,10 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
             <li>
               <div class="txt">
                 <strong>{{ dt(c.t) }}</strong>
-                <span class="muted">{{ amount(c) }}{{ c.cost !== null ? ' · ' + eur(c.cost) : '' }}{{ c.note ? ' · ' + c.note : '' }}</span>
+                <span class="muted">{{ amount(c) }}{{ c.cost !== null ? ' · ' + eur(c.cost) : '' }}{{ c.note ? ' · ' + c.note : '' }}{{ c.user ? ' · ' + userLabel(c.user, c.user_deleted) : '' }}</span>
               </div>
-              @if (deleting() === c.id) {
+              @if (!session.canEdit()) {
+              } @else if (deleting() === c.id) {
                 <button type="button" class="link danger" (click)="remove(c)">{{ tr('schedules.wirklich_loeschen') }}</button>
               } @else {
                 <button type="button" class="link" (click)="deleting.set(c.id)">{{ tr('schedules.loeschen') }}</button>
@@ -182,7 +187,9 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ weekday:
 })
 export class WaterChangesPage implements OnInit {
   protected readonly tr = t;
+  protected readonly userLabel = userLabel;
   private api = inject(ApiService);
+  session = inject(Session);
   private reminderStore = inject(ReminderStore);
   private destroyRef = inject(DestroyRef);
   store = inject(ControlStore);

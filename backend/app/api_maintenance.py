@@ -4,16 +4,17 @@ from __future__ import annotations
 import math
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import auth
 from .db import MaintenanceLog, MaintenanceTask, session
 from .i18n import _
+from .users import deleted_names
 from .water import reminder
 
-router = APIRouter(prefix="/api/maintenance", dependencies=[Depends(auth.require_auth)])
+router = APIRouter(prefix="/api/maintenance", dependencies=[Depends(auth.guard())])
 
 
 def _ms(dt: datetime) -> int:
@@ -28,8 +29,10 @@ def last_done(t: MaintenanceTask) -> int | None:
     return _ms(t.logs[0].time) if t.logs else None
 
 
-def task_out(t: MaintenanceTask, now_ms: int | None = None) -> dict:
+def task_out(t: MaintenanceTask, now_ms: int | None = None, gone: set[str] | None = None) -> dict:
     last = last_done(t)
+    if gone is None:
+        gone = deleted_names() if any(e.user for e in t.logs[:10]) else set()
     r = reminder(last, t.interval_days, now_ms) if t.enabled else None
     if r and r["due"] is not None and t.pre_alert_days is not None:
         # Mit Voralarm gilt: "bald fällig" ab so vielen Tagen vor der Fälligkeit (statt der Standardregel)
@@ -38,7 +41,9 @@ def task_out(t: MaintenanceTask, now_ms: int | None = None) -> dict:
     return {"id": t.id, "name": t.name, "interval_days": t.interval_days, "note": t.note, "enabled": t.enabled,
             "pre_alert_days": t.pre_alert_days,
             "last": last, "due": r["due"] if r else None, "state": r["state"] if r else "ok", "never": r["never"] if r else False,
-            "log": [{"id": e.id, "t": _ms(e.time), "note": e.note} for e in t.logs[:10]]}
+            "log": [{"id": e.id, "t": _ms(e.time), "note": e.note, "user": e.user or None,
+                     "user_deleted": bool(e.user) and e.user in gone}
+                    for e in t.logs[:10]]}
 
 
 def reminder_items() -> list[dict]:
@@ -80,19 +85,20 @@ def list_tasks():
     with session() as s:
         tasks = list(s.scalars(select(MaintenanceTask).order_by(MaintenanceTask.name)))
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    out = [task_out(t, now_ms) for t in tasks]
+    gone = deleted_names()
+    out = [task_out(t, now_ms, gone) for t in tasks]
     order = {"overdue": 0, "soon": 1, "ok": 2}
     out.sort(key=lambda o: (not o["enabled"], order[o["state"]], o["due"] if o["due"] is not None else -1))
     return {"tasks": out}
 
 
 @router.post("")
-def create(body: TaskIn):
+def create(body: TaskIn, request: Request):
     with session() as s:
         t = MaintenanceTask(name=body.name.strip(), interval_days=body.interval_days, note=body.note.strip(), enabled=body.enabled,
                             pre_alert_days=body.pre_alert_days)
         if body.last_done:
-            t.logs.append(MaintenanceLog(time=_dt(body.last_done)))
+            t.logs.append(MaintenanceLog(time=_dt(body.last_done), user=auth.user_of(request).username or ""))
         s.add(t)
         s.flush()
         return task_out(t)
@@ -116,13 +122,13 @@ def delete(task_id: int):
 
 
 @router.post("/{task_id}/done")
-def done(task_id: int, body: DoneIn):
+def done(task_id: int, body: DoneIn, request: Request):
     when = body.t or int(datetime.now(timezone.utc).timestamp() * 1000)
     if when > int(datetime.now(timezone.utc).timestamp() * 1000) + 60_000:
         raise HTTPException(400, _("Der Zeitpunkt liegt in der Zukunft."))
     with session() as s:
         t = _get(s, task_id)
-        t.logs.append(MaintenanceLog(time=_dt(when), note=body.note.strip()))
+        t.logs.append(MaintenanceLog(time=_dt(when), note=body.note.strip(), user=auth.user_of(request).username or ""))
         t.logs.sort(key=lambda e: e.time, reverse=True)
         t.notified_due = t.notified_pre = None
         s.flush()

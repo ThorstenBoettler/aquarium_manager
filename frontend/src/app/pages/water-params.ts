@@ -9,6 +9,7 @@ import { ReminderStore } from '../core/reminders';
 interface Form { key?: string; name: string; unit: string; decimals: string; target: string; min: string; max: string; interval: string; enabled: boolean }
 const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ','));
 
+import { Session } from '../core/session';
 @Component({
   selector: 'app-water-params',
   imports: [FormsModule, NgTemplateOutlet],
@@ -26,13 +27,14 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
               <strong>{{ p.name }}{{ p.unit ? ' (' + p.unit + ')' : '' }}</strong>
               <span class="muted">{{ summary(p) }}</span>
             </div>
-            <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button>
+            @if (session.canEdit()) { <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button> }
           }
         </li>
       }
     </ul>
 
-    @if (!form()) {
+    @if (!session.canEdit()) {
+    } @else if (!form()) {
       <button class="btn add" type="button" (click)="create()">{{ tr('water_params.parameter_hinzufuegen') }}</button>
     } @else if (!form()?.key) {
       <div class="card"><ng-container *ngTemplateOutlet="editor" /></div>
@@ -96,6 +98,7 @@ const str = (n: number | null) => (n === null ? '' : String(n).replace('.', ',')
 export class WaterParams implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
+  session = inject(Session);
   private reminderStore = inject(ReminderStore);
   params = signal<WaterParam[]>([]);
   form = signal<Form | null>(null);

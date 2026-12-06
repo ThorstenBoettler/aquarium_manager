@@ -69,6 +69,7 @@ class WaterChange(Base):
     liters: Mapped[float | None] = mapped_column(default=None)
     percent: Mapped[float | None] = mapped_column(default=None)
     note: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(40), default="", server_default="")  # Benutzername (Text, bleibt nach Löschen)
 
 
 class PushSubscription(Base):
@@ -79,6 +80,8 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String(100))
     user_agent: Mapped[str] = mapped_column(String(200), default="")
     created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    # Wer das Abo angelegt hat (leer = Gast oder Abo von vor 2.0.0)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), default=None, index=True)
 
 
 class PumpStep(Base):
@@ -123,6 +126,21 @@ class MaintenanceLog(Base):
     task_id: Mapped[int] = mapped_column(ForeignKey("maintenance_tasks.id", ondelete="CASCADE"))
     time: Mapped[datetime]  # UTC, ohne Zeitzone
     note: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(40), default="", server_default="")  # Benutzername (Text)
+
+
+class User(Base):
+    """Benutzerkonto. Gelöschte Konten bleiben als Zeile mit `deleted` stehen, damit der Name gesperrt bleibt."""
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(40), unique=True)  # immer klein geschrieben
+    password_hash: Mapped[str] = mapped_column(String(200), default="")
+    role: Mapped[str] = mapped_column(String(10), default="viewer")  # viewer | user | admin
+    active: Mapped[bool] = mapped_column(default=True)
+    must_change_password: Mapped[bool] = mapped_column(default=False)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    last_login: Mapped[datetime | None] = mapped_column(default=None)
+    deleted: Mapped[datetime | None] = mapped_column(default=None)  # Zeitpunkt des Löschens
 
 
 class AuthSession(Base):
@@ -130,6 +148,7 @@ class AuthSession(Base):
     __tablename__ = "auth_sessions"
     id: Mapped[int] = mapped_column(primary_key=True)
     sid: Mapped[str] = mapped_column(String(64), unique=True)  # zufällige Sitzungs-ID, steht im Token
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created: Mapped[datetime] = mapped_column(default=datetime.utcnow)  # UTC, ohne Zeitzone
     expires: Mapped[datetime]
     last_seen: Mapped[datetime] = mapped_column(default=datetime.utcnow)
@@ -170,7 +189,7 @@ OLD_DEFAULTS = {
     "nitrit": ("Nitrit (NO₂)", "mg/l", 2, 0.0, 0.1, 14), "phosphat": ("Phosphat (PO₄)", "mg/l", 2, 0.0, 0.5, 14),
 }
 DEFAULTS_VERSION = "2"
-SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de"}
+SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de", "guest_access": ""}
 
 
 def get_setting(key: str) -> str:
@@ -245,11 +264,26 @@ def session():
         s.close()
 
 
+DEFAULT_ADMIN = ("admin", "aquarium")  # Benutzername, Passwort – muss nach der ersten Anmeldung geändert werden
+
+
+def _ensure_admin(s: Session) -> None:
+    """Ohne jedes Benutzerkonto (neue Installation oder Update von 1.x) das Standard-Admin-Konto anlegen."""
+    if s.scalars(select(User.id)).first() is not None:
+        return
+    from .auth import hash_password
+
+    name, password = DEFAULT_ADMIN
+    s.add(User(username=name, password_hash=hash_password(password), role="admin", must_change_password=True))
+    log.warning("Standard-Konto „%s“ mit Standardpasswort angelegt – bitte anmelden und Passwort ändern", name)
+
+
 def init_db() -> None:
     _factory()
     cfg = get_config()
     with session() as s:
         _apply_defaults(s)
+        _ensure_admin(s)
     if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan und Wasserwechsel anlegen
         with session() as s:
             if not s.scalars(select(WaterChange)).first():
