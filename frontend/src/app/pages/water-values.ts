@@ -1,11 +1,12 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { ApiService, WaterEntry, WaterParam, WaterSeries, fmt } from '../core/api';
-import { ago, parseNum, remText, targetText, toLocalInput } from '../core/format';
+import { ApiService, WaterEntry, WaterParam, WaterSeries, WaterTrend, fmt } from '../core/api';
+import { TREND_ARROW, ago, crossText, parseNum, remText, targetText, toLocalInput, trendLabel, trendRate } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
+import { Sparkline } from '../ui/sparkline';
 
 const RANGES = [{ key: '30d', label: 'range.30d' }, { key: '90d', label: 'range.90d' }, { key: '1y', label: 'range.1y' }, { key: 'all', label: 'range.all' }];
 const dt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
@@ -13,7 +14,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
 
 @Component({
   selector: 'app-water-values',
-  imports: [FormsModule, EChart],
+  imports: [FormsModule, EChart, Sparkline],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
@@ -48,6 +49,10 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
           <strong>{{ p.last ? fmtN(p.last.value, p.decimals) : '–' }}<small>{{ p.unit ? ' ' + p.unit : '' }}</small></strong>
           <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}</span>
           @if (target(p); as t) { <span class="muted sub">{{ t }}</span> }
+          @if (p.trend; as td) {
+            <span class="trend" [attr.data-rating]="td.rating"><span class="arrow" aria-hidden="true">{{ arrow(td) }}</span> {{ tLabel(td) }}</span>
+          }
+          @if ((p.spark?.length ?? 0) > 1) { <app-sparkline class="spark" [points]="p.spark!" [min]="p.target_min" [max]="p.target_max" /> }
           @if (p.reminder && p.reminder.state !== 'ok') { <span class="badge" [attr.data-state]="p.reminder.state">{{ rem(p) }}</span> }
         </button>
       } @empty {
@@ -63,6 +68,19 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
             @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button> }
           </div>
         </div>
+        @if (p.trend; as td) {
+          <div class="trendbox" [attr.data-rating]="td.rating">
+            <span class="big" aria-hidden="true">{{ arrow(td) }}</span>
+            <div>
+              <strong>{{ tLabel(td) }}</strong>@if (tRate(td, p); as r) { <span> · {{ r }}</span> }
+              @if (td.rating !== 'neutral') { <span class="muted"> · {{ tr('trend.' + td.rating) }}</span> }
+              @if (cross(td, p); as c) { <div class="cross">{{ c }}</div> }
+              <div class="muted small0">{{ tr('trend.basis', { n: td.n, d: day(td.since) }) }}</div>
+            </div>
+          </div>
+        } @else if (p.last) {
+          <p class="muted small0">{{ tr('trend.none') }}</p>
+        }
         <div class="chart-box">
           @if (chartOption(); as opt) { <app-echart [option]="opt" /> }
         </div>
@@ -126,7 +144,8 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
     .tile[data-status='warn'] { border-left-color: var(--warn); }
     .tile[data-status='alarm'] { border-left-color: var(--alarm); }
     .tile.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
-    .tile .name { font-weight: 500; }
+    .tile { min-width: 0; }
+    .tile .name { font-weight: 500; overflow-wrap: anywhere; }
     .tile strong { font-family: var(--font-display); font-size: 1.8rem; letter-spacing: -0.02em; }
     .tile small { font-size: 0.9rem; color: var(--muted); font-weight: 500; }
     .sub { font-size: 0.82rem; }
@@ -140,6 +159,21 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
     .chips button { background: transparent; border: 1px solid var(--card-edge); border-radius: 999px; padding: 6px 14px; min-height: 40px; color: var(--muted); }
     .chips button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
     .chart-box { height: 300px; }
+    @media (max-width: 600px) { .chart-box { height: 240px; } .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .tile { padding: 12px; } }
+    .trend { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    .trend .arrow { font-size: 1rem; }
+    .trend[data-rating='good'] { color: var(--accent); }
+    .trend[data-rating='bad'] { color: var(--alarm); }
+    .spark { margin-top: 6px; }
+    .trendbox { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px;
+      border: 1px solid var(--card-edge); }
+    .trendbox .big { font-size: 1.8rem; line-height: 1; }
+    .trendbox[data-rating='good'] .big { color: var(--accent); }
+    .trendbox[data-rating='bad'] { border-color: var(--alarm); }
+    .trendbox[data-rating='bad'] .big, .trendbox .cross { color: var(--alarm); }
+    .cross { font-weight: 600; margin-top: 2px; }
+    .small0 { font-size: 0.82rem; margin: 2px 0 8px; }
+    .trendbox .small0 { margin: 2px 0 0; }
     ul { list-style: none; margin: 0; padding: 0; }
     li { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--card-edge); }
     .when { min-width: 130px; font-size: 0.9rem; }
@@ -177,6 +211,11 @@ export class WaterValues implements OnInit {
   ago = ago;
   dt = (t: number) => dt.format(t);
   rem = (p: WaterParam) => remText(p.reminder);
+  arrow = (tr: WaterTrend) => TREND_ARROW[tr.direction];
+  tLabel = trendLabel;
+  tRate = trendRate;
+  cross = crossText;
+  day = (t: number) => dayFmt.format(t);
 
   active = computed(() => this.params().filter((p) => p.enabled));
   sel = computed(() => this.params().find((p) => p.key === this.selected()) ?? null);
@@ -254,11 +293,16 @@ export class WaterValues implements OnInit {
 
   chartOption = computed(() => {
     const s = this.series();
+    const tr = this.sel()?.trend ?? null;
     this.theme.mode();
     if (!s) return null;
     const c = chartColors();
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    const alarm = getComputedStyle(document.documentElement).getPropertyValue('--alarm').trim();
     const vals = s.points.map((p) => p[1]);
+    const trendLine = tr && s.points.length ? clipTrend(tr, s.points[0][0]) : null;
+    const forecast = tr?.cross && trendLine ? [trendLine[1], [tr.cross.t, tr.cross.bound]] : null;
+    if (forecast) vals.push(tr!.cross!.bound);
     const lo = Math.min(...vals, s.target_min ?? Infinity, s.target_value ?? Infinity), hi = Math.max(...vals, s.target_max ?? -Infinity, s.target_value ?? -Infinity);
     const pad = Math.max((hi - lo) * 0.15, 0.1);
     const yMin = isFinite(lo) ? lo - pad : 0, yMax = isFinite(hi) ? hi + pad : 1;
@@ -269,10 +313,13 @@ export class WaterValues implements OnInit {
       animationDuration: 400,
       grid: { left: 48, right: 14, top: 14, bottom: 28 },
       tooltip: { trigger: 'axis', backgroundColor: c.deep, borderColor: c.edge, textStyle: { color: c.text },
-        formatter: (ps: any) => `${dt.format(ps[0].value[0])}<br/><b>${fmt(ps[0].value[1], d)} ${s.unit}</b>` },
+        formatter: (ps: any) => {
+          const m = (ps as any[]).find((x) => x.seriesIndex === 0);
+          return m ? `${dt.format(m.value[0])}<br/><b>${fmt(m.value[1], d)} ${s.unit}</b>` : '';
+        } },
       xAxis: { type: 'time', axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
         axisLabel: { color: c.muted, hideOverlap: true, formatter: (v: number) => dayFmt.format(v) }, splitLine: { show: false } },
-      yAxis: { type: 'value', min: +yMin.toFixed(4), max: +yMax.toFixed(4), axisLabel: { color: c.muted, formatter: (v: number) => fmt(v, Math.min(d, 2)) },
+      yAxis: { type: 'value', min: +yMin.toFixed(4), max: +yMax.toFixed(4), axisLabel: { color: c.muted, showMaxLabel: false, showMinLabel: false, formatter: (v: number) => fmt(v, Math.min(d, 2)) },
         splitLine: { lineStyle: { color: c.edge, type: 'dashed' } } },
       series: [{
         type: 'line', data: s.points, symbolSize: 8, lineStyle: { width: 2.5, color: accent }, itemStyle: { color: accent },
@@ -281,7 +328,24 @@ export class WaterValues implements OnInit {
               label: { color: c.muted, formatter: tl('format.target', { v: fmt(s.target_value, d) }), position: 'insideEndTop' } }
           : undefined,
         markArea: { silent: true, itemStyle: { color: getComputedStyle(document.documentElement).getPropertyValue('--band').trim() }, data: band },
-      }],
+      },
+      ...(trendLine ? [{
+        type: 'line', name: tl('trend.line'), data: trendLine, symbol: 'none', silent: true, z: 1,
+        lineStyle: { width: 2, type: 'dashed', color: c.muted },
+      }] : []),
+      ...(forecast ? [{
+        type: 'line', name: tl('trend.line'), data: forecast, silent: true, z: 1, symbol: ['none', 'circle'], symbolSize: 7,
+        lineStyle: { width: 2, type: 'dotted', color: alarm }, itemStyle: { color: alarm },
+      }] : []),
+      ],
     };
   });
+}
+
+/** Trendlinie auf den sichtbaren Zeitraum kürzen (sonst verschiebt sie die x-Achse nach links). */
+export function clipTrend(tr: WaterTrend, from: number): [number, number][] {
+  const [[ta, va], [tb, vb]] = tr.line;
+  if (ta >= from || tb <= ta) return [[ta, va], [tb, vb]];
+  if (from >= tb) return [[tb, vb], [tb, vb]];
+  return [[from, va + ((vb - va) * (from - ta)) / (tb - ta)], [tb, vb]];
 }

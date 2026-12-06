@@ -85,6 +85,14 @@ export interface WaterParam {
   id: number; key: string; name: string; unit: string; decimals: number;
   target_value: number | null; target_min: number | null; target_max: number | null; interval_days: number | null; enabled: boolean;
   last: { t: number; value: number } | null; status: WaterStatus; reminder: Reminder | null;
+  /** Trend der letzten Messungen (null = zu wenige Messungen). */
+  trend?: WaterTrend | null;
+  /** Messwerte der letzten 90 Tage [ms, Wert] für den Mini-Verlauf. */
+  spark?: [number, number][];
+}
+export interface WaterTrend {
+  direction: 'up' | 'down' | 'stable'; rating: 'good' | 'bad' | 'neutral'; per_week: number; n: number; since: number;
+  line: [[number, number], [number, number]]; cross: { t: number; bound: number } | null;
 }
 export interface ParamDraft {
   name: string; unit: string; decimals: number; target_value: number | null; target_min: number | null; target_max: number | null;

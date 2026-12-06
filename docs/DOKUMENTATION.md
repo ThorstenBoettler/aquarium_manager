@@ -76,7 +76,7 @@ Zeitleiste und Ereignisliste je Gerät mit Quelle (*App*, *Zeitplan*, *Extern*, 
 
 ### 2.7 Wasserwerte und Wasserwechsel
 - **Parameter** (pH, GH, KH, Ammonium, Nitrit, Nitrat, Leitwert, Phosphat und eigene) mit Einheit, Nachkommastellen, Zielwert, Sollbereich und Erinnerungsintervall.
-- **Messwerte** erfassen, korrigieren, löschen; Verläufe über 30 Tage bis alle Daten; Ampel (ok/warn/alarm).
+- **Messwerte** erfassen, korrigieren, löschen; Verläufe über 30 Tage bis alle Daten; Ampel (ok/warn/alarm); Mini-Verlauf und Trendpfeil je Parameter, Trendlinie mit Prognose bis zur Grenze (ab 2.4.0, `trend()` in `water.py`).
 - **Wasserwechsel** mit Menge in Litern oder Prozent, Notiz, Kosten; Erinnerungsintervall.
 - **Salzrechner** für KH und GH nach dem Wasserwechsel, mit einem oder zwei Salzen (siehe 6.11).
 

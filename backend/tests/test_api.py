@@ -165,3 +165,15 @@ def test_neustart_ueberwacht(monkeypatch, env, expected):
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     assert _supervised() is expected
+
+
+def test_wasserwerte_mit_verlauf_und_trend(client_factory):
+    c = client_factory()
+    params = c.get("/api/water/parameters").json()
+    nitrat = next(p for p in params if p["key"] == "nitrat")
+    assert nitrat["spark"] and all(len(pt) == 2 for pt in nitrat["spark"])
+    assert nitrat["spark"] == sorted(nitrat["spark"])
+    assert nitrat["trend"]["direction"] in ("up", "down", "stable")
+    assert nitrat["trend"]["rating"] in ("good", "bad", "neutral")
+    # Ammonium im Demo nur alle paar Wochen: ohne genug Messungen kein Trend, aber kein Fehler
+    assert all("trend" in p and "spark" in p for p in params)
