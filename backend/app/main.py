@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api_control, api_costs, api_users, api_maintenance, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
+from . import api_control, api_costs, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_water, auth
 from .db import get_setting, init_db, set_setting
 from .failsafe import get_failsafe
 from .notifier import get_notifier
@@ -32,11 +32,16 @@ async def lifespan(_: FastAPI):
         log.warning("AQUARIUM_PIN_HASH wird seit 2.0.0 nicht mehr verwendet (Anmeldung mit Benutzerkonten) "
                     "und kann aus aquarium.env entfernt werden")
     ctl, sched = get_controls(), get_scheduler()
-    ctl.on_change = sched.note_change
+    def on_change(key: str, on: bool, source: str) -> None:
+        sched.note_change(key, on, source)
+        api_supplies.note_change(key, on, source)  # Fütterung: Futterverbrauch abbuchen
+
+    ctl.on_change = on_change
     ctl.on_pump_change = sched.note_pump_change
     from . import statelog
 
-    tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run())]
+    tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run()),
+             asyncio.create_task(api_supplies.run())]
     if get_config().failsafe.enabled:
         if get_config().failsafe.device not in get_config().devices:
             log.error("Failsafe: Gerät %s nicht in devices – Failsafe inaktiv", get_config().failsafe.device)
@@ -175,6 +180,7 @@ app.include_router(api_schedules.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
 app.include_router(api_maintenance.router)
+app.include_router(api_supplies.router)
 app.include_router(api_push.router)
 app.include_router(api_pump.router)
 app.include_router(api_costs.router)

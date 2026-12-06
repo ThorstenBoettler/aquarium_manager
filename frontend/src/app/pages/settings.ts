@@ -87,6 +87,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label class="check"><input type="checkbox" name="nf" [(ngModel)]="notif.failsafe" /> {{ tr('settings.sicherheitsabschaltung_des_heizstabs') }}</label>
             <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
             <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
+            <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label>
             <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
             <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
             <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>

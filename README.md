@@ -15,6 +15,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 | Steuerung | Geräte schalten (Rückfrage beim Ausschalten möglich), Strömungspumpe 0–100 %, Fütterung mit Countdown und Abbrechen |
 | Zeitpläne | Licht-Zeitpläne (Wochentage, mehrere Zeitfenster, auch über Mitternacht, optional nach Sonnenauf-/-untergang), Pumpenplan mit Tageskurve |
 | Kosten | Verbrauch je Gerät, Kosten für Strom und Wasser pro Zeitraum und Monat, feste oder dynamische Preise |
+| Vorrat | Futter, Dünger und Zusätze mit Bestand, Reichweite und Nachkauf-Hinweis; Verbrauch von Hand, pro Fütterung oder als feste Gabe |
 | Wartung | Wiederkehrende Aufgaben mit Intervall und Voralarm (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) |
 | Protokoll | Wann war was an: Zeitleiste, Laufzeiten, Ereignisse mit Quelle (App, Zeitplan, Extern, Sicherheit, ioBroker-Log) |
 | Wasser | Messwerte eintragen und auswerten, Sollbereiche, Wasserwechsel mit Kosten, Wasserwechsel-Modus, Salzrechner (auch mit zwei Salzen) |
@@ -151,6 +152,9 @@ Die App protokolliert, was sie beobachtet (Abfrage alle 5 Sekunden). Lücken, et
 ### Wartung
 Aufgaben mit Name, Intervall (Tage), optionalem Voralarm und Notiz. „Erledigt“ startet das Intervall neu, der Verlauf bleibt erhalten. Fällige Aufgaben stehen auf der Übersicht und als Zahl am Menüpunkt. Per Push kommt eine Nachricht beim Voralarm (z. B. 5 Tage vorher, um Material zu besorgen) und einmal, wenn die Aufgabe überfällig wird; danach erscheint sie in der täglichen Übersicht.
 
+### Vorrat
+Artikel mit Bestand, Einheit und Packungsgröße. Verbrauch von Hand, **pro Fütterung** (wird bei jedem Start der Fütterung abgebucht, auch wenn ioBroker sie startet) oder als **feste Gabe** (z. B. täglich 5 ml Dünger). Die App zeigt die Reichweite in Tagen und meldet per Push, in der Übersicht und auf der Einkaufsliste, wenn der Mindestbestand erreicht ist, der Vorrat nur noch für die eingestellten Tage reicht oder die Haltbarkeit abläuft. „Nachfüllen“ schlägt die Packungsgröße vor. Viewer sehen den Vorrat nur.
+
 ### Preise und Kosten
 Feste Preise (Strom €/kWh, Wasser und Abwasser €/m³) stehen in den Einstellungen. Optional liefert ioBroker über Datenpunkte den aktuellen Preis (z. B. dynamischer Strompreis). Die App schreibt jede Änderung mit und bewertet Strom stundengenau und Wasserwechsel mit dem Preis zum Zeitpunkt des Wechsels. Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor und bei Ausfall gilt der feste Preis. Ohne dynamische Preise gilt der eingestellte Preis auch rückwirkend. Nicht enthalten: Salz, Aufbereiter und andere Betriebskosten.
 
@@ -159,7 +163,7 @@ Ist `failsafe.enabled: true`, schaltet die App den Heizstab ab `max_temp` aus un
 
 ## Benachrichtigungen (Browser-Push)
 
-Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt, ist ein Alarm vorbei, kommt eine Entwarnung (abschaltbar). Temperaturalarme nutzen die Grenzwerte unter Temperatur & Heizstab-Schutz mit einer Hysterese (`hysteresis_c`), Verbindungsalarme kommen nach `connection_after_min` Minuten. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
+Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, Vorrat knapp oder abgelaufen, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt, ist ein Alarm vorbei, kommt eine Entwarnung (abschaltbar). Temperaturalarme nutzen die Grenzwerte unter Temperatur & Heizstab-Schutz mit einer Hysterese (`hysteresis_c`), Verbindungsalarme kommen nach `connection_after_min` Minuten. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
 
 - **Push und die Offline-Hülle der PWA funktionieren nur über HTTPS** (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` sind sie nicht möglich, die App läuft aber normal.
 - **iPhone/iPad:** iOS 16.4 oder neuer; die App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.

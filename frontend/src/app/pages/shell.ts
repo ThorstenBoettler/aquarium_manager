@@ -24,6 +24,7 @@ import { UpdateStore } from '../core/updates';
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
                 <span>{{ tr(item.label) }}</span>
                 @if (item.path === '/wartung' && reminders.overdueMaintenance() > 0) { <b class="badge" [attr.title]="tr('nav.overdue', {n: reminders.overdueMaintenance()})">{{ reminders.overdueMaintenance() }}</b> }
+                @if (item.path === '/vorrat' && reminders.lowSupplies() > 0) { <b class="badge warn" [attr.title]="tr('sup.badge_low')">{{ reminders.lowSupplies() }}</b> }
                 @if (item.path === '/wasser' && reminders.overdue() > 0) { <b class="badge" [attr.title]="tr('nav.overdue', {n: reminders.overdue()})">{{ reminders.overdue() }}</b> }
               </a>
             </li>
@@ -71,6 +72,7 @@ import { UpdateStore } from '../core/updates';
     ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
     .badge { position: absolute; top: 6px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--alarm);
       color: #1a0705; font-size: 0.7rem; font-weight: 700; display: grid; place-items: center; }
+    .badge.warn { background: var(--warn); }
     li a { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; color: var(--muted);
       text-decoration: none; font-weight: 500; }
     li a svg, .tools svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -125,6 +127,7 @@ export class Shell {
     { path: '/steuerung', label: 'nav.control', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
     { path: '/zeitplaene', label: 'nav.schedules', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', desktopOnly: true },
     { path: '/strom', label: 'nav.costs', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM14.6 9.4a3.2 3.2 0 0 0-2.6-1.3c-1.8 0-3.2 1.4-3.2 3.9s1.4 3.9 3.2 3.9a3.2 3.2 0 0 0 2.6-1.3M7.8 11h5M7.8 13h5' },
+    { path: '/vorrat', label: 'nav.supplies', icon: 'M7 3h10v4H7zM6 7h12l-1 14H7zM9 12h6M9 16h6' },
     { path: '/wartung', label: 'nav.maintenance', icon: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4z', desktopOnly: true },
     { path: '/protokoll', label: 'nav.log', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
     { path: '/wasser', label: 'nav.water', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
