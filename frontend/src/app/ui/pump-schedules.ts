@@ -169,7 +169,7 @@ export class PumpSchedulesCard implements OnInit {
 
   create() {
     this.formError.set('');
-    this.draft.set({ name: 'Neuer Pumpenplan', enabled: true, days: [0, 1, 2, 3, 4, 5, 6], steps: [{ time: '08:00', percent: 60 }, { time: '20:00', percent: 30 }] });
+    this.draft.set({ name: tl('pump_schedules.neuer_pumpenplan'), enabled: true, days: [0, 1, 2, 3, 4, 5, 6], steps: [{ time: '08:00', percent: 60 }, { time: '20:00', percent: 30 }] });
   }
 
   edit(p: PumpProfile) { this.formError.set(''); this.draft.set({ ...p, days: [...p.days], steps: p.steps.map((s) => ({ ...s })) }); }
