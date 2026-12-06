@@ -37,7 +37,7 @@ temperature_limits:
   warn_margin: 0.5       # bis zu 0,5 °C außerhalb = Warnung, darüber = Alarm
   stale_after_min: 15    # Messwert älter als 15 Min. = "veraltet"
 
-# ---------------------------------------------------------------- Phase 3
+# ----------------------------------------------------------------
 iobroker:
   url: http://192.168.1.20:8093      # REST-API-Adapter (IP des ioBroker eintragen)
   poll_interval_s: 5
@@ -62,7 +62,7 @@ devices:
     switch_id: shelly.0.shellyplug-s#CCCCCC#1.Relay0.Switch     # ANPASSEN
     power:  { measurement: "shelly.0.shellyplug-s#CCCCCC#1.Relay0.Power" }
     energy: { measurement: "shelly.0.shellyplug-s#CCCCCC#1.Relay0.Energy", unit: Wh }      # Wh oder kWh, je nach Adapter
-    schedulable: true                                           # für Zeitpläne (Phase 4)
+    schedulable: true                                           # für Zeitpläne
   uvc:
     name: UV-C Klärer
     switch_id: shelly.0.shellyplug-s#DDDDDD#1.Relay0.Switch     # ANPASSEN
@@ -84,14 +84,14 @@ feeding:
   active_id:    0_userdata.0.Aquarium.tunze.feed_active
   remaining_id: 0_userdata.0.Aquarium.tunze.feed_remaining_sec
 
-# ---------------------------------------------------------------- Phase 4
+# ----------------------------------------------------------------
 scheduler:
   interval_s: 30            # so oft wird Soll- mit Ist-Zustand abgeglichen
   # true:  Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt
   # false: nur Schalten in dieser App übersteuert; alles andere setzt der Zeitplan zurück
   external_overrides: true
 
-# ---------------------------------------------------------------- Phase 5
+# ----------------------------------------------------------------
 # Strom: Leistung (Power) und Zähler (Energy) werden aus der InfluxDB gelesen (von ioBroker geloggt).
 # Je Gerät unter "power:" und "energy:" das Measurement eintragen (meist die State-ID). Optional:
 #   bucket (Standard: Bucket der Temperatur), field (Standard: value), filter_tags, unit (Wh | kWh).
@@ -103,11 +103,11 @@ water:
   price_eur_m3:           # Frischwasser, z. B. 2.10
   sewage_eur_m3:          # Abwasser (optional, wird addiert), z. B. 2.80
 
-# ---------------------------------------------------------------- Phase 6
+# ----------------------------------------------------------------
 tank:
   volume_l: 450             # Beckeninhalt (Standard 450 l): die App rechnet Liter und Prozent beim Wasserwechsel um
 
-# ---------------------------------------------------------------- Phase 8
+# ----------------------------------------------------------------
 # Wasserwechsel-Modus (Wasser > Wasserwechsel): Start/Beenden per Knopf, ohne Timer.
 waterchange:
   trigger_id: 0_userdata.0.Aquarium.waterchange.waterchange_trigger   # true = starten, false = beenden
@@ -148,6 +148,14 @@ salt:
   liters:
   delta_kh:             # ... erhöhen die KH um diesen Wert (°dH), leer = KH nicht berechnen
   delta_gh:             # ... und die GH um diesen Wert (°dH)
+
+# Optional: zweites Salz. Der Salzrechner berechnet dann auch die Kombination beider Salze (KH und GH gleichzeitig auf das Ziel)
+#salt2:
+#  name: Mineralsalz 2
+#  grams:
+#  liters:
+#  delta_kh:
+#  delta_gh:
 
 # Browser-Push (benötigt HTTPS, siehe README)
 notifications:

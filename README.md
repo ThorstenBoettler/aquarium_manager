@@ -1,397 +1,160 @@
 # Aquarium-App
 
-Webseite zur Überwachung und Steuerung des Aquariums (Backend: Python/FastAPI, Frontend: Angular).
+Web-App zum Überwachen und Steuern eines Aquariums im Heimnetz: Temperatur, Steckdosen, Strömungspumpe, Zeitpläne, Stromverbrauch und Kosten, Wasserwerte, Wasserwechsel, Wartung und Benachrichtigungen. Die Oberfläche gibt es auf Deutsch und Englisch.
 
-**Stand: Version 1.1** (Konzept vollständig umgesetzt, dazu Einstellungsseite, Sonnenzeiten, ioBroker-Log, Push, Salzrechner)
+**Technik:** Python/FastAPI (Backend), Angular (Frontend, als PWA installierbar), InfluxDB v2 (Messwerte), SQLite (Zeitpläne, Wasserwechsel, Wartung), ioBroker-REST-API (Schalten der Shelly-Geräte). Ein Prozess, kein Docker, gedacht für einen Debian-LXC.
 
-- Dashboard mit Temperatur (Wassersäule, Trend, Tief/Hoch/Mittel, 24-h-Verlauf) und Geräte-Schaltern
-- Verlauf: 6 Std. bis 90 Tage oder eigener Zeitraum
-- **Steuerung:** Heizstab, Filter, Licht, UV-C schalten (Rückfrage beim Ausschalten von Filter/UV-C),
-  Strömungspumpe 0-100 %, Fütterung mit Countdown und Abbrechen
-- **Schaltprotokoll:** Zeitleiste, Laufzeiten, Einschaltzyklen und Ereignisliste mit Quelle
-  (App, Extern, Unbekannt; Zeitplan und Sicherheit folgen mit Phase 4)
-- **Lichtzeitpläne (Phase 4):** mehrere Zeitpläne pro Gerät, je mit Wochentagen und bis zu 6 Zeitfenstern
-  (auch über Mitternacht), einzeln aktivierbar. Läuft im Backend (SQLite), Abgleich alle 30 Sekunden:
-  nach Neustart, Stromausfall oder Verbindungsproblemen wird der Soll-Zustand wieder hergestellt.
-- **Strom (Phase 5):** aktuelle Gesamtleistung, kWh und Kosten für heute/gestern/7 Tage/Monat inklusive
-  Monatsprognose, Leistungsverlauf (gestapelt je Gerät), Verbrauch pro Tag, Anteil je Gerät
-- **Wasser (Phase 6):** Wasserwerte eintragen (mehrere gleichzeitig, auch nachträglich), aktueller Wert mit
-  Ampelfarbe, Verlauf je Parameter, Einträge korrigieren/löschen, Wasserwechsel mit Menge und Notiz,
-  Parameter und Sollbereiche in der App verwalten
-- **Erinnerungen (Phase 7):** Karte „Fälligkeiten“ auf dem Dashboard (Messungen und Wasserwechsel),
-  Warnbanner bei Wasserwerten außerhalb des Bereichs, rotes Badge am Menüpunkt „Wasser“ bei überfälligen Aufgaben
-- **Wasserwechsel-Modus:** Knopf unter Wasser > Wasserwechsel startet/beendet den Modus in ioBroker (kein Timer)
-- **Feinschliff (Phase 8):** installierbar als App (PWA), sanfte Animationen, Lade-Skelett, Hinweis bei
-  verlorener Verbindung, optimierte Kacheln für kleine Displays, optionaler Heizstab-Failsafe
+## Funktionen
 
-## Erinnerungen
+| Bereich | Inhalt |
+|---|---|
+| Übersicht | Wassertemperatur (Trend, Tief/Mittel/Hoch, 24-h-Verlauf), aktueller Stromverbrauch, fällige Aufgaben, Warnungen, Geräte-Schalter |
+| Verlauf | Temperatur über 6 Std. bis 90 Tage oder frei wählbaren Zeitraum |
+| Steuerung | Geräte schalten (Rückfrage beim Ausschalten möglich), Strömungspumpe 0–100 %, Fütterung mit Countdown und Abbrechen |
+| Zeitpläne | Licht-Zeitpläne (Wochentage, mehrere Zeitfenster, auch über Mitternacht, optional nach Sonnenauf-/-untergang), Pumpenplan mit Tageskurve |
+| Kosten | Verbrauch je Gerät, Kosten für Strom und Wasser pro Zeitraum und Monat, feste oder dynamische Preise |
+| Wartung | Wiederkehrende Aufgaben mit Intervall und Voralarm (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) |
+| Protokoll | Wann war was an: Zeitleiste, Laufzeiten, Ereignisse mit Quelle (App, Zeitplan, Extern, Sicherheit, ioBroker-Log) |
+| Wasser | Messwerte eintragen und auswerten, Sollbereiche, Wasserwechsel mit Kosten, Wasserwechsel-Modus, Salzrechner (auch mit zwei Salzen) |
+| Einstellungen | Datenpunkte, Preise, Grenzwerte, Standort, Benachrichtigungen und mehr, ohne `config.yaml` zu bearbeiten |
 
-- Jede Aufgabe hat ein eigenes Intervall: pro Messwert (Tab „Parameter“) und für den Wasserwechsel (Tab „Wasserwechsel“).
-- Fällig = letzter Eintrag + Intervall. Es gibt kein „Abhaken“: Ein neuer Messwert oder Wasserwechsel setzt die Erinnerung zurück.
-- Stufen: in Ordnung, bald fällig (letzte 15 % des Intervalls, mindestens 1 Tag), überfällig.
-- Das Dashboard zeigt nur offene Aufgaben; sind alle erledigt, steht dort die nächste Fälligkeit.
-- Banner „außerhalb des Sollbereichs“ erscheinen für Messwerte der letzten 14 Tage. Ältere Werte meldet die Fälligkeit.
-- Benachrichtigungen aufs Handy (Telegram über ioBroker, Web-Push) gibt es bewusst noch nicht, nur die Anzeige in der App.
+## Voraussetzungen
 
-## Wasserwerte und Wasserwechsel
+- Debian-LXC (oder anderer Linux-Rechner) mit Python 3.11+ und systemd
+- InfluxDB v2 mit der Temperatur (und optional Leistung/Energie der Geräte), Token mit Lesezugriff auf diese Buckets und Lese-/Schreibzugriff auf den Bucket `aquarium`
+- ioBroker mit REST-API-Adapter (Port 8093)
+- Zum Neubauen des Frontends: Node.js 20+ (das gebaute Frontend liegt dem Paket bei)
 
-- Startparameter mit Zielwert und akzeptablem Bereich: pH 8,2 (7,8–8,6), GH 12 °dH (8–15), KH 10 °dH (8–12),
-  Ammonium/Ammoniak 0 mg/l, Nitrit 0 mg/l, Nitrat unter 20 mg/l. Zusätzlich Leitwert und Phosphat ohne
-  Sollbereich. Alles änderbar im Tab „Parameter“, dort lassen sich auch eigene Werte anlegen.
-- Bestehende Datenbanken werden beim Start angepasst: Startwerte aus Phase 6 werden durch die neuen ersetzt,
-  sofern du sie nicht selbst verändert hast. Selbst geänderte oder gelöschte Parameter bleiben unangetastet.
-- Temperatur: Bereich 24–27 °C, Zielwert 25,5 °C (`temperature_limits` in der `config.yaml`).
-- **Ampel:** grün = im Sollbereich, gelb = knapp daneben (bis 25 % der Bereichsbreite), rot = weiter weg.
-- Messwerte stehen in der InfluxDB (Bucket `aquarium`, Measurement `water_values`, Tag `parameter`).
-  Parameter-Definitionen und Wasserwechsel stehen in SQLite.
-- Das Korrigieren und Löschen einzelner Messwerte nutzt die Delete-API der InfluxDB; der Token braucht dafür
-  Schreibrecht auf den Bucket `aquarium`.
-- Erinnerung = letzter Eintrag + Intervall. „Bald fällig“ gilt in den letzten 15 % (mindestens 1 Tag) vor Fälligkeit.
-- Beckeninhalt: `tank.volume_l` in der `config.yaml` (Standard 450 l), die App rechnet Liter und Prozent um.
-
-## Strom
-
-Die App liest die Werte aus der InfluxDB, wo ioBroker sie bereits loggt. Pro Gerät in der `config.yaml`:
-
-```yaml
-devices:
-  heater:
-    switch_id: ...
-    power:  { measurement: "shelly.0.shellyplug-s#AAAA#1.Relay0.Power" }
-    energy: { measurement: "shelly.0.shellyplug-s#AAAA#1.Relay0.Energy", unit: Wh }
-```
-
-- **kWh und Kosten** kommen aus den Energie-Zählern (Differenz je Tag, lokale Zeit), nicht aus der Leistung.
-  Zähler-Resets (z. B. Shelly-Neustart) werden erkannt. Ohne `energy` zeigt die App nur die Leistung.
-- `unit` muss zum Adapter passen (`Wh` oder `kWh`). Stimmt der Tagesverbrauch um Faktor 1000 nicht, ist das die Ursache.
-- Die Measurement-Namen findest du im Influx-Data-Explorer; meist ist es die ioBroker-State-ID.
-- Strompreis: `electricity_price_eur_kwh`.
-- Leistungswerte, die älter als 10 Minuten sind, werden als „keine Daten“ gewertet.
-
-## Zeitpläne
-
-- Ein Gerät bekommt Zeitpläne, wenn in der `config.yaml` `schedulable: true` gesetzt ist.
-- Gibt es für ein Gerät keinen aktiven Zeitplan, schaltet die App es nie von selbst.
-  Zeitplan **deaktivieren** = Gerät wieder rein manuell (z. B. für einen Urlaubsmodus).
-- Mehrere aktive Zeitpläne eines Geräts werden vereinigt: An ist, wenn irgendein Fenster passt.
-- **Manuell übersteuern:** Schaltest du das Gerät von Hand, bleibt das bis zum nächsten Schaltpunkt des Zeitplans
-  so. Mit `scheduler.external_overrides: false` zählt nur das Schalten in dieser App; ein Shelly,
-  der nach einem Stromausfall im falschen Zustand startet, wird dann sofort korrigiert, ein Schalten per
-  Taster oder Shelly-App aber auch zurückgesetzt.
-- Die Zeitplan-Schaltungen stehen im Schaltprotokoll mit der Quelle „Zeitplan“.
-- Datenbank: `/var/lib/aquarium/aquarium.db` (`app.db_path`).
-- Zeiten bezogen auf Sonnenauf-/untergang sind bewusst noch nicht enthalten.
-
-## Schnell ausprobieren (Demo, ohne InfluxDB)
-
-```bash
-cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cat > /tmp/demo.yaml <<'YAML'
-app: { demo: true }
-auth: { mode: none }
-YAML
-AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
-```
-
-Dann `http://localhost:8081` bzw. von einem anderen Gerät `http://<IP-des-Rechners>:8081` öffnen (`--host 0.0.0.0` macht die App im Netzwerk erreichbar). Der Ordner `frontend/dist` ist bereits gebaut beigelegt.
-
-## Installation im Debian-LXC
+## Installation
 
 1. Projektordner in den LXC kopieren und entpacken, dann als root:
    ```bash
    bash deploy/install.sh
    ```
-2. PIN erzeugen und Ausgabe in `/etc/aquarium/aquarium.env` eintragen:
+   Das legt den Dienst `aquarium` an (Code in `/opt/aquarium`, Konfiguration in `/etc/aquarium`, Datenbank in `/var/lib/aquarium`) und startet ihn.
+2. PIN erzeugen und den Hash in `/etc/aquarium/aquarium.env` eintragen:
    ```bash
    python3 scripts/hash_pin.py
    ```
-3. Influx-Token in `/etc/aquarium/aquarium.env`, Influx-URL, Bucket, Measurement und Field in
-   `/etc/aquarium/config.yaml` anpassen.
-4. `systemctl restart aquarium` – erreichbar unter `http://<LXC-IP>:8081`.
+   Dort auch den Influx-Token eintragen (`INFLUX_TOKEN`). Ohne PIN: in der `config.yaml` `auth.mode: none`.
+3. In `/etc/aquarium/config.yaml` mindestens eintragen: Influx-URL/Org/Bucket/Measurement der Temperatur, ioBroker-URL und die Datenpunkte der Geräte.
+4. `systemctl restart aquarium`. Die App ist unter `http://<LXC-IP>:8081` erreichbar.
 
-PIN abschalten: in der `config.yaml` `auth.mode: none` setzen.
+Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich danach unter **Einstellungen** ändern.
 
-**Influx-Token:** Lesezugriff auf den Temperatur-Bucket und Lese-/Schreibzugriff auf den Bucket
-`aquarium` (Schaltprotokoll). Der Bucket wird beim ersten Schreiben automatisch angelegt, wenn der Token
-dafür berechtigt ist (sonst von Hand anlegen).
+**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank wird beim Start automatisch ergänzt.
 
-## ioBroker anbinden
-
-- Der REST-API-Adapter (Port 8093) liest per `GET /v1/state/<id>` und schreibt per `PATCH`.
-  IDs mit Sonderzeichen wie `#` (Shelly) werden automatisch kodiert.
-- Verlangt der Adapter eine Anmeldung, `IOBROKER_USER` und `IOBROKER_PASS` (Basic Auth) in der `aquarium.env` setzen.
-- Die State-IDs der Geräte, der Pumpe und der Fütterung stehen in der `config.yaml`.
-- Quelle im Schaltprotokoll: Was die App schaltet, steht als „App“; Statuswechsel ohne App-Befehl
-  (Shelly-App, ioBroker, Taster) als „Extern“. Wechsel, während die App nicht lief, als „Unbekannt“.
-- Das Protokoll enthält nur, was die App beobachtet hat (Abfrage alle 5 Sekunden). Das spätere Einlesen
-  der von ioBroker geloggten Schaltzustände aus der Influx schließt auch Lücken bei App-Ausfall.
-
-## Frontend neu bauen (nur bei Änderungen am Frontend)
-
-Benötigt Node.js 20+, am besten auf dem PC: `scripts/build_frontend.sh`. Danach den Ordner
-`frontend/dist` in den LXC kopieren und `deploy/install.sh` erneut ausführen (Config bleibt erhalten).
-
-## Temperatur-Daten in der Influx finden
-
-Im InfluxDB-Data-Explorer (Script-Editor) die Abfrage ansehen, mit der du die Temperatur anzeigst.
-Daraus kommen `bucket`, `_measurement` (`measurement`), `_field` (`field`) und eventuelle Tags
-(`filter_tags`). Der ioBroker-Influx-Adapter nutzt meist die State-ID oder die Einheit als Measurement.
-
-## Fehlersuche
-
-| Meldung in der App | Ursache |
-|---|---|
-| „InfluxDB nicht erreichbar“ | URL, Token oder Netzwerk prüfen (`journalctl -u aquarium -f`) |
-| „Keine Temperaturdaten gefunden“ | Bucket, Measurement, Field oder Tags in der `config.yaml` stimmen nicht |
-| „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
-| „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten; Log: `journalctl -u aquarium -f` |
-| „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder Token ohne Schreibrecht |
-| API-Doku | `http://<LXC-IP>:8081/api/docs` |
-
-## Struktur
-
-```
-backend/    FastAPI (config, auth, temperature, iobroker, controls, events, api_control, main)
-frontend/   Angular (src/app/core, ui, pages)
-config/     Beispiel-config.yaml und aquarium.env
-deploy/     systemd-Service und install.sh
-scripts/    hash_pin.py, build_frontend.sh
+**Ausprobieren ohne InfluxDB und ioBroker (Demo):**
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+printf 'app: { demo: true }\nauth: { mode: none }\n' > /tmp/demo.yaml
+AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
 ```
 
+## Konfiguration
 
-## Wasserwechsel-Modus
+Es gibt drei Ebenen, die sich in dieser Reihenfolge überlagern:
 
-- Datenpunkte in der `config.yaml` unter `waterchange`: `trigger_id` (Schalter) und `active_id` (Status).
-- Der Knopf schreibt `true` (starten) bzw. `false` (beenden) in den Trigger und prüft vorher den Status,
-  damit nichts doppelt ausgelöst wird. Es gibt keinen Timer: Der Modus läuft, bis du ihn beendest.
-- Das Dashboard zeigt ein Banner, solange der Modus aktiv ist, und fragt nach 2 Stunden, ob du das Beenden vergessen hast.
-- Start und Ende stehen im Schaltprotokoll. Das Eintragen der Menge (Liter/Prozent) bleibt ein getrennter Schritt.
+1. `/etc/aquarium/config.yaml`: Grundkonfiguration, kommentierte Vorlage in `config/config.example.yaml`
+2. **Einstellungen in der App**: gespeicherte Werte (in der Datenbank) haben je Abschnitt Vorrang vor der `config.yaml`; „Auf config.yaml zurücksetzen“ verwirft sie
+3. `/etc/aquarium/aquarium.env`: Geheimnisse (Influx-Token, PIN-Hash, Secret Key, optional ioBroker-Zugangsdaten)
 
-## Als App installieren (PWA)
+Sofort wirksam sind Beckeninhalt, Preise, Standort, Temperaturgrenzen, Salz/Leitungswasser und Benachrichtigungen. Für Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe und Zeitplan-Optionen bietet die Seite „Jetzt neu starten“ an (die App ist etwa 5 Sekunden weg und lädt sich selbst neu). Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Tokens stehen bewusst nur in den Dateien.
 
-- **iPhone/iPad (Safari):** Teilen > „Zum Home-Bildschirm“. **Android (Chrome):** Menü > „Zum Startbildschirm“ bzw. „App installieren“.
-  Die App öffnet danach ohne Browserleiste.
-- Der Service Worker (App-Hülle offline, nie die API) funktioniert nur über **HTTPS** oder `localhost`. Im Heimnetz über
-  reines `http://<LXC-IP>:8081` funktioniert das Hinzufügen zum Home-Bildschirm, aber ohne Offline-Hülle.
-  Wer HTTPS möchte, setzt einen Reverse Proxy davor (z. B. Caddy oder Nginx Proxy Manager mit lokalem Zertifikat).
-- Änderungen am Frontend erscheinen nach dem Neuladen automatisch; `index.html` und der Service Worker werden nie dauerhaft zwischengespeichert.
+### Datenpunkte und Messreihen
 
-## Failsafe für den Heizstab (optional)
+- **Temperatur:** In der InfluxDB (Data Explorer, Script-Editor) die Abfrage ansehen, mit der du die Temperatur anzeigst. Daraus kommen `bucket`, `measurement`, `field` und eventuelle `filter_tags`. Der ioBroker-Influx-Adapter nutzt meist die State-ID als Measurement.
+- **Geräte:** Je Gerät die ioBroker-State-ID zum Schalten (`switch_id`). IDs mit Sonderzeichen wie `#` werden automatisch kodiert. Verlangt der REST-Adapter eine Anmeldung, `IOBROKER_USER` und `IOBROKER_PASS` in `aquarium.env` setzen.
+- **Strom:** Pro Gerät `power:` (Leistung) und `energy:` (Zähler) mit dem Measurement aus der InfluxDB, `unit` muss `Wh` oder `kWh` entsprechen. Kosten und kWh stammen aus den Zählern (Tagesdifferenz, Zähler-Resets werden erkannt), die Leistung dient der Anzeige. Stimmt der Verbrauch um Faktor 1000 nicht, ist die Einheit falsch.
+- Neben jedem Datenpunkt gibt es **„Testen“**: Die App liest den Wert und zeigt ihn an.
 
-Standardmäßig **aus** (`failsafe.enabled: false`). Aktiviert prüft die App alle 30 Sekunden die Temperatur:
+### Influx-Token und Buckets
 
-- ab `max_temp` wird der Heizstab ausgeschaltet und gesperrt (auch gegen Zeitpläne, die App und Schalten von außen);
-- freigegeben wird er erst wieder unterhalb `release_temp` (Hysterese gegen ständiges Schalten);
-- optional `off_if_no_data_min`: auch abschalten, wenn so lange kein Temperaturwert kommt (z. B. Sensorausfall);
-- Meldung als Banner auf Dashboard und Steuerung; im Schaltprotokoll mit Quelle „Sicherheit“.
+Lesezugriff auf den Bucket mit Temperatur und Strom, Lese-/Schreibzugriff auf den Bucket `aquarium`. Dort speichert die App Wasserwerte, Schaltprotokoll und Preisverlauf; er wird beim ersten Schreiben angelegt, wenn der Token das darf. Zum Löschen einzelner Wasserwerte wird die Delete-API genutzt, auch dafür braucht der Token Schreibrecht.
 
-**Wichtig:** Das ist eine zusätzliche Absicherung. Sie läuft nur, solange die App, die InfluxDB und ioBroker laufen.
-Der eigentliche Schutz gehört in die Hardware (Heizstab-Thermostat) und direkt in den Shelly bzw. ein ioBroker-Skript.
-Teste den Failsafe einmal gezielt, indem du `max_temp` kurz knapp unter die aktuelle Temperatur setzt.
+## Funktionsweise im Detail
 
+### Zeitpläne und manuelles Schalten
+- Zeitpläne laufen im Backend; alle 30 Sekunden wird der Soll- mit dem Ist-Zustand abgeglichen. Nach Neustart, Stromausfall oder Verbindungsproblem wird der Soll-Zustand wieder hergestellt.
+- Ein Gerät bekommt Zeitpläne, wenn `schedulable: true` gesetzt ist. Ohne aktiven Zeitplan schaltet die App es nie von selbst; Zeitplan deaktivieren = rein manuell.
+- Mehrere aktive Zeitpläne eines Geräts werden vereinigt (an, wenn irgendein Fenster passt).
+- Manuelles Schalten übersteuert den Zeitplan bis zum nächsten Schaltpunkt. Mit `scheduler.external_overrides: false` zählt nur das Schalten in der App; Schalten per Shelly-App oder Taster wird dann zurückgesetzt.
+- **Sonnenauf-/-untergang:** Unter Einstellungen > Allgemein Breiten- und Längengrad eintragen, dann lässt sich jede Ein-/Aus-Zeit auf Sonnenauf- oder -untergang mit Versatz in Minuten stellen.
+- **Pumpenplan:** Schritte aus Uhrzeit und Prozent; ab jeder Uhrzeit gilt der Wert bis zum nächsten Schritt (auch über Mitternacht). Pro Wochentag nur ein aktiver Plan. Bei Fütterung oder Wasserwechsel greift der Plan nicht ein und stellt danach die geplante Drehzahl wieder her.
 
----
+### Schaltprotokoll
+Die App protokolliert, was sie beobachtet (Abfrage alle 5 Sekunden). Lücken, etwa wenn die App nicht lief, lassen sich aus dem ioBroker-Log füllen: Für den Schalt-Datenpunkt das Influx-Logging in ioBroker aktivieren und beim Gerät den Schaltzustand als Messreihe eintragen (`state:`). Beim Start und alle 6 Stunden werden die letzten 14 Tage nachgetragen (Quelle „ioBroker-Log“).
 
-# Erweiterungen in Version 1.1
+### Wasserwerte, Erinnerungen und Wasserwechsel
+- Parameter mit Zielwert und Sollbereich verwaltest du im Tab „Parameter“. Die Ampel ist grün im Bereich, gelb knapp daneben (bis 25 % der Bereichsbreite), rot weiter weg.
+- Jeder Parameter und der Wasserwechsel haben ein Intervall. Fällig = letzter Eintrag + Intervall; „bald fällig“ gilt in den letzten 15 % des Intervalls (mindestens 1 Tag).
+- Der **Wasserwechsel-Modus** (Knopf unter Wasser > Wasserwechsel) schreibt `true`/`false` in den Trigger-Datenpunkt unter `waterchange`. Es gibt keinen Timer; nach 2 Stunden erinnert die App ans Beenden. Die Menge trägst du getrennt ein, Liter und Prozent werden über den Beckeninhalt umgerechnet.
+- **Salzrechner:** Unter Einstellungen > Leitungswasser & Salz KH/GH des Leitungswassers und die Herstellerangabe des Salzes eintragen („X g in Y l erhöhen KH um … und GH um … °dH“). Beim Wasserwechsel rechnet die App die Menge für das KH- und das GH-Ziel. Mit einem **zweiten Salz** berechnet sie zusätzlich die Kombination beider Salze, die KH und GH gleichzeitig auf das Ziel bringt; ist das nicht exakt möglich, zeigt sie die beste Näherung mit Hinweis.
 
-## Update einer bestehenden Installation
+### Wartung
+Aufgaben mit Name, Intervall (Tage), optionalem Voralarm und Notiz. „Erledigt“ startet das Intervall neu, der Verlauf bleibt erhalten. Fällige Aufgaben stehen auf der Übersicht und als Zahl am Menüpunkt. Per Push kommt eine Nachricht beim Voralarm (z. B. 5 Tage vorher, um Material zu besorgen) und einmal, wenn die Aufgabe überfällig wird; danach erscheint sie in der täglichen Übersicht.
 
-1. Neues Paket entpacken, dann als root `bash deploy/install.sh` (aktualisiert Code, Abhängigkeiten und die Dienstdatei und startet den Dienst neu).
-2. `config.yaml` und `aquarium.env` bleiben unberührt. Neue Abschnitte sind optional, ohne sie gelten Standardwerte.
-3. Die Datenbank wird beim Start automatisch erweitert. Bestehende Zeitpläne, Wasserwerte und Wasserwechsel bleiben erhalten.
-4. Die Dienstdatei verwendet jetzt `Restart=always`, damit der Neustart über die Einstellungsseite funktioniert.
-   Wer eine eigene Dienstdatei pflegt, setzt das selbst und führt `systemctl daemon-reload` aus.
+### Preise und Kosten
+Feste Preise (Strom €/kWh, Wasser und Abwasser €/m³) stehen in den Einstellungen. Optional liefert ioBroker über Datenpunkte den aktuellen Preis (z. B. dynamischer Strompreis). Die App schreibt jede Änderung mit und bewertet Strom stundengenau und Wasserwechsel mit dem Preis zum Zeitpunkt des Wechsels. Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor und bei Ausfall gilt der feste Preis. Ohne dynamische Preise gilt der eingestellte Preis auch rückwirkend. Nicht enthalten: Salz, Aufbereiter und andere Betriebskosten.
 
-## Einstellungsseite
-
-- Menüpunkt „Einstellungen“ (am Handy über den Link unten auf der Seite „Steuerung“). Dort verwaltest du Beckeninhalt,
-  Strompreis, Standort, Temperatursensor und Grenzwerte, Failsafe, alle Geräte samt Datenpunkten und Strom-Messreihen,
-  Pumpe, Fütterung, Wasserwechsel-Modus, Zeitplan-Optionen, Leitungswasser/Salz und Benachrichtigungen.
-- Die Schaltfläche **„Testen“** neben Datenpunkten liest den ioBroker-Datenpunkt bzw. sucht die Messreihe in der InfluxDB
-  und zeigt den aktuellen Wert. So erkennst du Tippfehler sofort.
-- **Vorrang:** In der App gespeicherte Werte (liegen in der SQLite-Datenbank) überschreiben die `config.yaml` je Abschnitt.
-  „Auf config.yaml zurücksetzen“ verwirft sie wieder.
-- **Sofort wirksam:** Beckeninhalt, Strompreis, Standort, Temperatur-Grenzwerte, Leitungswasser/Salz, Benachrichtigungen.
-  **Neustart nötig:** Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe, Zeitplan-Optionen. Die Seite
-  zeigt dann einen Hinweis mit Knopf „Jetzt neu starten“; die App ist für etwa 5 Sekunden weg und lädt sich selbst neu.
-- Bewusst nicht in der App: Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse (Tokens, PIN).
-  Die stehen nur in `config.yaml` bzw. `aquarium.env`.
-- Hinweis: Wer einen Abschnitt in der App speichert, entkoppelt ihn von der YAML-Datei. Spätere Änderungen daran in
-  der `config.yaml` greifen dann erst nach „Auf config.yaml zurücksetzen“.
-
-## Zeitpläne nach Sonnenauf- und -untergang
-
-- Unter Einstellungen > Allgemein Breiten- und Längengrad eintragen. Ohne Standort ist die Funktion aus.
-- Im Zeitplan-Editor lässt sich jede Ein- und Aus-Zeit einzeln auf „Uhrzeit“, „Sonnenaufgang“ oder „Sonnenuntergang“ stellen,
-  mit Versatz in Minuten (z. B. Sonnenaufgang +30, Sonnenuntergang −15). Mischen mit festen Uhrzeiten ist möglich.
-- Die Seite zeigt Auf- und Untergang des heutigen Tages. Das Tagesband und der nächste Schaltpunkt nutzen die berechneten Zeiten.
-- Polartag/-nacht (kein Auf-/Untergang): Das betroffene Zeitfenster entfällt an diesen Tagen.
-
-## Schaltprotokoll aus dem ioBroker-Log auffüllen
-
-- In ioBroker für den Schalt-Datenpunkt jedes Geräts das Influx-Logging aktivieren (Änderungen aufzeichnen; optional Wert
-  regelmäßig wiederholen). Dann bei dem Gerät unter Einstellungen > Geräte „Schaltzustand im ioBroker-Log“ eintragen
-  (oder in der `config.yaml` unter `state:`).
-- Die Zeitleiste und die Laufzeiten stammen für diese Geräte dann lückenlos aus dem Log, auch wenn die App zeitweise nicht lief.
-- Beim Start und danach alle 6 Stunden trägt die App Zustandswechsel der letzten 14 Tage nach, die sie nicht selbst
-  beobachtet hat. Sie erscheinen mit der Quelle „ioBroker-Log“ (wer geschaltet hat, ist unbekannt). Bereits bekannte Wechsel
-  (±90 Sekunden) werden nicht doppelt eingetragen.
-- Gilt für die Steckdosen, nicht für Fütterung und Wasserwechsel-Modus.
-
-## Leitungswasser und Salzrechner
-
-- Unter Einstellungen > Leitungswasser & Salz: KH, GH, pH des Leitungswassers und die Herstellerangabe des Salzes
-  („X g in Y l erhöhen die KH um … und die GH um … °dH“). Der pH wird nur gespeichert, nicht berechnet.
-- Auf der Seite Wasser > Wasserwechsel erscheint nach Eingabe der Wechselmenge der Rechner. KH und GH vor dem Wechsel
-  werden mit dem zuletzt gemessenen Wert vorbelegt (änderbar), das Ziel ist standardmäßig der Wert vor dem Wechsel.
-- Formel (Beckeninhalt `V`, Wechselmenge `Vw`): Gramm = (V · (Ziel − Ist) + Vw · (Ist − Leitungswasser)) · Salz-Gramm / (Referenzliter · Härteanstieg).
-  Beispiele aus deiner Vorlage ergeben 9,23 g bzw. 9,84 g. Der Beckeninhalt kommt aus den Einstellungen (Standard 450 l).
-- Das Salz erhöht KH und GH zugleich. Die App nennt deshalb zu jedem Ziel auch die Wirkung auf den anderen Wert.
-  Angenommen wird, dass nach dem Wechsel auf das volle Volumen aufgefüllt wird. Nach dem Auffüllen messen und nachjustieren.
+### Failsafe für den Heizstab (optional, standardmäßig aus)
+Ist `failsafe.enabled: true`, schaltet die App den Heizstab ab `max_temp` aus und sperrt ihn (auch gegen Zeitpläne und Schalten von außen), bis die Temperatur unter `release_temp` fällt; optional auch bei fehlenden Messwerten (`off_if_no_data_min`). **Das ersetzt keinen Schutz in Hardware** (Thermostat, Shelly-Schutzfunktion, ioBroker-Skript); es läuft nur, solange App, InfluxDB und ioBroker laufen. Einmal gezielt testen, indem `max_temp` knapp unter die aktuelle Temperatur gesetzt wird.
 
 ## Benachrichtigungen (Browser-Push)
 
-- Einstellungen > Benachrichtigungen: „Auf diesem Gerät aktivieren“ (pro Handy/Browser einmal), danach per Schalter wählen,
-  was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben,
-  Wasserwechsel-Modus vergessen, ioBroker/InfluxDB nicht erreichbar. Dort auch eine Testnachricht senden.
-- Eine Störung wird einmal gemeldet, bei Fortbestehen nach `repeat_hours` erneut, nach Behebung beim nächsten Auftreten wieder neu.
-- **Voraussetzung HTTPS:** Browser erlauben Push nur über HTTPS (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` ist
-  Push nicht möglich. Die Seite zeigt das mit einem Hinweis an.
-- **iPhone/iPad:** iOS 16.4 oder neuer, App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
-- Trage unter „Absender“ deine E-Mail-Adresse ein; manche Push-Dienste (z. B. Apple) verlangen sie.
-- Die Schlüssel (VAPID) werden beim ersten Aufruf erzeugt und in der Datenbank gespeichert. Wer die Datenbank löscht,
-  muss Push auf den Geräten neu aktivieren.
+Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
 
-## HTTPS einrichten (für Push und Offline-App)
+- **Push und die Offline-Hülle der PWA funktionieren nur über HTTPS** (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` sind sie nicht möglich, die App läuft aber normal.
+- **iPhone/iPad:** iOS 16.4 oder neuer; die App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
+- Die Push-Schlüssel entstehen beim ersten Aufruf und liegen in der Datenbank. Wird die Datenbank gelöscht, Push auf den Geräten neu aktivieren.
 
-Am einfachsten mit einem Reverse Proxy vor der App, z. B. Caddy im selben LXC:
-
+### HTTPS einrichten
+Am einfachsten mit einem Reverse Proxy im selben LXC, z. B. Caddy:
 ```
 aquarium.heim.lan {
     tls internal
     reverse_proxy 127.0.0.1:8081
 }
 ```
+Das Wurzelzertifikat von Caddy muss auf den Geräten als vertrauenswürdig installiert werden; der Name muss im Heimnetz auflösen (Router-DNS oder Pi-hole). Alternativ ein Let's-Encrypt-Zertifikat über eine eigene Domain, etwa mit Nginx Proxy Manager. (Nicht Teil der App.)
 
-- `tls internal` erzeugt ein eigenes Zertifikat. Die Wurzelzertifikat-Datei von Caddy muss auf den Handys als vertrauenswürdig
-  installiert werden, sonst warnt der Browser. Alternativ ein Zertifikat von Let's Encrypt über eine eigene Domain (DNS-Challenge),
-  etwa mit Nginx Proxy Manager. Der Name muss im Heimnetz auflösen (Router-DNS oder Pi-hole).
-- Dieses Vorgehen ist nicht Teil der App und von mir nicht getestet. Zum schnellen Testen am PC erlaubt Chrome unter
-  `chrome://flags/#unsafely-treat-insecure-origin-as-secure` die Adresse der App als „sicher“.
+## Als App installieren
+iPhone/iPad (Safari): Teilen > „Zum Home-Bildschirm“. Android (Chrome): Menü > „App installieren“. Die App startet dann ohne Browserleiste.
 
-## Darstellung
+## Sprachen
+Der Knopf „DE/EN“ in der Menüleiste (auf dem Handy oben rechts) wechselt die Sprache; die Wahl wird im Browser gemerkt, beim ersten Start gilt die Browsersprache. Die App meldet sie auch dem Server, damit Fehlermeldungen, Hinweise und Push-Nachrichten dieselbe Sprache nutzen. Namen, die du selbst vergibst (Geräte, Parameter, Zeitpläne, Wartungsaufgaben), werden nicht übersetzt.
 
-- Hintergrundverlauf: eine feste Ebene statt wiederholtem Hintergrundbild, dadurch kein harter Farbschnitt mehr beim Scrollen auf dem Smartphone.
-- Wochentags-Kreise im Zeitplan-Editor sind exakt zentriert und passen auf schmalen Displays in eine Reihe.
-
-
-## Wasserkosten und Gesamtkosten (Version 1.2)
-
-- **Preise:** Einstellungen > Allgemein: Wasserpreis (€ pro m³) und optional Abwasserpreis. Beides wird addiert; 1 m³ = 1000 Liter.
-- **Wasserwechsel:** Im Formular steht live „Wasserkosten dieses Wechsels“, in der Historie die Kosten je Eintrag.
-  Einträge nur mit Prozent werden über den Beckeninhalt in Liter umgerechnet; Einträge ohne jede Mengenangabe können nicht berechnet werden
-  (die Seite weist darauf hin).
-- **Gesamtkosten:** Strom & Kosten > „Gesamtkosten“: Heute, 7 Tage, Monat, 30 Tage, Jahr, dazu Kosten pro Monat (12 Monate),
-  die Aufteilung nach Geräten und ein frei wählbarer Zeitraum (bis rund 13 Monate zurück). Strom kommt aus den Energiezählern,
-  Wasser aus den Wasserwechseln.
-- Es gilt immer der aktuell eingestellte Preis, auch rückwirkend. Preisänderungen werden nicht historisiert.
-- Nicht enthalten: Salz, Wasseraufbereiter und andere Betriebskosten.
-
-## Zeitplan-Editor und Salzrechner (Korrekturen in Version 1.2)
-
-- Die Zeitfelder im Zeitplan-Editor stehen in zwei gleich breiten Spalten und überlappen auf schmalen Displays nicht mehr.
-  Die Auswahl „Uhrzeit / Sonnenaufgang / Sonnenuntergang“ erscheint nur, wenn ein Standort eingetragen ist.
-- Der Salzrechner rechnet automatisch, sobald oben die Wechselmenge eingegeben ist (Liter oder Prozent). Fehlen Angaben
-  (Leitungswasser, Salz-Dosierung, KH/GH-Messung), nennt er genau, was fehlt.
-
-
-## Version 1.3
-
-- Menüpunkt „Strom“ heißt jetzt **„Kosten“** (enthält Verbrauch und Gesamtkosten für Strom und Wasser). „Einstellungen“ steht am Ende der Liste.
-- Im Schaltprotokoll heißt der Eintrag jetzt „Wasserwechsel“ statt „Wasserwechsel-Modus“ (auch für bereits gespeicherte Ereignisse).
-- Übersicht: Das Panel „Strom“ ist durch eine **Stromverbrauch-Karte** ersetzt: Ring mit der aktuellen Gesamtleistung, zusammengesetzt aus den
-  Anteilen der Geräte in ihren Farben (dieselben Farben wie auf der Kosten-Seite), Aufschlüsselung je Gerät, 24-Stunden-Verlauf und
-  der Tagesverbrauch in kWh und Euro. Die Skala des Rings richtet sich nach der Spitzenleistung der letzten 24 Stunden und springt
-  daher nicht bei jedem Heizvorgang. Die Karte erscheint nur, wenn Leistungswerte konfiguriert sind.
-
-
----
-
-# Version 1.4
-
-## Übersicht
-
-- Die Stromanzeige auf der Übersicht ist jetzt eine kleine Zeile **unter der Wassertemperatur** mit nur dem aktuellen Gesamtverbrauch in Watt
-  (ein Tipp darauf öffnet die Kosten-Seite). Die Wassersäule ist etwas kleiner, damit beides gut auf den Bildschirm passt.
-
-## Preise von außen über ioBroker (auch dynamische Strompreise)
-
-- Einstellungen > Allgemein > „Preise von außen über ioBroker“: Datenpunkte für Strompreis (€/kWh oder ct/kWh), Wasserpreis (€/m³)
-  und optional Abwasserpreis (€/m³). Die Knöpfe „Datenpunkt testen“ zeigen den aktuellen Wert. Ohne Datenpunkt gelten die festen Preise.
-- Die App liest den Preis alle paar Sekunden und **schreibt jede Änderung mit** (InfluxDB, Bucket `aquarium`, Measurement `price`).
-  Daraus ergibt sich der Preisverlauf, der für die Kosten verwendet wird:
-  - **Strom:** Der Verbrauch wird je Stunde (aus den Energiezählern) mit dem Preis dieser Stunde bewertet. Dadurch stimmen auch
-    stark schwankende Preise. Kosten-Seite, Verbrauchs-Seite und Monatsdiagramm nutzen dieselbe Berechnung.
-  - **Wasser:** Jeder Wasserwechsel wird mit dem Preis zum Zeitpunkt des Wechsels bewertet.
-- Wichtig: Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt. Davor und bei Ausfall des Datenpunkts
-  wird der feste Preis verwendet. Werte außerhalb des plausiblen Bereichs (über 10 €/kWh bzw. 100 €/m³, negativ) werden ignoriert.
-- Der Influx-Token braucht Schreibrecht auf den Bucket `aquarium` (wie für das Schaltprotokoll).
-- Hinweis: Bei vielen Geräten und dynamischem Strompreis werden Stundenwerte über bis zu 400 Tage abgefragt (kurz zwischengespeichert).
-  Die Kosten-Seite kann dadurch beim ersten Öffnen etwas länger laden.
-
-## Pumpenplan (Seite „Zeitpläne“)
-
-- Neue Karte „Strömungspumpe“ unter den Licht-Zeitplänen: Mehrere **Schritte aus Uhrzeit und Drehzahl in Prozent**, pro Plan mit Wochentagen.
-  Ab jeder Uhrzeit gilt der Wert, bis der nächste Schritt kommt, auch über Mitternacht und an Tagen ohne Plan (dann gilt der letzte Wert weiter).
-- Oben zeigt ein **Liniendiagramm den Tagesverlauf** (Zeit/Prozent) als Treppenkurve, mit Markierung für „jetzt“ und der tatsächlichen Drehzahl.
-- Pro Wochentag darf nur ein Plan aktiv sein; die Werte müssen im Bereich der Pumpe liegen (Einstellungen > Pumpe: Minimum/Maximum).
-- **Manuell übersteuern:** Wer die Drehzahl in der App (oder von außen, je nach `external_overrides`) verstellt, übersteuert den Plan bis zum nächsten Schritt.
-  Bei laufender Fütterung oder laufendem Wasserwechsel greift der Plan nicht ein; danach stellt er die geplante Drehzahl wieder her.
-- Auf der Seite „Steuerung“ steht bei der Pumpe der nächste geplante Schritt.
-- Die Pläne liegen in der SQLite-Datenbank. Ohne aktiven Plan stellt die App die Drehzahl nie selbst ein.
-
-## Sprachen / Languages (Version 1.5)
-
-Die App gibt es auf **Deutsch** und **Englisch**. Der Knopf „DE/EN“ unten in der Menüleiste wechselt die Sprache; die Wahl wird im Browser gemerkt (beim ersten Start gilt die Browsersprache). Datum, Uhrzeit, Zahlen und Währung folgen der Sprache. Die App meldet ihre Sprache auch dem Server, damit Fehlermeldungen, Hinweise auf der Übersicht und Push-Nachrichten dieselbe Sprache nutzen (zuletzt gewählte Sprache, gespeichert in der Datenbank).
-
-Nicht übersetzt werden Namen, die du selbst vergibst oder aus der config.yaml stammen (Gerätenamen, Namen der Wasserparameter, Zeitplan-Namen).
-
-### Neue Sprache hinzufügen (z. B. Französisch)
-
-1. **Frontend:** `frontend/src/app/i18n/en.ts` nach `fr.ts` kopieren und die Werte übersetzen (Schlüssel und Platzhalter wie `{p0}` oder `{n, plural, one {# Tag} other {# Tage}}` unverändert lassen). In `frontend/src/app/i18n/index.ts` importieren und in `LANGUAGES` (`{ code: 'fr', label: 'Français', locale: 'fr-FR' }`) und `DICTIONARIES` eintragen. Fehlende Schlüssel fallen auf Deutsch zurück.
-2. **Backend:** `backend/app/locales/en.py` nach `fr.py` kopieren und die Texte übersetzen (die Schlüssel sind die deutschen Originaltexte). Die Datei wird automatisch gefunden.
-3. Frontend neu bauen (`scripts/build_frontend.sh`) und den Dienst neu starten. Der Sprachknopf wechselt dann reihum durch alle Sprachen.
+**Weitere Sprache hinzufügen** (z. B. Französisch):
+1. Frontend: `frontend/src/app/i18n/en.ts` nach `fr.ts` kopieren und die Werte übersetzen (Schlüssel und Platzhalter wie `{p0}` oder `{n, plural, one {…} other {…}}` unverändert lassen). In `i18n/index.ts` importieren und in `LANGUAGES` und `DICTIONARIES` eintragen. Fehlende Schlüssel fallen auf Deutsch zurück.
+2. Backend: `backend/app/locales/en.py` nach `fr.py` kopieren und übersetzen (Schlüssel sind die deutschen Originaltexte). Die Datei wird automatisch gefunden.
+3. Frontend neu bauen und den Dienst neu starten.
 
 Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('…')` in TypeScript, Backend `_("Deutscher Text")`.
 
-### Kleine Korrekturen in Version 1.5
+## Frontend neu bauen
+Nur bei Änderungen am Frontend nötig, am besten auf dem PC (Node.js 20+): `scripts/build_frontend.sh`, danach den Projektordner wieder in den LXC kopieren und `bash deploy/install.sh` ausführen.
 
-- Das Mond-Symbol des Design-Knopfs sitzt auf dem iPad im Querformat jetzt mittig.
-- Im Schaltprotokoll („Wann war was an?“) haben lange Namen wie „Wasserwechsel“ nun immer Abstand zum Balken.
+## Fehlersuche
 
-### Version 1.5.1
+Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api/docs`
 
-- Übersicht: Nach „Im Sollbereich“ folgt ein Zeilenumbruch, die Temperaturen stehen darunter.
-- Wassergrafik: Der Temperaturwert ist jetzt exakt im Becken zentriert.
-- Hochformat (Handy): Die Knöpfe für Sprache und Farbschema stehen oben rechts und sind auch dort bedienbar.
+| Meldung in der App | Ursache |
+|---|---|
+| „InfluxDB nicht erreichbar“ | URL, Token oder Netzwerk prüfen |
+| „Keine Temperaturdaten gefunden“ | Bucket, Measurement, Field oder Tags der Temperatur stimmen nicht |
+| „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
+| „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten |
+| „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |
+| Stromverbrauch um Faktor 1000 falsch | `unit` (`Wh`/`kWh`) beim Energiezähler stimmt nicht |
+| Push-Schalter nicht verfügbar | Seite läuft über HTTP statt HTTPS |
 
-## Wartung (Version 1.6)
+## Projektstruktur
 
-Unter **Wartung** legst du wiederkehrende Aufgaben mit Intervall an, z. B. „UV-C-Röhre tauschen“ (alle 180 Tage) oder „pH-Sonde kalibrieren“ (alle 30 Tage). Beim Anlegen gibst du an, wann die Aufgabe zuletzt erledigt wurde (leer = noch nie). „Erledigt“ trägt den aktuellen Zeitpunkt ein und startet das Intervall neu; im Bearbeiten-Dialog steht der Verlauf, einzelne Einträge lassen sich löschen.
-
-- Fällige Aufgaben erscheinen in der Übersicht unter „Fälligkeiten“ und als Zahl am Menüpunkt „Wartung“.
-- **Push:** Sobald eine Aufgabe überfällig wird, kommt einmalig sofort eine Nachricht. Danach steht sie (wie die Wasserwerte) in der täglichen Zusammenfassung. Beides lässt sich unter Einstellungen > Benachrichtigungen mit „Tägliche Übersicht fälliger Aufgaben“ abschalten.
-- Auf dem Handy erreichst du die Seite über den Link auf der Seite „Steuerung“.
-
-Außerdem: Die Wassergrafik zeigt keine Einheit mehr am Messwert, die Grenzwerte tragen jetzt „°C“.
-
-### Voralarm für Wartung (Version 1.6.1)
-
-Bei jeder Wartungsaufgabe lässt sich ein **Voralarm** in Tagen einstellen (z. B. 5). Dann kommt so viele Tage vor der Fälligkeit einmalig eine Push-Nachricht („Wartung bald fällig“), damit noch Zeit bleibt, Material zu besorgen. Die Aufgabe steht ab diesem Zeitpunkt auch als „bald fällig“ (gelb) in der Übersicht. Ohne Voralarm gilt wie bisher die Standardregel (die letzten 15 % des Intervalls) nur für die Anzeige, ohne Push. Bestehende Datenbanken werden beim Start automatisch ergänzt.
-
-## Zwei Salze kombinieren (Version 1.7)
-
-Unter **Einstellungen > Leitungswasser & Salz** lässt sich neben „Mineralsalz 1“ ein **zweites Mineralsalz** mit eigener Herstellerangabe eintragen (Gramm, Liter, Anhebung von KH und GH). Hebt ein Salz KH und GH nicht im passenden Verhältnis an, berechnet der Salzrechner beim Wasserwechsel zusätzlich die **Kombination**: wie viel Gramm von Salz 1 und wie viel von Salz 2 nötig sind, damit KH und GH gleichzeitig wieder auf dem Zielwert liegen. Die Einzelwerte je Salz bleiben daneben stehen.
-
-Rechnerisch ist das ein Gleichungssystem mit zwei Unbekannten (Gramm je Salz). Wirken beide Salze zu ähnlich (gleiches KH/GH-Verhältnis) oder wäre eine negative Menge nötig, zeigt die App die beste Näherung und weist darauf hin, dass das Ziel nicht exakt erreichbar ist. Ist kein zweites Salz eingetragen, erscheint die Kombination nicht.
+```
+backend/    FastAPI (app/: config, auth, controls, schedules, pump_plan, power, costs, water, salt, push, notifier, api_*.py, i18n.py, locales/)
+frontend/   Angular (src/app/: core, ui, pages, i18n)
+config/     config.example.yaml, aquarium.env.example
+deploy/     aquarium.service, install.sh
+scripts/    hash_pin.py, build_frontend.sh
+```
