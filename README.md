@@ -22,7 +22,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 
 ## Voraussetzungen
 
-- Debian-LXC (oder anderer Linux-Rechner) mit Python 3.11+ und systemd
+- Debian-LXC (oder anderer Linux-Rechner) mit Python 3.11+ und systemd, **oder** ein Rechner mit Docker (siehe [Installation mit Docker](#installation-mit-docker))
 - InfluxDB v2 mit der Temperatur (und optional Leistung/Energie der Geräte), Token mit Lesezugriff auf diese Buckets und Lese-/Schreibzugriff auf den Bucket `aquarium`
 - ioBroker mit REST-API-Adapter (Port 8093)
 - Zum Neubauen des Frontends: Node.js 20+ (das gebaute Frontend liegt dem Paket bei)
@@ -50,6 +50,62 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 printf 'app: { demo: true }\nauth: { mode: none }\n' > /tmp/demo.yaml   # none = ansehen ohne Anmeldung; schalten: admin / aquarium
 AQUARIUM_CONFIG=/tmp/demo.yaml .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
 ```
+
+## Installation mit Docker
+
+Zusätzlich zur Installation oben gibt es ein fertiges Docker-Image (amd64 und arm64). Beide Wege sind gleichwertig;
+die Installation per `install.sh` bleibt unverändert bestehen. Im Container gelten dieselben Pfade
+(`/etc/aquarium`, `/var/lib/aquarium`), sie liegen nur als Ordner neben der `docker-compose.yml`.
+
+1. Ordner anlegen und `docker-compose.yml` aus dem Repository (oder dem Release-Zip) hineinlegen:
+   ```bash
+   mkdir aquarium && cd aquarium
+   # docker-compose.yml hierher kopieren
+   ```
+2. Geheimnisse in `aquarium.env` neben der `docker-compose.yml` eintragen (Vorlage: `config/aquarium.env.example`),
+   mindestens `INFLUX_TOKEN`. `AQUARIUM_SECRET_KEY` darf leer bleiben: Die App erzeugt dann einen und speichert ihn in
+   `data/secret_key`.
+3. `docker compose up -d`. Beim ersten Start legt der Container `config/config.yaml` aus der Vorlage an.
+4. `config/config.yaml` anpassen (wie bei der normalen Installation) und `docker compose restart`.
+   **Wichtig:** `localhost` ist im Container der Container selbst. Für InfluxDB und ioBroker die echte IP-Adresse
+   eintragen, z. B. `http://192.168.1.20:8093`. Läuft einer davon auf demselben Rechner wie Docker, geht auch
+   `host.docker.internal` (dazu `extra_hosts` in der `docker-compose.yml` einkommentieren).
+5. Die App ist unter `http://<Docker-Host>:8081` erreichbar, Anmeldung wie oben mit `admin` / `aquarium`.
+
+| Ordner/Datei | Inhalt |
+|---|---|
+| `config/config.yaml` | Konfiguration (im Container `/etc/aquarium/config.yaml`) |
+| `aquarium.env` | Geheimnisse, als Umgebungsvariablen übergeben |
+| `data/` | Datenbank, `secret_key`, `backups/` (im Container `/var/lib/aquarium`), in Backups aufnehmen |
+
+**Update:** `docker compose pull && docker compose up -d`. Die Datenbank migriert die App beim Start wie gewohnt und
+legt vorher eine Sicherung in `data/backups/` ab. Bestimmte Version statt `latest`: z. B.
+`image: ghcr.io/thorstenboettler/aquarium_manager:2.1`.
+
+**Neustart-Knopf** (Einstellungen → System): Die App beendet sich, Docker startet den Container wegen
+`restart: unless-stopped` neu. Ohne Neustart-Regel bleibt der Container aus.
+
+**Passwort vergessen:** `docker compose exec -u aquarium aquarium python -m app.users passwort admin`
+(mit `--admin` am Ende lässt sich auch ein neues Admin-Konto anlegen).
+
+**Log:** `docker compose logs -f`
+
+**Selbst bauen** statt das fertige Image zu laden: in der `docker-compose.yml` `image:` durch `build: .` ersetzen und
+`docker compose up -d --build` im Projektordner ausführen. Das Frontend wird dabei im Image gebaut, Node.js ist auf dem
+Rechner nicht nötig.
+
+**Umzug von der normalen Installation:** `/etc/aquarium/config.yaml` nach `config/`, den Inhalt von `/var/lib/aquarium/`
+nach `data/` und die Werte aus `/etc/aquarium/aquarium.env` in `aquarium.env` kopieren (den `AQUARIUM_SECRET_KEY`
+mitnehmen, sonst müssen sich alle Geräte neu anmelden). Den alten Dienst mit `systemctl disable --now aquarium` stoppen.
+Der Container passt beim Start die Eigentümer in `data/` an.
+
+**Image nicht ladbar („denied“)?** Solange das Repository privat ist, ist auch das Image privat. Entweder unter
+GitHub → Packages → aquarium_manager → Package settings die Sichtbarkeit auf „Public“ stellen oder auf dem Docker-Host
+`docker login ghcr.io` mit einem Token (Recht `read:packages`) ausführen.
+
+Für Fachleute: Statt der festen Pfade aus `config.yaml` lassen sich Datenbank und Frontend auch per
+`AQUARIUM_DB_PATH` und `AQUARIUM_FRONTEND_DIR` setzen; diese Variablen haben dann Vorrang vor `app.db_path` bzw.
+`app.frontend_dir`. `AQUARIUM_SUPERVISED=1` (im Image gesetzt) sagt der App, dass ein Neustart automatisch erfolgt.
 
 ## Konfiguration
 
@@ -157,11 +213,13 @@ cd frontend && npm ci && npx ng test --watch=false
 
 Änderungen stehen in `CHANGELOG.md`. Die Versionsnummer steht in `CHANGELOG.md`, `frontend/package.json` und `backend/app/__init__.py` (ein Test prüft den Gleichstand). Ein neues Release entsteht durch einen Tag `vX.Y.Z` auf `master`: Die Action
 „Release“ führt die Tests aus, baut das Frontend und hängt `aquarium-app-vX.Y.Z.zip` (inkl. `frontend/dist`, direkt mit
-`deploy/install.sh` installierbar) an das GitHub-Release.
+`deploy/install.sh` installierbar) an das GitHub-Release. Außerdem baut sie das Docker-Image für amd64 und arm64 und
+veröffentlicht es als `ghcr.io/thorstenboettler/aquarium_manager` mit den Tags `X.Y.Z`, `X.Y` und `latest`
+(Workflow „Docker“, der bei Pull Requests mit geänderten Docker-Dateien das Image nur probeweise baut).
 
 ## Fehlersuche
 
-Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api/docs`
+Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`) · API-Dokumentation: `http://<LXC-IP>:8081/api/docs`
 
 | Meldung in der App | Ursache |
 |---|---|
@@ -172,6 +230,7 @@ Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |
 | Stromverbrauch um Faktor 1000 falsch | `unit` (`Wh`/`kWh`) beim Energiezähler stimmt nicht |
 | Push-Schalter nicht verfügbar | Seite läuft über HTTP statt HTTPS |
+| Docker: InfluxDB/ioBroker nicht erreichbar | In `config.yaml` steht `localhost` statt der echten IP |
 
 ## Projektstruktur
 
@@ -181,5 +240,6 @@ frontend/   Angular (src/app/: core, ui, pages, i18n; Tests: *.spec.ts)
 config/     config.example.yaml, aquarium.env.example
 docs/       DOKUMENTATION.md
 deploy/     aquarium.service, install.sh
+docker/     entrypoint.sh (Start im Container); Dockerfile und docker-compose.yml im Hauptordner
 scripts/    build_frontend.sh, reset_password.sh
 ```

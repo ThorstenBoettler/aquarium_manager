@@ -2,6 +2,23 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.1.0] – unveröffentlicht
+
+### Neu: Docker als zusätzliche Installationsart
+- **Docker-Image** (amd64 und arm64) in der GitHub Container Registry: `ghcr.io/thorstenboettler/aquarium_manager`.
+  Die Action „Release“ baut und veröffentlicht es bei jedem Release-Tag (Tags `X.Y.Z`, `X.Y`, `latest`).
+- `Dockerfile` in zwei Stufen: Node baut das Frontend, das Laufzeit-Image enthält nur Python, Backend und den fertigen
+  Build. Ein veralteter Frontend-Build kann im Image nicht vorkommen.
+- `docker-compose.yml` als Vorlage: Port 8081, `config/` und `data/` als Ordner neben der Datei, Geheimnisse aus
+  `aquarium.env`, Zeitzone Europe/Berlin, `restart: unless-stopped`. Beim ersten Start legt der Container
+  `config/config.yaml` aus der Vorlage an; die App läuft im Container ohne Root-Rechte.
+- Der Neustart-Knopf funktioniert auch im Container (Docker startet die App neu).
+- Neue, optionale Umgebungsvariablen `AQUARIUM_DB_PATH`, `AQUARIUM_FRONTEND_DIR` und `AQUARIUM_SUPERVISED`.
+
+### Unverändert
+- Die Installation direkt unter Linux mit `deploy/install.sh` und systemd funktioniert genau wie bisher; ohne die neuen
+  Variablen gelten dieselben Pfade und Einstellungen.
+
 ## [2.0.0] – unveröffentlicht
 
 ### Neu: Benutzerverwaltung mit Rollen

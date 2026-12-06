@@ -272,8 +272,21 @@ def raw_yaml() -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
+# Pfade, die eine Umgebungsvariable vorgibt (z. B. im Docker-Container). Sie haben Vorrang vor config.yaml;
+# ohne Variable gilt wie bisher config.yaml bzw. der Standardwert.
+ENV_PATHS = {"db_path": "AQUARIUM_DB_PATH", "frontend_dir": "AQUARIUM_FRONTEND_DIR"}
+
+
+def _env_paths(data: dict) -> dict:
+    """config.yaml-Daten mit den per Umgebungsvariable gesetzten Pfaden unter app.*."""
+    env = {key: os.environ[var].strip() for key, var in ENV_PATHS.items() if os.environ.get(var, "").strip()}
+    if not env:
+        return data
+    return {**data, "app": {**(data.get("app") or {}), **env}}
+
+
 def _db_path(data: dict) -> str:
-    app = data.get("app") or {}
+    app = _env_paths(data).get("app") or {}
     if app.get("demo") and "db_path" not in app:
         return ":memory:"
     return app.get("db_path") or AppCfg().db_path
@@ -353,7 +366,7 @@ def _finish(cfg: Config, data: dict) -> Config:
 
 
 def build_config(overrides: dict[str, object] | None = None) -> Config:
-    data = raw_yaml()
+    data = _env_paths(raw_yaml())
     ov = read_overrides(data) if overrides is None else overrides
     merged = apply_overrides(data, {k: to_raw_value(k, v) for k, v in ov.items()})
     return _finish(Config.model_validate(merged), merged)
@@ -361,7 +374,7 @@ def build_config(overrides: dict[str, object] | None = None) -> Config:
 
 @lru_cache
 def get_config() -> Config:
-    data = raw_yaml()
+    data = _env_paths(raw_yaml())
     overrides = read_overrides(data)
     try:
         return build_config(overrides)

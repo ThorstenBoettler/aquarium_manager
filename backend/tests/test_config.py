@@ -87,3 +87,24 @@ def test_geheimnisse_aus_umgebung(make_config):
     make_config(INFLUX_TOKEN="tok", AQUARIUM_SECRET_KEY="key")
     s = config.get_secrets()
     assert s.influx_token == "tok" and s.secret_key == "key" and s.pin_hash == ""
+
+
+def test_pfade_aus_umgebung(make_config, tmp_path):
+    """Docker: AQUARIUM_DB_PATH/AQUARIUM_FRONTEND_DIR gehen vor config.yaml; ohne Variable bleibt alles wie bisher."""
+    make_config({"app": {"demo": False, "db_path": "/var/lib/aquarium/aquarium.db"}})
+    assert get_config().app.db_path == "/var/lib/aquarium/aquarium.db"
+
+    db = tmp_path / "daten" / "aquarium.db"
+    make_config({"app": {"demo": False, "db_path": "/var/lib/aquarium/aquarium.db"}},
+                AQUARIUM_DB_PATH=str(db), AQUARIUM_FRONTEND_DIR="/opt/fe")
+    cfg = get_config()
+    assert cfg.app.db_path == str(db) and cfg.app.frontend_dir == "/opt/fe"
+    assert config._db_path(config.raw_yaml()) == str(db)
+
+
+def test_pfad_aus_umgebung_auch_im_demo_modus(make_config, tmp_path):
+    db = str(tmp_path / "demo.db")
+    make_config(AQUARIUM_DB_PATH=db)
+    assert get_config().app.db_path == db
+    make_config(AQUARIUM_DB_PATH="  ")
+    assert get_config().app.db_path == ":memory:"
