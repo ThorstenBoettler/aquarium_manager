@@ -275,10 +275,11 @@ const meter = (orig: any, measurement: string, unit?: string) => {
       </section>
 
       <!-- ------------------------------------------------------ Angemeldete Geräte -->
-      @if (d.info.auth_mode === 'pin') {
-        <section class="card">
-          <button type="button" class="head" (click)="toggle('auth'); loadSessions()" [attr.aria-expanded]="open() === 'auth'"><h2>{{ tr('settings.angemeldete_geraete') }}</h2><span class="sub">{{ tr('settings.anmeldungen_verwalten') }}</span></button>
-          @if (open() === 'auth') {
+      <section class="card">
+          <button type="button" class="head" (click)="toggle('auth'); d.info.auth_mode === 'pin' && loadSessions()" [attr.aria-expanded]="open() === 'auth'"><h2>{{ tr('settings.angemeldete_geraete') }}</h2><span class="sub">{{ tr('settings.anmeldungen_verwalten') }}</span></button>
+          @if (open() === 'auth' && d.info.auth_mode !== 'pin') {
+            <p class="warnbox">{{ tr('settings.pin_anmeldung_aus') }} <code>auth: mode: pin</code> {{ tr('settings.pin_anmeldung_aus_2') }}</p>
+          } @else if (open() === 'auth') {
             @if (sessErr()) { <p class="err" role="alert">{{ sessErr() }}</p> }
             <ul class="sessions">
               @for (s of sessions(); track s.id) {
@@ -300,7 +301,6 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <p class="muted hint">{{ tr('settings.geraete_hinweis') }}</p>
           }
         </section>
-      }
 
       <!-- ------------------------------------------------------ System -->
       <section class="card">

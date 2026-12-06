@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.8.1] – unveröffentlicht
+
+### Geändert
+- Einstellungen: Der Bereich „Angemeldete Geräte“ ist jetzt immer sichtbar. Ist die PIN-Anmeldung aus
+  (`auth.mode: none`), erklärt er, wie man sie einschaltet, statt komplett zu fehlen.
+
 ## [1.8.0] – unveröffentlicht
 
 ### Hinzugefügt

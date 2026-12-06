@@ -263,6 +263,8 @@ export const de: Record<string, string> = {
   'settings.unbekanntes_geraet': "Unbekanntes Gerät",
   'settings.geraete_hinweis': "Verlorenes Handy? Hier abmelden. Eine neue PIN oder ein neuer Secret Key meldet nach dem Neustart alle Geräte ab.",
   'settings.geraete_laden_fehlgeschlagen': "Die Geräteliste konnte nicht geladen werden.",
+  'settings.pin_anmeldung_aus': "Die PIN-Anmeldung ist ausgeschaltet, deshalb gibt es keine angemeldeten Geräte. Zum Einschalten in der config.yaml",
+  'settings.pin_anmeldung_aus_2': "eintragen, AQUARIUM_PIN_HASH und AQUARIUM_SECRET_KEY in der aquarium.env setzen und die App neu starten.",
   'settings.system': "System",
   'settings.verbindungen_neustart': "Verbindungen, Neustart",
   'settings.influxdb': "InfluxDB",

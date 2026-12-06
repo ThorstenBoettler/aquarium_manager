@@ -263,6 +263,8 @@ export const en: Record<string, string> = {
   'settings.unbekanntes_geraet': "Unknown device",
   'settings.geraete_hinweis': "Lost your phone? Sign it out here. A new PIN or a new secret key signs out all devices after the restart.",
   'settings.geraete_laden_fehlgeschlagen': "Could not load the device list.",
+  'settings.pin_anmeldung_aus': "PIN sign-in is turned off, so there are no signed-in devices. To turn it on, set",
+  'settings.pin_anmeldung_aus_2': "in config.yaml, set AQUARIUM_PIN_HASH and AQUARIUM_SECRET_KEY in aquarium.env and restart the app.",
   'settings.system': "System",
   'settings.verbindungen_neustart': "Connections, restart",
   'settings.influxdb': "InfluxDB",
