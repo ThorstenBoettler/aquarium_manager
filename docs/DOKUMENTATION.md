@@ -1,0 +1,618 @@
+# Aquarium-App – Dokumentation
+
+Technische Dokumentation der Anwendung: Funktionen, Architektur, Datenhaltung, Module und Schnittstellen. Installation, Betrieb und Fehlersuche stehen in der [README](../README.md).
+
+## Inhalt
+
+1. [Überblick](#1-überblick)
+2. [Funktionen](#2-funktionen)
+3. [Architektur](#3-architektur)
+4. [Datenhaltung](#4-datenhaltung)
+5. [Konfiguration](#5-konfiguration)
+6. [Backend-Module](#6-backend-module)
+7. [REST-API](#7-rest-api)
+8. [Frontend](#8-frontend)
+9. [Mehrsprachigkeit](#9-mehrsprachigkeit)
+10. [Sicherheit](#10-sicherheit)
+11. [Demo-Modus](#11-demo-modus)
+12. [Erweitern](#12-erweitern)
+
+---
+
+## 1. Überblick
+
+Die Aquarium-App überwacht und steuert ein Aquarium im Heimnetz. Sie liest Messwerte aus einer **InfluxDB v2**, schaltet Geräte (Shelly-Steckdosen, Strömungspumpe, Fütterung) über die **REST-API von ioBroker** und bietet dazu Zeitpläne, Verbrauchs- und Kostenauswertung, Wasserwerte, Wartungsintervalle und Push-Benachrichtigungen. Die Oberfläche ist eine als PWA installierbare Single-Page-App (Deutsch und Englisch).
+
+**Grundprinzipien**
+
+- **Ein Prozess, keine Zusatzdienste.** Ein uvicorn-Prozess liefert API und Frontend aus und führt alle Hintergrundaufgaben als asyncio-Tasks aus.
+- **ioBroker bleibt die Schaltzentrale.** Die App schreibt nur Datenpunkte (Schalter, Pumpe, Trigger) und liest Zustände. Messreihen kommen aus der InfluxDB, in die ioBroker sie bereits schreibt.
+- **Zwei Speicher mit klarer Aufgabe.** SQLite hält Stammdaten (Zeitpläne, Parameter, Wartung, Einstellungen), die InfluxDB hält Zeitreihen (Messwerte, Schaltprotokoll, Preisverlauf).
+- **Konfiguration in Schichten.** `config.yaml` als Grundlage, Überschreibungen aus der Einstellungsseite in der Datenbank, Geheimnisse nur in Umgebungsvariablen.
+- **Fehlertolerant.** Fällt InfluxDB oder ioBroker aus, bleibt die App erreichbar und meldet das; Zeitpläne stellen den Soll-Zustand nach Rückkehr wieder her.
+
+**Technik**
+
+| Schicht | Technik |
+|---|---|
+| Backend | Python 3.11+, FastAPI, uvicorn, Pydantic v2 |
+| Datenbank | SQLite über SQLAlchemy 2 |
+| Zeitreihen | InfluxDB v2 (`influxdb-client`, Flux) |
+| Geräte | ioBroker REST-API (`httpx`, Port 8093) |
+| Zeitpläne | `astral` (Sonnenauf-/-untergang), `zoneinfo` |
+| Push | `pywebpush` (Web Push mit VAPID) |
+| Frontend | Angular (Standalone-Komponenten, Signals), ECharts, PWA mit Service Worker |
+| Betrieb | systemd, Debian-LXC |
+
+---
+
+## 2. Funktionen
+
+### 2.1 Übersicht (Dashboard)
+- **Wassertemperatur** als Gauge mit Sollbereich und Zielwert, Trend (steigend/fallend/stabil), Tief/Mittel/Hoch der letzten 24 Stunden und 24-Stunden-Verlauf.
+- **Status** der Temperatur: *ok* im Bereich, *Warnung* knapp außerhalb (bis `warn_margin`), *Alarm* darüber hinaus; zusätzlich eine Warnung bei veraltetem Messwert.
+- **Aktueller Stromverbrauch** aller Geräte, **fällige Aufgaben** (Messungen, Wasserwechsel, Wartung), Hinweise zu Wasserwerten außerhalb des Sollbereichs, Geräte-Schalter.
+
+### 2.2 Verlauf
+Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählbaren Zeitraum (maximal 366 Tage). Die Auflösung wird automatisch gewählt (Ziel: etwa 360 Punkte, gerundet auf feste Fensterbreiten von 1 Min. bis 1 Tag).
+
+### 2.3 Steuerung
+- **Geräte** ein-/ausschalten, optional mit Sicherheitsabfrage beim Ausschalten (`confirm_off`).
+- **Strömungspumpe** stufenlos 0–100 % (begrenzt durch `speed_min`/`speed_max`).
+- **Fütterung** starten und abbrechen, mit Restzeit-Anzeige. Die Fütterungslogik selbst (Pumpe pausieren, Zeit) liegt in ioBroker; die App setzt Trigger und liest Status.
+- **Wasserwechsel-Modus** an-/ausschalten (Trigger-Datenpunkt in ioBroker, kein Timer).
+
+### 2.4 Zeitpläne
+- **Gerätezeitpläne:** mehrere Zeitpläne je Gerät, Wochentage, mehrere Zeitfenster je Plan, Fenster über Mitternacht. Ein- und Ausschaltzeit sind wahlweise feste Uhrzeiten oder **Sonnenaufgang/-untergang mit Versatz** (Minuten).
+- **Pumpenplan:** Schritte aus Uhrzeit und Prozent; ein Wert gilt ab seiner Uhrzeit bis zum nächsten Schritt, auch über Mitternacht und über Tage hinweg. Pro Wochentag ist nur ein aktiver Plan zulässig; höchstens 24 Schritte je Plan, jede Uhrzeit nur einmal, Prozentwerte innerhalb von `speed_min`–`speed_max`.
+- **Übersteuern:** Manuelles Schalten (in der App, optional auch von außen) übersteuert den Plan bis zum nächsten Schaltpunkt.
+
+### 2.5 Schaltprotokoll
+Zeitleiste und Ereignisliste je Gerät mit Quelle (*App*, *Zeitplan*, *Extern*, *Sicherheit*, *ioBroker-Log*, *unbekannt*), Laufzeiten je Tag in Stunden. Lücken (App war nicht aktiv) werden aus dem ioBroker-Log in der InfluxDB nachgetragen.
+
+### 2.6 Strom und Kosten
+- Aktuelle Leistung je Gerät, Verbrauch heute/gestern/7 Tage/Monat, Monatsprognose, Tagesverlauf der letzten 30 Tage.
+- Kosten für Strom und Wasser pro Zeitraum und Monat, mit festen oder dynamischen Preisen (siehe 6.10).
+
+### 2.7 Wasserwerte und Wasserwechsel
+- **Parameter** (pH, GH, KH, Ammonium, Nitrit, Nitrat, Leitwert, Phosphat und eigene) mit Einheit, Nachkommastellen, Zielwert, Sollbereich und Erinnerungsintervall.
+- **Messwerte** erfassen, korrigieren, löschen; Verläufe über 30 Tage bis alle Daten; Ampel (ok/warn/alarm).
+- **Wasserwechsel** mit Menge in Litern oder Prozent, Notiz, Kosten; Erinnerungsintervall.
+- **Salzrechner** für KH und GH nach dem Wasserwechsel, mit einem oder zwei Salzen (siehe 6.11).
+
+### 2.8 Wartung
+Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit Intervall in Tagen, optionalem **Voralarm** und Notiz. „Erledigt“ startet das Intervall neu, der Verlauf bleibt erhalten.
+
+### 2.9 Benachrichtigungen
+Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
+
+### 2.10 Einstellungen
+Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest.
+
+### 2.11 Failsafe (optional)
+Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
+
+---
+
+## 3. Architektur
+
+### 3.1 Systemüberblick
+
+```
+ Browser / PWA (Angular)
+        │  HTTP (JSON), Bearer-Token
+        ▼
+ ┌──────────────────────────── uvicorn: ein Prozess ─────────────────────────────┐
+ │  FastAPI                                                                      │
+ │   ├─ Router api_*.py ── Fachlogik (controls, schedules, power, costs, water…) │
+ │   └─ statische Dateien (Frontend-Build, SPA-Fallback)                         │
+ │                                                                               │
+ │  asyncio-Hintergrundtasks (Start in lifespan)                                 │
+ │   poll_loop 5 s │ Scheduler 30 s │ Failsafe 30 s │ Notifier 60 s │ Statelog 6 h│
+ └───────┬──────────────────────┬───────────────────────┬────────────────────────┘
+         │ SQLAlchemy           │ Flux (influxdb-client)│ REST (httpx)
+         ▼                      ▼                       ▼
+     SQLite-Datei           InfluxDB v2             ioBroker REST-API :8093
+  (Zeitpläne, Parameter,   (Temperatur, Strom,       (Shelly-Schalter, Pumpe,
+   Wartung, Einstellungen)  Schaltprotokoll,          Fütterung, Trigger,
+                            Wasserwerte, Preise)      dynamische Preise)
+```
+
+Ein Webpush-Dienst des Browsers (FCM, Mozilla, Apple) wird nur für ausgehende Benachrichtigungen angesprochen.
+
+### 3.2 Schichten im Backend
+
+| Schicht | Module | Aufgabe |
+|---|---|---|
+| HTTP | `main.py`, `api_*.py` | Routing, Validierung (Pydantic), Fehlerübersetzung in HTTP-Status |
+| Fachlogik | `controls`, `schedules`, `pump_plan`, `failsafe`, `power`, `costs`, `prices`, `water`, `salt`, `notifier` | Regeln und Berechnungen |
+| Zugriff | `iobroker`, `influx`, `temperature`, `events`, `db`, `push` | Adapter zu den externen Systemen, jeweils mit Demo-Variante |
+| Querschnitt | `config`, `auth`, `i18n` | Konfiguration, Anmeldung, Übersetzung |
+
+Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_active`) hat keine Ein-/Ausgabe und ist dadurch einzeln testbar.
+
+### 3.3 Ablauf beim Start (`lifespan` in `main.py`)
+1. `init_db()`: Tabellen anlegen, einfache Migrationen, Standard-Parameter einspielen.
+2. Gespeicherte Sprache laden.
+3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
+4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, bei aktivem Failsafe zusätzlich der Failsafe.
+5. Frontend-Dateien einhängen (falls ein Build vorhanden ist), sonst läuft nur die API.
+
+### 3.4 Hintergrundtasks
+
+| Task | Start nach | Intervall | Aufgabe |
+|---|---|---|---|
+| `Controls.poll_loop` | sofort | `iobroker.poll_interval_s` (Standard 5 s, mind. 2 s) | Gerätestatus lesen, Statuswechsel erkennen und protokollieren, Preise aktualisieren |
+| `Scheduler.run` | 3 s | `scheduler.interval_s` (Standard 30 s, mind. 5 s) | Soll-/Ist-Abgleich für Gerätezeitpläne und Pumpenplan |
+| `statelog.run` | 25 s | 6 Std. | Lücken im Schaltprotokoll aus dem ioBroker-Log füllen |
+| `Notifier.run` | 20 s | 60 s | Lage prüfen, Push senden, Wartung, tägliche Übersicht |
+| `Failsafe.run` | 5 s | `failsafe.interval_s` (Standard 30 s, mind. 5 s) | Übertemperatur prüfen, Heizstab abschalten |
+
+Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, damit die Ereignisschleife frei bleibt. Jeder Task fängt Fehler selbst ab und läuft nach dem Intervall weiter.
+
+### 3.5 Zeit und Zeitzonen
+- Intern gilt UTC. In SQLite stehen Zeitstempel als UTC ohne Zeitzone (`datetime` naive), das Frontend und die API nutzen Millisekunden seit 1970.
+- Zeitpläne, Tageswerte und Kosten rechnen in `app.timezone` (Standard `Europe/Berlin`). Zeitplan-Berechnungen laufen in lokaler Zeit ohne Zeitzone.
+
+---
+
+## 4. Datenhaltung
+
+### 4.1 SQLite (SQLAlchemy, `db.py`)
+
+Pfad: `app.db_path` (Standard `/var/lib/aquarium/aquarium.db`). Fremdschlüssel sind aktiv (`PRAGMA foreign_keys=ON`), abhängige Zeilen werden per `ON DELETE CASCADE` gelöscht.
+
+```
+schedules 1──n schedule_slots          pump_profiles 1──n pump_steps
+maintenance_tasks 1──n maintenance_log
+water_parameters      water_changes      push_subscriptions      settings      config_overrides
+```
+
+#### `schedules` – Gerätezeitpläne
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | Integer, PK | |
+| `device_key` | String(50) | Schlüssel des Geräts aus `devices` |
+| `name` | String(80) | Anzeigename |
+| `enabled` | Boolean | Plan aktiv |
+| `days` | String(20) | Wochentage kommagetrennt, 0 = Montag (`"0,1,2,3,4,5,6"`) |
+
+#### `schedule_slots` – Zeitfenster eines Plans
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | Integer, PK | |
+| `schedule_id` | FK → `schedules.id` | |
+| `start`, `end` | String(5) | `HH:MM`; Ende ≤ Start bedeutet über Mitternacht |
+| `start_mode`, `end_mode` | String(10) | `fixed`, `sunrise` oder `sunset` |
+| `start_offset`, `end_offset` | Integer | Versatz in Minuten bei Sonnenmodus |
+
+#### `pump_profiles` und `pump_steps` – Pumpenplan
+`pump_profiles`: `id`, `name` (80), `enabled`, `days` (wie bei `schedules`). `pump_steps`: `id`, `profile_id` (FK, Cascade), `time` (`HH:MM`), `percent` (Integer).
+
+#### `water_parameters` – Wasserwert-Definitionen
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | Integer, PK | |
+| `key` | String(40), eindeutig | Tag in der InfluxDB, unveränderlich (aus dem Namen erzeugt, z. B. `kh`) |
+| `name`, `unit` | String | Anzeigename (60), Einheit (20) |
+| `decimals` | Integer | Nachkommastellen |
+| `target_value` | Float, optional | Zielwert |
+| `target_min`, `target_max` | Float, optional | Sollbereich |
+| `interval_days` | Integer, optional | Erinnerungsintervall, leer = keine Erinnerung |
+| `enabled` | Boolean | |
+| `sort` | Integer | Reihenfolge |
+
+#### `water_changes` – Wasserwechsel
+`id`, `time` (UTC), `liters` (optional), `percent` (optional), `note` (200). Ist nur `percent` gesetzt, wird mit dem Beckeninhalt (`tank.volume_l`) in Liter umgerechnet; fehlen beide, zählt der Wechsel bei den Kosten als „nicht berechenbar“.
+
+#### `maintenance_tasks` – Wartungsaufgaben
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | Integer, PK | |
+| `name` | String(80) | |
+| `interval_days` | Integer | Intervall, 1–3650 |
+| `note` | String(200) | |
+| `enabled` | Boolean | |
+| `pre_alert_days` | Integer, optional | Voralarm: so viele Tage vor Fälligkeit melden |
+| `notified_due` | Integer, optional | Fälligkeit (ms), für die „überfällig“ schon gemeldet wurde |
+| `notified_pre` | Integer, optional | Fälligkeit (ms), für die der Voralarm schon kam |
+
+#### `maintenance_log` – Erledigt-Einträge
+`id`, `task_id` (FK, Cascade), `time` (UTC), `note` (200). Die letzte Erledigung bestimmt die nächste Fälligkeit.
+
+#### `push_subscriptions` – Browser-Abonnements
+`id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`. Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
+
+#### `settings` – einfache Schlüssel/Wert-Paare
+| Schlüssel | Inhalt |
+|---|---|
+| `language` | aktive Sprache (`de`, `en`, …) |
+| `water_change_interval_days` | Intervall für die Wasserwechsel-Erinnerung (Standard 7) |
+| `water_defaults_version` | Version der eingespielten Standard-Parameter |
+| `vapid_private_pem` | privater VAPID-Schlüssel für Web Push (wird beim ersten Bedarf erzeugt) |
+
+#### `config_overrides` – Einstellungen aus der App
+`section` (PK), `value` (JSON). Wird von `config.py` direkt per `sqlite3` gelesen und geschrieben (nicht über SQLAlchemy), weil die Konfiguration vor der Datenbank-Initialisierung gebraucht wird.
+
+#### Migration
+`_migrate()` ergänzt fehlende Spalten per `ALTER TABLE` (z. B. `water_parameters.target_value`, Sonnenmodus der Slots, Voralarm-Spalten der Wartung). Neue Tabellen legt `create_all` an. `_apply_defaults()` spielt die Standard-Parameter ein; unveränderte Parameter aus älteren Standardwerten werden aktualisiert, selbst gelöschte nicht zurückgeholt.
+
+### 4.2 InfluxDB
+
+**Gelesen** (Bucket von ioBroker, Name aus `influx.temperature.bucket` bzw. `MeterCfg.bucket`): Temperatur, Leistung, Energiezähler und der von ioBroker geloggte Schaltzustand. Die Abfrage richtet sich nach `bucket`, `measurement`, `field` (Standard `value`) und optionalen `filter_tags`.
+
+**Geschrieben** (Bucket `influx.app_bucket`, Standard `aquarium`; wird bei Bedarf angelegt):
+
+| Measurement | Tags | Field | Inhalt |
+|---|---|---|---|
+| `device_state` | `device`, `source` | `on` (0/1) | Schaltprotokoll: ein Punkt je Zustandswechsel. `device` ist der Geräteschlüssel, zusätzlich `feeding` und `waterchange`. `source`: `app`, `zeitplan`, `extern`, `failsafe`, `iobroker`, `unbekannt` |
+| `water_values` | `parameter` | `value` | Wasserwerte; `parameter` ist der `key` aus `water_parameters`. Löschen über die Delete-API |
+| `price` | `kind` (`electricity`, `water`, `sewage`) | `value` | Preisverlauf bei dynamischen Preisen: ein Punkt je Preisänderung |
+
+### 4.3 Hierarchie und Eigentum der Daten
+
+| Daten | Speicherort | Geschrieben von |
+|---|---|---|
+| Zeitpläne, Pumpenplan, Parameter, Wasserwechsel, Wartung | SQLite | App |
+| Einstellungen aus der App | SQLite (`config_overrides`) | App |
+| Messwerte, Strom, ioBroker-Log | InfluxDB (ioBroker-Bucket) | ioBroker |
+| Schaltprotokoll, Wasserwerte, Preisverlauf | InfluxDB (`aquarium`) | App |
+| Geheimnisse | `aquarium.env` | Administrator |
+
+---
+
+## 5. Konfiguration
+
+### 5.1 Schichten
+1. **`config.yaml`** (Pfad über `AQUARIUM_CONFIG`, im Betrieb `/etc/aquarium/config.yaml`): Grundkonfiguration, wird mit Pydantic-Modellen (`Config` in `config.py`) validiert.
+2. **Überschreibungen** aus der Einstellungsseite (`config_overrides`): ersetzen je **Abschnitt** den Wert aus der Datei. „Auf config.yaml zurücksetzen“ löscht die Überschreibung. Ungültige gespeicherte Werte werden beim Start ignoriert und protokolliert.
+3. **Umgebungsvariablen** (`aquarium.env`) für Geheimnisse, nie in der Datenbank:
+
+| Variable | Bedeutung |
+|---|---|
+| `INFLUX_TOKEN` | Token der InfluxDB |
+| `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
+| `AQUARIUM_PIN_HASH` | scrypt-Hash der PIN (`scripts/hash_pin.py`) |
+| `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token |
+
+### 5.2 Abschnitte der Einstellungsseite
+
+Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind absichtlich nur in den Dateien änderbar.
+
+| Abschnitt | Pfad in der Konfiguration | Sofort wirksam |
+|---|---|---|
+| `tank` | `tank` | ja |
+| `electricity` | `electricity_price_eur_kwh` | ja |
+| `location` | `location` | ja |
+| `water` | `water` | ja |
+| `price_sources` | `price_sources` | ja |
+| `tapwater` | `tapwater` | ja |
+| `salt`, `salt2` | `salt`, `salt2` | ja |
+| `notifications` | `notifications` | ja |
+| `temperature_limits` | `temperature_limits` | ja |
+| `temperature_series` | `influx.temperature` | Neustart |
+| `devices` | `devices` | Neustart |
+| `pump` | `pump` | Neustart |
+| `feeding` | `feeding` | Neustart |
+| `waterchange` | `waterchange` | Neustart |
+| `failsafe` | `failsafe` | Neustart |
+| `scheduler` | `scheduler` | Neustart |
+
+Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufenden Konfiguration. Für die übrigen bietet die App „Jetzt neu starten“ (`POST /api/system/restart`) an: Der Prozess beendet sich selbst (SIGTERM), systemd startet ihn wegen `Restart=always` neu. Ohne systemd (`info.supervised` falsch) bleibt der Dienst aus. Im Demo-Modus gibt es keinen Neustart.
+
+### 5.3 Konfigurationsmodelle (Auszug)
+
+| Modell | Wichtige Felder |
+|---|---|
+| `AppCfg` | `demo`, `timezone`, `db_path`, `frontend_dir`, `title` |
+| `InfluxCfg` | `url`, `org`, `temperature` (`SeriesCfg`), `app_bucket` |
+| `IoBrokerCfg` | `url`, `poll_interval_s`, `timeout_s` |
+| `DeviceCfg` | `name`, `switch_id`, `confirm_off`, `schedulable`, `power`, `energy`, `state` (je `MeterCfg`) |
+| `MeterCfg` | `measurement`, `bucket`, `field`, `filter_tags`, `unit` (`Wh`/`kWh`, nur Energiezähler) |
+| `PumpCfg` | `name`, `speed_id`, `speed_min`, `speed_max`, `power`, `energy` |
+| `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
+| `WaterchangeCfg` | `trigger_id`, `active_id` |
+| `FailsafeCfg` | `enabled`, `device`, `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
+| `SchedulerCfg` | `interval_s`, `external_overrides` |
+| `TemperatureLimits` | `min`, `max`, `target`, `warn_margin`, `stale_after_min` |
+| `TankCfg`, `LocationCfg` | `volume_l`; `latitude`, `longitude` |
+| `TapwaterCfg` | `kh`, `gh`, `ph` |
+| `SaltCfg` | `name`, `grams`, `liters`, `delta_kh`, `delta_gh` |
+| `WaterCostCfg` | `price_eur_m3`, `sewage_eur_m3` |
+| `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
+| `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours` |
+| `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min` |
+
+Die kommentierte Vorlage mit allen Feldern ist `config/config.example.yaml`.
+
+---
+
+## 6. Backend-Module
+
+### 6.1 `main.py` – Einstieg
+Erzeugt die FastAPI-App, verwaltet den Lebenszyklus (siehe 3.3) und enthält die Middleware für die Sprache, die öffentlichen Routen (`/api/auth/*`, `/api/health`), `GET /api/dashboard` und `GET /api/temperature/history`. Alle übrigen Router sind eingebunden. Das Frontend wird über eine Catch-all-Route ausgeliefert: Dateien mit Hash im Namen (`-XXXXXXXX.js/css`) bekommen `immutable`-Caching, alles andere `no-cache`; unbekannte Pfade fallen auf `index.html` zurück (SPA-Routing). Pfade unter `/api/` liefern 404.
+
+### 6.2 `temperature.py` – Temperatur
+Schnittstelle `Provider` mit `last()`, `mean()`, `stats()` und `series()`. `InfluxProvider` baut Flux-Abfragen aus der `SeriesCfg`; `series()` nutzt `aggregateWindow(mean)`. `DemoProvider` erzeugt einen Tagesgang mit Heizzyklen. Der Trend im Dashboard ist die Differenz des Mittels der letzten 15 Minuten zum Mittel von vor 60–80 Minuten (≥ 0,1 °C = steigend, ≤ −0,1 °C = fallend).
+
+### 6.3 `iobroker.py` – ioBroker-Zugriff
+`IoBroker` spricht die REST-API: Lesen über `GET /v1/state/<id>` (alle IDs parallel), Schreiben über `PATCH` mit `{"val": …, "ack": false}`, bei 404/405 Rückfall auf `GET …?value=…`. State-IDs werden vollständig URL-kodiert (wichtig für `#` bei Shelly). Nicht erreichbare IDs liefern `None`; erreichbar gilt die Verbindung, sobald mindestens eine ID antwortet. `DemoIoBroker` simuliert Geräte, Pumpe, Fütterung (10 Minuten) und Wasserwechsel im Speicher.
+
+### 6.4 `controls.py` – Gerätesteuerung und Protokollierung
+Zentrale Klasse `Controls` (Singleton über `get_controls()`):
+
+- **Polling** (`refresh`): liest alle konfigurierten Datenpunkte, aktualisiert Zustand von Geräten, Pumpe, Fütterung, Wasserwechsel-Modus und Preisen und erkennt Zustandswechsel. Ein Lock verhindert parallele Abfragen; `ensure_fresh()` liest bei Bedarf nach.
+- **Herkunft eines Wechsels:** Vor jedem Befehl merkt sich die App (`_actions`) Zeit, Quelle und Zielzustand. Taucht innerhalb von 30 s (`ACTION_WINDOW_S`) der passende Wechsel auf, gilt die Quelle des Befehls (`app`, `zeitplan`, `failsafe`), sonst `extern`. Beim ersten Durchlauf wird der Zustand mit dem letzten protokollierten verglichen; Abweichungen werden als `unbekannt` eingetragen, außer das Gerät hat einen ioBroker-Log (`state`), den `statelog` mit echter Zeit nachträgt.
+- **Schalten** (`set_device`): lehnt „An“ für das gesperrte Gerät ab, solange das Failsafe ausgelöst hat (`Blocked`, HTTP 409). Danach 0,8 s warten und neu lesen.
+- **Pumpe** (`set_speed`): begrenzt auf `speed_min`/`speed_max`. Eine von außen veränderte Drehzahl (mehr als 1 % Abweichung, kein eigener Befehl, keine laufende Fütterung/Wasserwechsel) wird dem Pumpenplan gemeldet.
+- **Fütterung und Wasserwechsel-Modus:** setzen den Trigger-Datenpunkt; liefern `False`, wenn nichts zu tun war (läuft bereits bzw. läuft nicht).
+- **Ansichten:** `snapshot()` (Geräte, Pumpe, Fütterung, Wasserwechsel, Failsafe, Fehlerzustand), `events()` und `timeline()` fürs Protokoll.
+
+### 6.5 `schedules.py` und `pump_plan.py` – Zeitpläne
+**Reine Logik** (`schedules.py`): `is_active()`, `today_intervals()`, `next_change()` berechnen aus Plänen und lokaler Zeit den Soll-Zustand, die heutigen Fenster und den nächsten Schaltpunkt. Fenster über Mitternacht wirken auf den Folgetag, mehrere aktive Pläne eines Geräts werden vereinigt (ein Gerät ist an, wenn irgendein Fenster passt). Sonnenzeiten kommen aus `astral` (gecacht je Tag), ohne Standort oder bei Polartag/-nacht entfällt das Fenster.
+
+**Dienst** (`Scheduler`):
+- Gerätezeitpläne gelten nur für Geräte mit `schedulable: true` und mindestens einem aktiven Plan. Ohne aktiven Plan schaltet die App das Gerät nie von selbst.
+- `tick()` vergleicht Soll und Ist und schaltet bei Abweichung (Quelle `zeitplan`); ist der Ist-Zustand unbekannt, passiert nichts. So wird der Soll-Zustand nach Neustart, Stromausfall oder Verbindungsproblem wiederhergestellt.
+- **Übersteuern:** `note_change()` merkt ein manuelles Schalten (Quelle `app`, bei `external_overrides: true` auch `extern`). Die Übersteuerung endet, sobald sich der Soll-Zustand ändert (nächster Schaltpunkt).
+- **Pumpenplan** (`pump_plan.py`): `pump_percent()` sucht den zuletzt gültigen Schritt (bis zu 7 Tage zurück), `next_pump_change()` den nächsten, `day_curve()` liefert die Tageskurve fürs Diagramm. `tick_pump()` setzt die Drehzahl bei mehr als 1 % Abweichung; während Fütterung oder Wasserwechsel greift er nicht ein und stellt danach den Planwert wieder her. Übersteuerung wie bei Geräten.
+
+### 6.6 `failsafe.py` – Übertemperatur-Schutz
+Nur aktiv bei `failsafe.enabled` und wenn `failsafe.device` in `devices` existiert. Alle `interval_s` Sekunden wird die letzte Temperatur gelesen:
+- `temp ≥ max_temp` → ausgelöst (Grund `overtemp`).
+- Optional: kein Messwert oder älter als `off_if_no_data_min` → ausgelöst (Grund `no_data`).
+- Freigabe erst, wenn Messwerte vorliegen und `temp ≤ release_temp` (Hysterese).
+- Solange ausgelöst, wird das Gerät ausgeschaltet (Quelle `failsafe`, bei Misserfolg im nächsten Durchlauf erneut) und jedes „An“ aus App und Zeitplan wird abgelehnt.
+
+Der Schutz arbeitet nur, solange App, InfluxDB und ioBroker laufen, und ersetzt keinen Hardware-Schutz.
+
+### 6.7 `events.py` und `statelog.py` – Schaltprotokoll
+`EventStore` (Protokoll `write`, `states_before`, `query`) mit `InfluxEventStore` (Measurement `device_state`) und `MemoryEventStore` (Demo, vorbefüllt mit einer Woche). Auswertung: `build_intervals()` macht aus Ereignissen Ein-Intervalle, `split_by_day()` summiert Stunden je lokalem Kalendertag.
+
+`statelog.backfill()` liest für Geräte mit `state`-Messreihe die Zustandswechsel der letzten 14 Tage aus dem ioBroker-Log, reduziert wiederholte Werte auf echte Wechsel (`extract_transitions`) und schreibt jene mit Quelle `iobroker`, zu denen die App im Umkreis von 90 s kein eigenes Ereignis kennt. Lauf: 25 s nach dem Start, dann alle 6 Stunden.
+
+### 6.8 `power.py` – Stromverbrauch
+Verbraucher sind alle Geräte mit `power` oder `energy` sowie die Pumpe. Je Verbraucher:
+- **Leistung:** letzter Wert; älter als 10 Minuten (`STALE_POWER_S`) gilt als „keine Daten“.
+- **Energie:** aus dem Zähler. `difference(nonNegative: true)` bildet Tages- bzw. Stundensummen; Zählerrücksetzungen werden dadurch nicht als negativer Verbrauch gewertet. Einheit `Wh` wird mit 0,001 in kWh umgerechnet.
+- `overview()` (20 s Cache) liefert Leistung gesamt, Zeiträume heute/gestern/7 Tage/Monat (kWh und Kosten), Monatsprognose (Hochrechnung auf den Monat ab dem 2. Tag) und die Tageswerte der letzten 30 Tage. `history()` liefert Leistungsverläufe.
+
+### 6.9 `costs.py` – Kosten
+`electricity_data()` (120 s Cache, 400 Tage Historie) liefert kWh und Kosten je Tag und Gerät: bei festem Preis Tages-kWh × Preis, bei dynamischem Preis Stunden-kWh × Preis der Stunde. `water_daily()` rechnet Wasserwechsel in Liter (oder Prozent × Beckeninhalt) und bewertet sie mit dem Preis zum Zeitpunkt des Wechsels (Wasser + Abwasser, in €/m³). `summarize()` fasst einen Zeitraum zusammen, `overview()` liefert Monate und Summen. Nicht enthalten: Salz, Aufbereiter und andere Betriebskosten.
+
+### 6.10 `prices.py` – Preise
+Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt entweder der **feste Preis** aus der Konfiguration oder ein **dynamischer Preis** aus einem ioBroker-Datenpunkt (`price_sources`; Strom optional in ct/kWh). Der `PriceBook`:
+- übernimmt nur plausible Werte (0 bis `LIMITS`: Strom 10 €/kWh, Wasser/Abwasser 100 €/m³),
+- schreibt jede **Preisänderung** als Punkt in die InfluxDB (`price`), damit Kosten später mit dem damals gültigen Preis berechnet werden können,
+- liefert mit `steps()` den Preisverlauf; `price_at()` findet den zu einem Zeitpunkt gültigen Preis, mit dem festen Preis als Rückfall (vor Beginn der Aufzeichnung oder bei Ausfall).
+
+### 6.11 `water.py`, `api_water.py`, `salt.py` – Wasserwerte
+**Speicher:** `WaterStore` mit `InfluxWaterStore` (Measurement `water_values`, Tag `parameter`) und `MemoryWaterStore`.
+
+**Bewertung (`value_status`):** *ok* im Sollbereich; *warn* bis 25 % der Bereichsbreite daneben (bei Bereich ohne Breite, z. B. 0 mg/l, ein kleiner fester Spielraum; bei einseitigen Grenzen 10 % des Grenzwerts, mindestens 0,1); darüber *alarm*.
+
+**Erinnerung (`reminder`):** fällig = letzter Eintrag + Intervall. *Überfällig* nach Ablauf (oder wenn nie erfasst), *bald fällig* in den letzten 15 % des Intervalls (mindestens 1 Tag), sonst *ok*.
+
+**`/api/water/reminders`** vereint Messungen, Wasserwechsel und Wartung zu einer Liste (sortiert nach Dringlichkeit und Fälligkeit) und ergänzt Hinweise zu Werten außerhalb des Sollbereichs, sofern der letzte Wert höchstens 14 Tage alt ist.
+
+**Salzrechner (`salt.py`):**
+- *Einzelsalz:* Nach dem Wechsel liegt der Wert bei `mix = ((V − Vw)·ist + Vw·Leitung) / V`. Die fehlende Härte ist `V·(Ziel − ist) + Vw·(ist − Leitung)` (nie negativ), die Salzmenge `fehlend · m_ref / (V_ref · Δ_ref)`. Das Ergebnis enthält zusätzlich die Wirkung auf den jeweils anderen Wert (Salz hebt KH und GH gleichzeitig).
+- *Zwei Salze (`_combo`):* gesucht sind Mengen *x* (Salz 1) und *y* (Salz 2) mit `x·a_kh + y·b_kh = ΔKH` und `x·a_gh + y·b_gh = ΔGH` (a, b = °dH je Gramm im ganzen Becken). Das 2×2-System wird per Determinante gelöst. Sind beide Mengen nichtnegativ, ist die Lösung **exakt** (`exact: true`). Sonst, oder bei zu ähnlichen Salzen (Determinante ≈ 0), wird die beste nichtnegative Näherung mit kleinstem quadratischem Fehler in °dH gewählt (`exact: false`). Fehlende Eingaben werden als Liste `missing` gemeldet.
+- Fehlende KH/GH-Vorwerte ergänzt die API aus der letzten Messung.
+
+### 6.12 `notifier.py` und `push.py` – Benachrichtigungen
+**Notifier (jede Minute, nur mit mindestens einem Abonnement):** `gather()` ermittelt die aktuellen Meldungen mit Kategorie, Titel, Text und Ziel-Seite:
+
+| Schlüssel | Kategorie | Auslöser |
+|---|---|---|
+| `temp:stale` | `temperature` | Messwert älter als `stale_after_min` |
+| `temp:warn` / `temp:alarm` | `temperature` | außerhalb des Bereichs (bis / über `warn_margin`) |
+| `down:influx` | `connection` | InfluxDB länger als 10 Minuten nicht erreichbar |
+| `down:iobroker` | `connection` | ioBroker länger als 10 Minuten nicht erreichbar |
+| `failsafe` | `failsafe` | Sicherheitsabschaltung aktiv |
+| `wc:long` | `waterchange_mode` | Wasserwechsel-Modus länger als 2 Stunden aktiv |
+| `wv:<text>` | `water_values` | Wasserwert außerhalb des Sollbereichs |
+
+Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederholt, solange sie anhält. Verschwindet der Zustand, wird der Merker gelöscht; beim nächsten Auftreten wird sofort wieder gemeldet. Kategorien lassen sich einzeln abschalten.
+
+**Wartung (`maintenance_due`, Kategorie `reminders`):** Je Aufgabe einmal beim Voralarm („bald fällig“, Hinweis auf Materialbeschaffung) und einmal bei Überfälligkeit. Die Merker `notified_pre`/`notified_due` speichern die Fälligkeit, für die gemeldet wurde; nach „Erledigt“ verschiebt sich die Fälligkeit und die Meldungen sind wieder möglich.
+
+**Tägliche Übersicht (`digest`):** einmal täglich ab `reminder_time` (lokal) eine Sammelmeldung aller nicht-„ok“-Aufgaben.
+
+**Push (`push.py`):** Web Push mit VAPID. Das Schlüsselpaar wird beim ersten Bedarf erzeugt und in `settings` abgelegt. Als Absender dient `notifications.contact` (E-Mail oder https-Adresse). `send_all()` sendet an alle Abonnements (TTL 1 Stunde) und entfernt ungültige.
+
+### 6.13 `api_maintenance.py` – Wartung
+Zustand je Aufgabe über die Fälligkeitslogik von 6.11. Mit Voralarm gilt *bald fällig* ab `pre_alert_days` Tagen vor der Fälligkeit (statt der 15-%-Regel), *überfällig* nach Ablauf. Beim Anlegen kann der Zeitpunkt der letzten Erledigung angegeben werden. `reminder_items()` liefert die Aufgaben in der gleichen Form wie die Messwert-Erinnerungen (Art `maintenance`), damit Übersicht, Menü-Badge und Push einheitlich arbeiten.
+
+### 6.14 `config.py`, `auth.py`, `i18n.py`
+Siehe Abschnitte 5, 10 und 9.
+
+---
+
+## 7. REST-API
+
+Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Schema: `/api/openapi.json`. Alle Routen außer den öffentlichen verlangen `Authorization: Bearer <Token>` (entfällt bei `auth.mode: none`). Zeiten sind Millisekunden seit 1970 (UTC). Fehler kommen als `{"detail": "…"}` in der aktiven Sprache.
+
+### Öffentlich
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/auth/status` | Ob eine Anmeldung nötig ist, ob der Aufrufer angemeldet ist, App-Titel |
+| POST | `/auth/login` | `{pin}` → `{token}`; 401 bei falscher PIN, 429 bei Sperre |
+| GET | `/health` | Lebenszeichen |
+
+### Übersicht und Temperatur
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/dashboard` | Temperatur mit Status/Trend/Statistik, 24-h-Verlauf, Warnungen |
+| GET | `/temperature/history?range=6h\|24h\|7d\|30d\|90d` oder `?start=&end=` | Verlauf mit Statistik und Fensterbreite |
+
+### Steuerung und Protokoll
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/controls` | Zustand aller Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe |
+| POST | `/devices/{key}/state` | `{on}`; 404 unbekannt, 409 durch Failsafe gesperrt, 502 ioBroker |
+| POST | `/pump/speed` | `{percent}` 0–100 |
+| POST | `/feeding` | `{start}` |
+| POST | `/waterchange` | `{start}` |
+| GET | `/log/timeline?range=24h\|7d\|30d` | Zeitleiste, Laufzeiten |
+| GET | `/log/events?range=&device=&limit=` | Ereignisliste (limit 1–1000) |
+
+### Zeitpläne
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET / POST | `/schedules` | Gerätezeitpläne auflisten / anlegen |
+| PUT / DELETE | `/schedules/{id}` | ändern / löschen |
+| GET / POST | `/pump/schedules` | Pumpenpläne auflisten / anlegen |
+| PUT / DELETE | `/pump/schedules/{id}` | ändern / löschen |
+
+### Strom und Kosten
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/power/overview` | Leistung, Zeiträume, Prognose, Tageswerte |
+| GET | `/power/history?range=24h\|7d\|30d` | Leistungsverlauf |
+| GET | `/costs/overview` | Kosten je Zeitraum und Monat |
+| GET | `/costs/range?start=&end=` | Kosten eines Zeitraums (Datum, höchstens 399 Tage zurück) |
+
+### Wasser
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET / POST | `/water/parameters` | Parameter auflisten (mit letztem Wert, Status, Erinnerung) / anlegen |
+| PUT / DELETE | `/water/parameters/{key}` | ändern / löschen |
+| POST | `/water/values` | Messwerte eintragen |
+| PUT / DELETE | `/water/values/{key}/{t}` | Messwert korrigieren / löschen |
+| GET | `/water/values/{key}?range=30d\|90d\|1y\|all` | Verlauf eines Parameters |
+| GET | `/water/entries` | letzte Einträge |
+| GET / POST | `/water/changes` | Wasserwechsel auflisten / eintragen |
+| DELETE | `/water/changes/{id}` | löschen |
+| PUT | `/water/settings` | Intervall der Wasserwechsel-Erinnerung |
+| GET | `/water/reminders` | Fälligkeiten (Messung, Wasserwechsel, Wartung) und Hinweise |
+| POST | `/water/salt-calc` | Salzrechner; Eingabe Liter, optional KH/GH vorher und Ziele |
+
+### Wartung
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET / POST | `/maintenance` | Aufgaben auflisten / anlegen |
+| PUT / DELETE | `/maintenance/{id}` | ändern / löschen |
+| POST | `/maintenance/{id}/done` | als erledigt eintragen (`t` optional, `note`) |
+| DELETE | `/maintenance/{id}/log/{log_id}` | Erledigt-Eintrag löschen |
+
+### Benachrichtigungen
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/push/config` | öffentlicher VAPID-Schlüssel, Zahl der Abonnements, ob dieses Gerät abonniert hat, ob eine Kontaktadresse gesetzt ist |
+| POST | `/push/subscribe` | Abonnement speichern |
+| POST | `/push/unsubscribe` | Abonnement entfernen |
+| POST | `/push/test` | Testnachricht senden |
+
+### Einstellungen und System
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | `/settings` | alle Abschnitte, überschriebene Abschnitte, Abschnitte mit Neustart, Systeminfos |
+| PUT | `/settings/{section}` | Abschnitt speichern (`{value}`); Antwort enthält `restart_required` |
+| DELETE | `/settings/{section}` | auf `config.yaml` zurücksetzen |
+| POST | `/settings/test-state` | ioBroker-Datenpunkt lesen |
+| POST | `/settings/test-series` | InfluxDB-Messreihe prüfen |
+| POST | `/system/restart` | Dienst beenden, systemd startet ihn neu |
+
+### Fehlercodes
+`400` ungültige Eingabe (z. B. unbekannter Zeitraum), `422` verletzte Regel (z. B. Pumpenplan-Überschneidung), `401` nicht angemeldet bzw. PIN falsch, `404` nicht gefunden, `409` Sperre durch Failsafe, `429` zu viele Anmeldeversuche, `502` InfluxDB oder ioBroker nicht erreichbar.
+
+---
+
+## 8. Frontend
+
+Angular mit Standalone-Komponenten, Signals und lazy geladenen Routen; Diagramme mit ECharts; Das Layout passt sich an: ab 860 px Breite eine Seitenleiste links, darunter eine Navigationsleiste unten und die Umschalter für Sprache, Design und Abmelden fest oben rechts.
+
+### 8.1 Verzeichnisse (`frontend/src/app/`)
+
+| Ordner | Inhalt |
+|---|---|
+| `core/` | Dienste: `api.ts` (typisierte HTTP-Aufrufe), `session.ts` (Token, Guard, Interceptor, Theme), `connection.ts` (Erreichbarkeit), `controls.ts` (Gerätestatus, alle 5 s), `reminders.ts` (Fälligkeiten), `push.ts`, `i18n.ts`, `title.ts`, `format.ts` |
+| `pages/` | Seiten (siehe 8.2) und die Hülle `shell.ts` mit Navigation |
+| `ui/` | wiederverwendbare Bausteine: `tank-gauge`, `temp-chart`, `echart`, `device-list`, `power-now`, `pump-schedules` |
+| `i18n/` | Wörterbücher `de.ts`, `en.ts`, `index.ts` |
+
+### 8.2 Routen
+
+| Pfad | Seite |
+|---|---|
+| `/login` | PIN-Anmeldung |
+| `/` | Übersicht |
+| `/verlauf` | Temperaturverlauf |
+| `/steuerung` | Geräte, Pumpe, Fütterung |
+| `/zeitplaene` | Gerätezeitpläne und Pumpenplan |
+| `/strom`, `/strom/kosten` | Stromverbrauch, Kosten |
+| `/protokoll` | Schaltprotokoll |
+| `/wasser`, `/wasser/wechsel`, `/wasser/parameter` | Messwerte, Wasserwechsel mit Salzrechner, Parameter |
+| `/wartung` | Wartungsintervalle |
+| `/einstellungen` | Einstellungen |
+
+Alle Seiten außer dem Login liegen hinter einem `authGuard`. Unbekannte Pfade führen zur Übersicht.
+
+### 8.3 HTTP-Schicht
+Drei Interceptor: Anmelde-Token als `Authorization`-Header (bei 401 Abmeldung), Verbindungsüberwachung (Status 0 → Banner „Server nicht erreichbar“, ohne Extra-Polling) und `X-Lang` mit der gewählten Sprache. Das Token liegt in `localStorage`; ebenso Sprache und Design (Hell/Dunkel).
+
+### 8.4 PWA
+`manifest.webmanifest` und Icons machen die App installierbar; `sw.js` liefert die Offline-Hülle und zeigt Push-Nachrichten an (Klick öffnet die in der Nachricht genannte Seite). Service Worker und Push funktionieren nur über HTTPS oder `localhost`.
+
+### 8.5 Aktualisierung der Daten
+Der Gerätestatus wird alle 5 Sekunden abgefragt (solange eine Seite ihn nutzt), alle übrigen Daten beim Öffnen einer Seite bzw. nach Aktionen. Der Server verhindert zusätzliche Last durch kurze Caches (Strom 20 s, Kosten 120 s) und ein Lesen höchstens im Polling-Takt.
+
+---
+
+## 9. Mehrsprachigkeit
+
+Deutsch ist die Basissprache; Englisch ist mitgeliefert. Weitere Sprachen sind Dateien ohne Codeänderung (Anleitung in der README).
+
+**Frontend** (`core/i18n.ts`, `i18n/*.ts`): Wörterbücher mit Schlüsseln wie `bereich.name`. In Templates übersetzt `tr('schlüssel')`, in TypeScript `tl('schlüssel')`. Platzhalter: `{p0}` oder benannt; Mehrzahl: `{n, plural, one {# Tag} other {# Tage}}`. Datum und Zahlen formatieren `dtf()` und `locale()` mit `Intl`. Fehlende Schlüssel fallen auf Deutsch zurück. Erstwahl ist die Browsersprache; die Auswahl liegt in `localStorage`.
+
+**Backend** (`i18n.py`, `locales/<code>.py`): `_("Deutscher Text", n=3)`; der deutsche Text ist zugleich der Schlüssel, `MESSAGES = {"Deutscher Text": "translation"}` je Sprache. Die Sprachdateien werden automatisch gefunden. Die aktive Sprache gilt prozessweit: Das Frontend sendet sie bei jeder Anfrage (`X-Lang`), die Middleware setzt sie und speichert sie in `settings.language`, damit auch Push-Nachrichten und Hintergrundmeldungen in der zuletzt gewählten Sprache erscheinen. Das ist bewusst einfach gehalten, passend für einen Haushalt mit einer Sprache; zwei Geräte mit unterschiedlicher Sprache wechseln die Sprache der Hintergrundmeldungen gegenseitig.
+
+Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgaben), werden nicht übersetzt.
+
+---
+
+## 10. Sicherheit
+
+- **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
+- **Anmeldung (`auth.py`):** optionale PIN (`auth.mode: pin`). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz) in `AQUARIUM_PIN_HASH`; Vergleich mit `hmac.compare_digest`. Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Ablauf>.<HMAC-SHA256>`, signiert mit `AQUARIUM_SECRET_KEY` (Standardgültigkeit 90 Tage). Es gibt keine Sitzungstabelle; ein Wechsel des Secret Keys macht alle Token ungültig.
+- **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Der Zähler liegt im Speicher und wird beim Neustart geleert.
+- **Geheimnisse** (Influx-Token, ioBroker-Zugang, PIN-Hash, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
+- **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).
+- **Statische Dateien:** Pfade werden aufgelöst und müssen innerhalb des Frontend-Ordners liegen.
+- **Dienst:** läuft als eigener Benutzer `aquarium` (siehe `deploy/aquarium.service`).
+
+---
+
+## 11. Demo-Modus
+
+`app.demo: true` ersetzt alle externen Systeme durch Simulationen, ganz ohne InfluxDB und ioBroker:
+
+| Komponente | Demo-Variante |
+|---|---|
+| Datenbank | SQLite im Speicher (`:memory:`), Beispiel-Zeitplan „Täglich“ und Wasserwechsel der letzten Monate |
+| Temperatur | `DemoProvider` (Tagesgang und Heizzyklen) |
+| ioBroker | `DemoIoBroker` (Geräte `heater`, `filter`, `light`, `uvc`, Pumpe, Fütterung, Wasserwechsel) |
+| Schaltprotokoll | `MemoryEventStore` mit einer simulierten Woche |
+| Strom | `power.DemoProvider` |
+| Wasserwerte, Preise | `MemoryWaterStore`, `MemoryPriceStore`, dynamischer Strompreis `demo.price.electricity` |
+
+Die Demo-Daten sind deutsch beschriftet (Gerätenamen, Parameter, Zeitplan) und werden nicht übersetzt. Nach einem Neustart sind alle Änderungen weg.
+
+---
+
+## 12. Erweitern
+
+**Neues Gerät:** in `devices` (YAML oder Einstellungen) mit `switch_id` eintragen; optional `power`, `energy`, `state`, `schedulable`, `confirm_off`. Es erscheint automatisch in Steuerung, Strom und Protokoll.
+
+**Neuer Wasserparameter:** in der App unter „Parameter“ anlegen; der `key` entsteht aus dem Namen und bleibt fest.
+
+**Neue Einstellung:** Feld im passenden Pydantic-Modell in `config.py` ergänzen, falls ein neuer Abschnitt nötig ist in `SECTIONS` eintragen (zweites Tupel-Element: sofort wirksam ja/nein), in `pages/settings.ts` ein Formular ergänzen.
+
+**Neue Tabelle oder Spalte:** Modell in `db.py` ergänzen; neue Tabellen legt `create_all` an, neue Spalten bestehender Tabellen brauchen einen `ALTER TABLE`-Schritt in `_migrate()`.
+
+**Neue Seite:** Komponente in `pages/`, Route in `app.routes.ts` (mit Titel-Schlüssel), Menüeintrag in `shell.ts`, Texte in `i18n/de.ts` und `en.ts`, API-Aufrufe in `core/api.ts`, Router im Backend in `main.py` registrieren.
+
+**Neue Benachrichtigung:** in `Notifier.gather()` einen Eintrag mit Schlüssel, Kategorie, Titel, Text und Ziel ergänzen; eine neue Kategorie zusätzlich in `NotificationsCfg` und in den Einstellungen.
+
+**Entwicklung:** Backend `uvicorn app.main:app --reload` im Ordner `backend` mit `AQUARIUM_CONFIG=<yaml>` (für den Demo-Modus genügt `app: { demo: true }` und `auth: { mode: none }`); Frontend mit `npx ng build` im Ordner `frontend` bauen (Ausgabe `frontend/dist/aquarium/browser`).

@@ -73,9 +73,9 @@ class DeviceCfg(BaseModel):
     name: str
     switch_id: str
     confirm_off: bool = False  # Sicherheitsabfrage beim Ausschalten
-    schedulable: bool = False  # Zeitpläne möglich (Phase 4)
-    power: MeterCfg | None = None   # aktuelle Leistung in W (Phase 5)
-    energy: MeterCfg | None = None  # Energiezähler (Phase 5)
+    schedulable: bool = False  # Zeitpläne möglich
+    power: MeterCfg | None = None   # aktuelle Leistung in W
+    energy: MeterCfg | None = None  # Energiezähler
     state: MeterCfg | None = None   # von ioBroker geloggter Schaltzustand (füllt Lücken im Schaltprotokoll)
 
 

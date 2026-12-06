@@ -4,6 +4,8 @@ Web-App zum Überwachen und Steuern eines Aquariums im Heimnetz: Temperatur, Ste
 
 **Technik:** Python/FastAPI (Backend), Angular (Frontend, als PWA installierbar), InfluxDB v2 (Messwerte), SQLite (Zeitpläne, Wasserwechsel, Wartung), ioBroker-REST-API (Schalten der Shelly-Geräte). Ein Prozess, kein Docker, gedacht für einen Debian-LXC.
 
+Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Module, API) steht in der [Dokumentation](docs/DOKUMENTATION.md).
+
 ## Funktionen
 
 | Bereich | Inhalt |
@@ -155,6 +157,7 @@ Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api
 backend/    FastAPI (app/: config, auth, controls, schedules, pump_plan, power, costs, water, salt, push, notifier, api_*.py, i18n.py, locales/)
 frontend/   Angular (src/app/: core, ui, pages, i18n)
 config/     config.example.yaml, aquarium.env.example
+docs/       DOKUMENTATION.md
 deploy/     aquarium.service, install.sh
 scripts/    hash_pin.py, build_frontend.sh
 ```

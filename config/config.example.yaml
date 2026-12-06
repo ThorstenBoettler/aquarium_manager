@@ -27,7 +27,7 @@ influx:
     measurement: "shelly.0.SHSW-1#E8DB84D70427#1.ext.temperatureC1"   # Platzhalter: später durch den Aquarium-Sensor ersetzen
     field: value
     filter_tags: {}      # optional, z. B. { sensor: aquarium }
-  # Eigener Bucket für Wasserwerte, Strom und Schaltprotokoll (folgt in späteren Phasen)
+  # Eigener Bucket für Wasserwerte, Strom und Schaltprotokoll
   app_bucket: aquarium
 
 temperature_limits:
