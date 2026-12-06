@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ApiService, WaterEntry, WaterParam, WaterSeries, fmt } from '../core/api';
 import { ago, parseNum, remText, targetText, toLocalInput } from '../core/format';
 import { ReminderStore } from '../core/reminders';
-import { ThemeService } from '../core/session';
+import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
 
 const RANGES = [{ key: '30d', label: 'range.30d' }, { key: '90d', label: 'range.90d' }, { key: '1y', label: 'range.1y' }, { key: 'all', label: 'range.all' }];
@@ -17,11 +17,13 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
+    @if (session.canEdit()) {
     <div class="bar">
       <button class="btn" type="button" (click)="toggleForm()">{{ showForm() ? tr('water_values.schliessen') : tr('water_values.enter_values') }}</button>
     </div>
+    }
 
-    @if (showForm()) {
+    @if (showForm() && session.canEdit()) {
       <form class="card form" (ngSubmit)="save()">
         <h2>{{ tr('water_values.messwerte_eintragen') }}</h2>
         <label class="when">{{ tr('water_changes.zeitpunkt') }} <input type="datetime-local" name="when" [(ngModel)]="formTime" /></label>
@@ -87,6 +89,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
               } @else {
                 <span class="muted when">{{ dt(e.t) }}</span>
                 <b>{{ fmtN(e.value, p.decimals) }} {{ p.unit }}</b>
+                @if (session.canEdit()) {
                 <span class="acts">
                   <button type="button" class="link" (click)="startEdit(e, p)">{{ tr('water_values.aendern') }}</button>
                   @if (deleting() === e.t) {
@@ -95,6 +98,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
                     <button type="button" class="link" (click)="deleting.set(e.t)">{{ tr('schedules.loeschen') }}</button>
                   }
                 </span>
+                }
               }
             </li>
           }
@@ -149,6 +153,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
 export class WaterValues implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
+  session = inject(Session);
   private theme = inject(ThemeService);
   private reminderStore = inject(ReminderStore);
   ranges = RANGES;

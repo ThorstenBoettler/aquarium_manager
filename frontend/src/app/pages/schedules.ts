@@ -12,6 +12,7 @@ const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}
 
 interface Draft extends ScheduleDraft { id?: number }
 
+import { Session } from '../core/session';
 @Component({
   selector: 'app-schedules',
   imports: [FormsModule, NgTemplateOutlet, RouterLink, PumpSchedulesCard],
@@ -63,8 +64,9 @@ interface Draft extends ScheduleDraft { id?: number }
                     <span class="muted">{{ daysText(s.days) }} · {{ slotsText(s) }}</span>
                   </div>
                   <button type="button" role="switch" class="switch" [attr.aria-checked]="s.enabled" [attr.aria-label]="s.name + ' aktiv'"
-                          (click)="toggle(s)"><span class="knob"></span></button>
+                          [disabled]="!session.canEdit()" (click)="toggle(s)"><span class="knob"></span></button>
                 </div>
+                @if (session.canEdit()) {
                 <div class="actions">
                   <button type="button" class="link" (click)="edit(s)">{{ tr('schedules.bearbeiten') }}</button>
                   @if (deleting() === s.id) {
@@ -74,12 +76,14 @@ interface Draft extends ScheduleDraft { id?: number }
                     <button type="button" class="link" (click)="deleting.set(s.id)">{{ tr('schedules.loeschen') }}</button>
                   }
                 </div>
+                }
               }
             </li>
           }
         </ul>
 
-        @if (!draft()) {
+        @if (!session.canEdit()) {
+        } @else if (!draft()) {
           <button type="button" class="btn add" (click)="create(dev.key)">{{ tr('schedules.zeitplan_hinzufuegen') }}</button>
         } @else if (draft()?.id === undefined && draft()?.device === dev.key) {
           <ng-container *ngTemplateOutlet="editor" />
@@ -223,6 +227,7 @@ interface Draft extends ScheduleDraft { id?: number }
 export class SchedulesPage implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
+  session = inject(Session);
   devices = signal<ScheduleDevice[]>([]);
   loaded = signal(false);
   error = signal('');

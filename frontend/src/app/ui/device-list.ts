@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { dtf, locale, t, tl } from '../core/i18n';
 import { DeviceInfo } from '../core/api';
 import { ControlStore } from '../core/controls';
+import { Session } from '../core/session';
 
 const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 
@@ -27,7 +28,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
             } @else {
               <button type="button" role="switch" class="switch" [class.busy]="store.busy().has(d.key)"
                       [attr.aria-checked]="d.on === true" [attr.aria-label]="d.name"
-                      [disabled]="d.on === null || store.busy().has(d.key)" (click)="tap(d.key, d.on, d.confirm_off)">
+                      [disabled]="d.on === null || store.busy().has(d.key) || !session.canEdit()" (click)="tap(d.key, d.on, d.confirm_off)">
                 <span class="knob"></span>
               </button>
             }
@@ -62,6 +63,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
 export class DeviceList {
   protected readonly tr = t;
   store = inject(ControlStore);
+  session = inject(Session);
   confirming = signal<string | null>(null);
 
   tap(key: string, on: boolean | null, confirmOff: boolean) {

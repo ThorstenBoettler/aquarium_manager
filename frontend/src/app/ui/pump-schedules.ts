@@ -3,7 +3,7 @@ import { dtf, locale, t, tl } from '../core/i18n';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, PumpProfile, PumpProfileDraft, PumpSchedules, fmt } from '../core/api';
-import { ThemeService } from '../core/session';
+import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from './echart';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -48,8 +48,9 @@ interface Draft extends PumpProfileDraft { id?: number }
                       <strong>{{ p.name }}</strong>
                       <span class="muted">{{ daysText(p.days) }} · {{ stepsText(p) }}</span>
                     </div>
-                    <button type="button" role="switch" class="switch" [attr.aria-checked]="p.enabled" [attr.aria-label]="p.name + ' aktiv'" (click)="toggle(p)"><span class="knob"></span></button>
+                    <button type="button" role="switch" class="switch" [attr.aria-checked]="p.enabled" [attr.aria-label]="p.name + ' aktiv'" [disabled]="!session.canEdit()" (click)="toggle(p)"><span class="knob"></span></button>
                   </div>
+                  @if (session.canEdit()) {
                   <div class="actions">
                     <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button>
                     @if (deleting() === p.id) {
@@ -57,12 +58,14 @@ interface Draft extends PumpProfileDraft { id?: number }
                       <button type="button" class="link" (click)="deleting.set(null)">{{ tr('control.abbrechen') }}</button>
                     } @else { <button type="button" class="link" (click)="deleting.set(p.id)">{{ tr('schedules.loeschen') }}</button> }
                   </div>
+                  }
                 }
               </li>
             }
           </ul>
           @if (error()) { <p class="err" role="alert">{{ error() }}</p> }
-          @if (!draft()) {
+          @if (!session.canEdit()) {
+          } @else if (!draft()) {
             <button type="button" class="btn add" (click)="create()">{{ tr('pump_schedules.pumpenplan_hinzufuegen') }}</button>
           } @else if (draft()?.id === undefined) {
             <ng-container *ngTemplateOutlet="editor" />
@@ -142,6 +145,7 @@ interface Draft extends PumpProfileDraft { id?: number }
 export class PumpSchedulesCard implements OnInit {
   protected readonly tr = t;
   private api = inject(ApiService);
+  session = inject(Session);
   private theme = inject(ThemeService);
   private destroyRef = inject(DestroyRef);
   data = signal<PumpSchedules | null>(null);

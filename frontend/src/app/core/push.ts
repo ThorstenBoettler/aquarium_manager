@@ -82,7 +82,8 @@ export class PushService {
     this.busy.set(true);
     this.error.set('');
     try {
-      await firstValueFrom(this.api.pushTest());
+      const sub = await (await this.registration()).pushManager.getSubscription();
+      await firstValueFrom(this.api.pushTest(sub?.endpoint));  // nur an dieses Gerät
     } catch (e) {
       this.error.set((e as { error?: { detail?: string } }).error?.detail ?? tl('push.testnachricht_fehlgeschlagen'));
     } finally {

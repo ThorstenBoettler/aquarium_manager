@@ -33,9 +33,13 @@ import { Session, ThemeService } from '../core/session';
           <button type="button" (click)="theme.toggle()" [attr.aria-label]="theme.mode() === 'dark' ? tr('shell.light') : tr('shell.dark')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" /></svg>
           </button>
-          @if (session.authRequired()) {
-            <button type="button" (click)="logout()" [attr.aria-label]="tr('shell.abmelden')">
+          @if (session.user(); as u) {
+            <button type="button" (click)="logout()" [attr.aria-label]="tr('auth.abmelden_als', { u: u.username })" [title]="tr('auth.abmelden_als', { u: u.username })">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></svg>
+            </button>
+          } @else if (session.isGuest()) {
+            <button type="button" (click)="login()" [attr.aria-label]="tr('login.anmelden')" [title]="tr('login.anmelden')">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5M9 8l4 4-4 4M13 12H3" /></svg>
             </button>
           }
         </div>
@@ -116,6 +120,8 @@ export class Shell {
   constructor() { this.reminders.watch(this.destroyRef); }
 
   reload() { location.reload(); }
+
+  login() { this.router.navigateByUrl('/login'); }
 
   logout() {
     // Token serverseitig widerrufen; auch ohne Antwort (offline) lokal abmelden

@@ -52,7 +52,7 @@ export interface TimelineRow {
   daily: { date: string; hours: number }[];
 }
 export interface Timeline { start: number; end: number; devices: TimelineRow[] }
-export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string }
+export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string; user?: string | null; user_deleted?: boolean }
 export type TimeMode = 'fixed' | 'sunrise' | 'sunset';
 export interface Slot { start: string; end: string; start_mode: TimeMode; start_offset: number; end_mode: TimeMode; end_offset: number }
 export interface SunInfo { sunrise: string; sunset: string }
@@ -95,7 +95,7 @@ export interface WaterSeries {
   points: [number, number][]; stats: Stats | null;
 }
 export interface WaterEntry { key: string; name: string; t: number; value: number }
-export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null }
+export interface WaterChange { id: number; t: number; liters: number | null; percent: number | null; note: string; cost: number | null; user?: string | null; user_deleted?: boolean }
 export interface WaterChanges { volume_l: number | null; price_per_m3: number | null; interval_days: number; reminder: Reminder | null; changes: WaterChange[] }
 export interface ReminderItem {
   kind: 'measure' | 'water_change' | 'maintenance'; key: string; name: string; last: number | null; interval_days: number | null;
@@ -103,12 +103,18 @@ export interface ReminderItem {
 }
 export interface MaintenanceTask {
   id: number; name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last: number | null; due: number | null;
-  state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string }[];
+  state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string; user?: string | null; user_deleted?: boolean }[];
 }
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
 export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
-export interface AuthSessionInfo { id: number; user_agent: string; created: number; last_seen: number; expires: number; current: boolean }
-export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
+export interface AuthSessionInfo { id: number; user: string; user_agent: string; created: number; last_seen: number; expires: number; current: boolean }
+export type Role = 'viewer' | 'user' | 'admin';
+export interface Me { id: number; username: string; role: Role; must_change_password: boolean }
+export interface AuthStatus {
+  authenticated: boolean; user: Me | null; role: Role | null; guest_access: boolean; auth_required: boolean; title: string; version?: string;
+}
+export interface UserInfo { id: number; username: string; role: Role; active: boolean; must_change_password: boolean; created: number; last_login: number | null }
+export interface UserList { users: UserInfo[]; guest_access: boolean; roles: Role[]; min_password: number }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
 export const fmtEur = (n: number) => n.toLocaleString(locale(), { style: 'currency', currency: 'EUR' });
@@ -121,12 +127,25 @@ export class ApiService {
   title = signal('Aquarium');
 
   authStatus(): Observable<AuthStatus> { return this.http.get<AuthStatus>('/api/auth/status'); }
-  login(pin: string): Observable<{ token: string }> { return this.http.post<{ token: string }>('/api/auth/login', { pin }); }
+  login(username: string, password: string): Observable<{ token: string; user: Me }> {
+    return this.http.post<{ token: string; user: Me }>('/api/auth/login', { username, password });
+  }
+  changePassword(current: string, next: string): Observable<{ ok: boolean }> {
+    return this.http.post<{ ok: boolean }>('/api/auth/password', { current, new: next });
+  }
+  users(): Observable<UserList> { return this.http.get<UserList>('/api/users'); }
+  createUser(b: { username: string; password: string; role: Role }): Observable<UserInfo> { return this.http.post<UserInfo>('/api/users', b); }
+  updateUser(id: number, b: { role?: Role; active?: boolean }): Observable<UserInfo> { return this.http.put<UserInfo>(`/api/users/${id}`, b); }
+  resetUserPassword(id: number, password: string): Observable<UserInfo> { return this.http.post<UserInfo>(`/api/users/${id}/password`, { password }); }
+  deleteUser(id: number): Observable<{ ok: boolean }> { return this.http.delete<{ ok: boolean }>(`/api/users/${id}`); }
+  setGuestAccess(enabled: boolean): Observable<{ guest_access: boolean }> { return this.http.put<{ guest_access: boolean }>('/api/users/guest-access', { enabled }); }
   /** Widerruft das Token serverseitig; es wird ausdrücklich mitgegeben, weil die App es lokal gleich danach löscht. */
   logout(token: string): Observable<{ ok: boolean }> {
     return this.http.post<{ ok: boolean }>('/api/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } });
   }
-  authSessions(): Observable<AuthSessionInfo[]> { return this.http.get<AuthSessionInfo[]>('/api/auth/sessions'); }
+  authSessions(allUsers = false): Observable<AuthSessionInfo[]> {
+    return this.http.get<AuthSessionInfo[]>('/api/auth/sessions', { params: allUsers ? { all_users: 'true' } : {} });
+  }
   revokeSession(id: number): Observable<{ ok: boolean }> { return this.http.delete<{ ok: boolean }>(`/api/auth/sessions/${id}`); }
   revokeSessions(keepCurrent: boolean): Observable<{ revoked: number }> {
     return this.http.delete<{ revoked: number }>('/api/auth/sessions', { params: { keep_current: String(keepCurrent) } });
@@ -192,7 +211,7 @@ export class ApiService {
   }
   pushSubscribe(sub: { endpoint: string; keys: { p256dh: string; auth: string } }): Observable<unknown> { return this.http.post('/api/push/subscribe', sub); }
   pushUnsubscribe(endpoint: string): Observable<unknown> { return this.http.post('/api/push/unsubscribe', { endpoint }); }
-  pushTest(): Observable<{ sent: number }> { return this.http.post<{ sent: number }>('/api/push/test', {}); }
+  pushTest(endpoint?: string): Observable<{ sent: number }> { return this.http.post<{ sent: number }>('/api/push/test', { endpoint: endpoint ?? null }); }
   costsOverview(): Observable<CostsOverview> { return this.http.get<CostsOverview>('/api/costs/overview'); }
   costsRange(start: string, end: string): Observable<CostSummary> { return this.http.get<CostSummary>('/api/costs/range', { params: { start, end } }); }
   pumpSchedules(): Observable<PumpSchedules> { return this.http.get<PumpSchedules>('/api/pump/schedules'); }

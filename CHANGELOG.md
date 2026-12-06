@@ -2,6 +2,50 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.0.0] – unveröffentlicht
+
+### Neu: Benutzerverwaltung mit Rollen
+- **Anmeldung mit Benutzername und Passwort** statt gemeinsamer PIN. Passwörter mindestens 8 Zeichen, gespeichert
+  als scrypt-Hash; die Login-Sperre nach Fehlversuchen gilt wie bisher.
+- **Drei Rollen**, vom Server bei jeder Anfrage geprüft (die Oberfläche blendet nicht erlaubte Aktionen aus):
+  - **Viewer:** nur ansehen.
+  - **User:** zusätzlich schalten (Geräte, Pumpe, Fütterung, Wasserwechsel-Modus), Wasserwechsel eintragen,
+    Zeitpläne, Pumpenplan, Wasserwerte und Wartung anlegen und ändern, Aufgaben abhaken, Messwerte eintragen.
+  - **Admin:** alles, auch Einstellungen, Neustart und Benutzerverwaltung.
+- **Benutzerverwaltung** (Einstellungen → Benutzer, nur Admin): Konten anlegen, Rolle ändern, Passwort
+  zurücksetzen, deaktivieren (sofort abgemeldet, keine Anmeldung mehr) und löschen. Gelöschte Konten verlieren
+  Sitzungen und Push-Abos, bleiben in Protokollen mit dem Zusatz „gelöscht“ stehen, und ihr Name kann nicht neu
+  vergeben werden. Das eigene Konto und der letzte aktive Admin sind vor Herabstufen, Deaktivieren und Löschen
+  geschützt. Neue Konten und vom Admin zurückgesetzte Passwörter müssen bei der nächsten Anmeldung geändert werden.
+- **Gastzugang** (Schalter in der Benutzerverwaltung, Standard aus): ansehen ohne Anmeldung, Rechte wie Viewer.
+- **Konto** in den Einstellungen: eigene Rolle, Passwort ändern (meldet die anderen Geräte des Kontos ab), Abmelden.
+- **Angemeldete Geräte:** jeder sieht und verwaltet seine eigenen, Admins auf Wunsch die aller Benutzer.
+- **Push:** jede Rolle kann Benachrichtigungen für das eigene Gerät einschalten; die Testnachricht geht nur an
+  dieses Gerät. Was gemeldet wird, stellt der Admin ein.
+- **Protokoll mit Benutzer:** Schaltprotokoll (Feld `user` in `device_state`), Wasserwechsel und erledigte
+  Wartungsaufgaben speichern, wer es war.
+- Notfall-Zugang: `bash scripts/reset_password.sh admin` (als root im LXC) setzt ein neues Passwort;
+  mit `--admin` lässt sich auch ein neues Admin-Konto anlegen.
+
+### Geändert
+- `auth.mode` in der `config.yaml`: `users` (Standard; `pin` aus 1.x gilt genauso) oder `none`. `none` bedeutet
+  jetzt Gastzugang an, solange er in der App nicht umgeschaltet wurde: ansehen geht ohne Anmeldung, **schalten und
+  eintragen nur noch mit Konto**.
+- `AQUARIUM_PIN_HASH` und `scripts/hash_pin.py` entfallen (ein noch gesetzter PIN-Hash wird ignoriert, das Log
+  weist darauf hin).
+- Migration `0002`: Tabelle `users`, Sitzungen und Push-Abos gehören einem Benutzer, Spalte `user` an
+  Wasserwechseln und Wartungseinträgen.
+
+### Upgrade – bitte lesen
+- Wie immer: `git pull`, `bash scripts/build_frontend.sh`, `bash deploy/install.sh` (sichert die Datenbank vorher).
+- **Alle Geräte werden abgemeldet** und melden sich einmal neu an.
+- **Erste Anmeldung: Benutzer `admin`, Passwort `aquarium`.** Die App verlangt sofort ein eigenes Passwort; bis
+  dahin geht nichts anderes. Danach unter Einstellungen → Benutzer weitere Konten anlegen.
+- Wer bisher `auth.mode: none` nutzte: Ansehen geht weiter ohne Anmeldung, zum Schalten jetzt als `admin`
+  anmelden (oder Konten anlegen). Gastzugang lässt sich unter Einstellungen → Benutzer abschalten.
+- `AQUARIUM_PIN_HASH` kann aus `/etc/aquarium/aquarium.env` gelöscht werden.
+- Zurück auf 1.9.0: Sicherung aus `/var/lib/aquarium/backups/` (`aquarium-vor-migration-…db`) zurückkopieren.
+
 ## [1.9.0] – unveröffentlicht
 
 ### Geändert

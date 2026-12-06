@@ -15,6 +15,7 @@ const dt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-
 const dtShort: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit' }).format(d) };
 const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 
+import { userLabel } from '../core/user-label';
 @Component({
   selector: 'app-log',
   template: `
@@ -84,7 +85,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
           <li>
             <span class="when muted">{{ dt(e.t) }}</span>
             <span class="what"><b>{{ e.name }}</b> {{ verb(e) }}</span>
-            <span class="src" [title]="tr(src(e.source).hint)">{{ tr(src(e.source).label) }}</span>
+            <span class="src" [title]="tr(src(e.source).hint)">{{ tr(src(e.source).label) }}@if (e.user) { · {{ userLabel(e.user, e.user_deleted) }} }</span>
           </li>
         }
       </ul>
@@ -124,6 +125,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
 })
 export class LogPage implements OnInit {
   protected readonly tr = t;
+  protected readonly userLabel = userLabel;
   private api = inject(ApiService);
   ranges = RANGES;
   range = signal('24h');

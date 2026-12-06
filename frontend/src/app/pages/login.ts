@@ -1,13 +1,13 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../core/api';
 import { Session } from '../core/session';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <main>
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
@@ -16,11 +16,14 @@ import { Session } from '../core/session';
       </svg>
       <h1>{{ api.title() }}</h1>
       <form class="card" (ngSubmit)="submit()">
-        <label for="pin">{{ tr('login.pin_eingeben') }}</label>
-        <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password"
-               [(ngModel)]="pin" [disabled]="busy()" autofocus />
+        <label for="user">{{ tr('auth.benutzername') }}</label>
+        <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
+               [(ngModel)]="username" [disabled]="busy()" autofocus />
+        <label for="pw">{{ tr('auth.passwort') }}</label>
+        <input id="pw" name="password" type="password" autocomplete="current-password" [(ngModel)]="password" [disabled]="busy()" />
         @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-        <button class="btn" type="submit" [disabled]="busy() || !pin">{{ tr('login.anmelden') }}</button>
+        <button class="btn" type="submit" [disabled]="busy() || !username.trim() || !password">{{ tr('login.anmelden') }}</button>
+        @if (guest()) { <a class="guest" routerLink="/">{{ tr('auth.ohne_anmeldung_ansehen') }}</a> }
       </form>
     </main>
   `,
@@ -28,30 +31,45 @@ import { Session } from '../core/session';
     main { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; }
     .logo { width: 64px; color: var(--accent); }
     h1 { font-size: 2rem; margin-bottom: 8px; }
-    form { display: grid; gap: 14px; width: min(340px, 100%); }
-    label { font-weight: 500; }
-    input { background: transparent; border: 1px solid var(--card-edge); border-radius: 14px; padding: 14px 16px;
-      font-size: 1.4rem; letter-spacing: 0.3em; text-align: center; min-height: 52px; }
+    form { display: grid; gap: 10px; width: min(340px, 100%); }
+    label { font-weight: 500; margin-top: 4px; }
+    input { background: transparent; border: 1px solid var(--card-edge); border-radius: 14px; padding: 12px 16px;
+      font-size: 1.1rem; min-height: 50px; color: var(--text); }
+    .btn { margin-top: 8px; }
     .error { margin: 0; color: var(--alarm); font-size: 0.95rem; }
+    .guest { text-align: center; color: var(--accent); padding: 8px; }
   `,
 })
-export class Login {
+export class Login implements OnInit {
   protected readonly tr = t;
   api = inject(ApiService);
   private session = inject(Session);
   private router = inject(Router);
-  pin = '';
+  username = '';
+  password = '';
   busy = signal(false);
   error = signal('');
+  guest = signal(false);
+
+  ngOnInit() {
+    this.api.authStatus().subscribe({
+      next: (s) => { this.api.title.set(s.title); this.session.apply(s); this.guest.set(s.guest_access); },
+      error: () => undefined,
+    });
+  }
 
   submit() {
     this.busy.set(true);
     this.error.set('');
-    this.api.login(this.pin).subscribe({
-      next: ({ token }) => { this.session.setToken(token); this.router.navigateByUrl('/'); },
+    this.api.login(this.username.trim(), this.password).subscribe({
+      next: ({ token, user }) => {
+        this.session.setToken(token);
+        this.session.user.set(user);
+        this.router.navigateByUrl(user.must_change_password ? '/passwort' : '/');
+      },
       error: (e) => {
         this.busy.set(false);
-        this.pin = '';
+        this.password = '';
         this.error.set(e.error?.detail ?? tl('control.der_server_ist_nicht'));
       },
     });

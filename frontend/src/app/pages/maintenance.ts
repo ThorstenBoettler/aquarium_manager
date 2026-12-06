@@ -2,12 +2,14 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, MaintenanceTask } from '../core/api';
 import { remText, parseNum, toLocalInput } from '../core/format';
+import { userLabel } from '../core/user-label';
 import { ReminderStore } from '../core/reminders';
 import { dtf, t, tl } from '../core/i18n';
 
 interface Form { id?: number; name: string; interval: string; pre: string; note: string; enabled: boolean; lastDone: string }
 const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
 
+import { Session } from '../core/session';
 @Component({
   selector: 'app-maintenance',
   imports: [FormsModule],
@@ -22,11 +24,13 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
           <div class="txt">
             <strong>{{ x.name }}</strong>
             <span class="status">{{ statusText(x) }}</span>
-            <span class="muted small">{{ tr('mt.interval_last', { n: x.interval_days, last: x.last ? dt.format(x.last) : tr('mt.never') }) }}@if (x.pre_alert_days) { · {{ tr('mt.pre_info', { n: x.pre_alert_days }) }} }@if (x.note) { · {{ x.note }} }</span>
+            <span class="muted small">{{ tr('mt.interval_last', { n: x.interval_days, last: x.last ? dt.format(x.last) : tr('mt.never') }) }}@if (x.pre_alert_days) { · {{ tr('mt.pre_info', { n: x.pre_alert_days }) }} }@if (x.log[0]?.user) { · {{ tr('auth.von', { u: userLabel(x.log[0].user, x.log[0].user_deleted) }) }} }@if (x.note) { · {{ x.note }} }</span>
           </div>
           <div class="actions">
-            @if (x.enabled) { <button class="btn" type="button" (click)="done(x)">{{ tr('mt.done') }}</button> }
-            <button class="link" type="button" (click)="edit(x)">{{ tr('schedules.bearbeiten') }}</button>
+            @if (session.canEdit()) {
+              @if (x.enabled) { <button class="btn" type="button" (click)="done(x)">{{ tr('mt.done') }}</button> }
+              <button class="link" type="button" (click)="edit(x)">{{ tr('schedules.bearbeiten') }}</button>
+            }
           </div>
         </div>
         @if (form()?.id === x.id) {
@@ -51,7 +55,7 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
                 <div class="log">
                   <strong class="small">{{ tr('mt.history') }}</strong>
                   @for (e of x.log; track e.id) {
-                    <div class="logrow"><span>{{ dt.format(e.t) }}@if (e.note) { · {{ e.note }} }</span>
+                    <div class="logrow"><span>{{ dt.format(e.t) }}@if (e.user) { · {{ userLabel(e.user, e.user_deleted) }} }@if (e.note) { · {{ e.note }} }</span>
                       <button type="button" class="link danger" (click)="removeLog(x, e.id)">{{ tr('schedules.loeschen') }}</button></div>
                   }
                 </div>
@@ -64,7 +68,8 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
       @if (!loading()) { <p class="muted">{{ tr('mt.empty') }}</p> }
     }
 
-    @if (!form()) {
+    @if (!session.canEdit()) {
+    } @else if (!form()) {
       <button class="btn add" type="button" (click)="create()">{{ tr('mt.add') }}</button>
     } @else if (!form()?.id) {
       @if (form(); as f) {
@@ -112,8 +117,10 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
 })
 export class MaintenancePage implements OnInit {
   protected readonly tr = t;
+  protected readonly userLabel = userLabel;
   protected readonly dt = dt;
   private api = inject(ApiService);
+  session = inject(Session);
   private reminderStore = inject(ReminderStore);
   tasks = signal<MaintenanceTask[]>([]);
   form = signal<Form | null>(null);
