@@ -44,7 +44,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 
 Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich danach unter **Einstellungen** ändern.
 
-**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. Wer per `git pull` aktualisiert, muss vorher `scripts/build_frontend.sh` ausführen; `install.sh` bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank wird beim Start automatisch ergänzt.
+**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. Wer per `git pull` aktualisiert, muss vorher `scripts/build_frontend.sh` ausführen; `install.sh` bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank migriert die App beim Start automatisch (Alembic). Vorher sichert `install.sh` sie nach `/var/lib/aquarium/backups/`, und die App legt vor jeder Migration eine weitere Sicherung dort ab.
 
 **Ausprobieren ohne InfluxDB und ioBroker (Demo):**
 ```bash

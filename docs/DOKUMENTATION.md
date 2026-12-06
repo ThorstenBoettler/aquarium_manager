@@ -36,7 +36,7 @@ Die Aquarium-App überwacht und steuert ein Aquarium im Heimnetz. Sie liest Mess
 | Schicht | Technik |
 |---|---|
 | Backend | Python 3.11+, FastAPI, uvicorn, Pydantic v2 |
-| Datenbank | SQLite über SQLAlchemy 2 |
+| Datenbank | SQLite über SQLAlchemy 2, Migrationen mit Alembic |
 | Zeitreihen | InfluxDB v2 (`influxdb-client`, Flux) |
 | Geräte | ioBroker REST-API (`httpx`, Port 8093) |
 | Zeitpläne | `astral` (Sonnenauf-/-untergang), `zoneinfo` |
@@ -132,7 +132,7 @@ Ein Webpush-Dienst des Browsers (FCM, Mozilla, Apple) wird nur für ausgehende B
 Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_active`) hat keine Ein-/Ausgabe und ist dadurch einzeln testbar.
 
 ### 3.3 Ablauf beim Start (`lifespan` in `main.py`)
-1. `init_db()`: Tabellen anlegen, einfache Migrationen, Standard-Parameter einspielen.
+1. `init_db()`: ausstehende Alembic-Migrationen anwenden (vorher Sicherung), Standard-Parameter einspielen.
 2. Gespeicherte Sprache laden.
 3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
 4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, bei aktivem Failsafe zusätzlich der Failsafe.
@@ -242,7 +242,18 @@ auth_sessions      login_failures
 `section` (PK), `value` (JSON). Wird von `config.py` direkt per `sqlite3` gelesen und geschrieben (nicht über SQLAlchemy), weil die Konfiguration vor der Datenbank-Initialisierung gebraucht wird.
 
 #### Migration
-`_migrate()` ergänzt fehlende Spalten per `ALTER TABLE` (z. B. `water_parameters.target_value`, Sonnenmodus der Slots, Voralarm-Spalten der Wartung). Neue Tabellen legt `create_all` an. `_apply_defaults()` spielt die Standard-Parameter ein; unveränderte Parameter aus älteren Standardwerten werden aktualisiert, selbst gelöschte nicht zurückgeholt.
+Das Schema wird mit **Alembic** gepflegt (`backend/app/migrations`, Revisionen in `versions/`). `init_db()` ruft beim Start `migrate.upgrade()` auf:
+
+- Steht die Datenbank schon auf der neuesten Revision, passiert nichts.
+- Sonst sichert die App eine vorhandene Datenbank per SQLite-Backup-API nach `backups/aquarium-vor-migration-<Zeit>.db` (neben der Datenbank, die letzten 5 bleiben) und wendet die Migrationen an. Dabei sind die Fremdschlüssel abgeschaltet, damit ein Neuaufbau einer Tabelle (Batch-Modus, `render_as_batch`) keine abhängigen Zeilen per `ON DELETE CASCADE` löscht; danach prüft `PRAGMA foreign_key_check`.
+- **Baseline `0001`** entspricht dem Schema von v1.8.4 und arbeitet idempotent: Auf einer leeren Datenbank legt sie alles an, auf einer Datenbank von vor Alembic (bis v1.8.4, ohne `alembic_version`) nur, was fehlt (Tabellen wie `auth_sessions`/`login_failures`, früher per `ALTER TABLE` ergänzte Spalten, Indizes). Danach steht die Datenbank auf `0001`.
+- `config_overrides` legt die Baseline mit an; Autogenerate ignoriert sie (`include_object` in `env.py`), weil sie nicht über SQLAlchemy läuft.
+
+Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && alembic revision --autogenerate -m "…"` (Datenbank aus `AQUARIUM_CONFIG` bzw. `sqlalchemy.url` in `alembic.ini`), Skript prüfen; Änderungen an bestehenden Tabellen gehören in `op.batch_alter_table`. `alembic check` meldet, ob Modelle und Migrationen auseinanderlaufen. Im Betrieb: `python -m app.migrate status` bzw. `upgrade`.
+
+`tests/test_migrations.py` prüft neue Datenbanken und Schema-Abzüge alter Stände (`tests/legacy_schemas`: früher Stand, v1.7.2, v1.8.4) auf Gleichstand mit den Modellen und auf erhaltene Daten.
+
+`_apply_defaults()` spielt die Standard-Parameter ein; unveränderte Parameter aus älteren Standardwerten werden aktualisiert, selbst gelöschte nicht zurückgeholt.
 
 ### 4.2 InfluxDB
 
