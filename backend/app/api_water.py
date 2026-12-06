@@ -16,7 +16,7 @@ from . import auth
 from .config import get_config
 from .db import WaterChange, WaterParameter, get_setting, session, set_setting
 from .costs import water_price_per_m3
-from .water import get_store, reminder, value_status
+from .water import get_store, reminder, trend, value_status
 
 log = logging.getLogger("aquarium.water")
 router = APIRouter(prefix="/api/water", dependencies=[Depends(auth.guard())])
@@ -66,13 +66,19 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:40] or "wert"
 
 
-def _param_out(p: WaterParameter, last: tuple[int, float] | None) -> dict:
+SPARK_DAYS = 90  # Verlauf in der Übersicht und Grundlage für den Trend
+
+
+def _param_out(p: WaterParameter, last: tuple[int, float] | None, hist: list[tuple[int, float]] | None = None) -> dict:
+    hist = hist or []
     return {
         "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value,
         "target_min": p.target_min, "target_max": p.target_max, "interval_days": p.interval_days, "enabled": p.enabled,
         "last": {"t": last[0], "value": last[1]} if last else None,
         "status": value_status(last[1], p.target_min, p.target_max) if last else "none",
         "reminder": reminder(last[0] if last else None, p.interval_days) if p.enabled else None,
+        "trend": trend(hist, p.target_min, p.target_max, p.target_value, p.decimals),
+        "spark": [[t, v] for t, v in hist],
     }
 
 
@@ -89,7 +95,13 @@ async def parameters():
     except Exception:  # noqa: BLE001 - Parameter bleiben bearbeitbar, auch wenn die Influx fehlt
         log.exception("Letzte Wasserwerte nicht lesbar")
         latest = {}
-    return [_param_out(p, latest.get(p.key)) for p in params]
+    now = datetime.now(timezone.utc)
+    try:
+        hist = await asyncio.to_thread(get_store().series_all, now - timedelta(days=SPARK_DAYS), now)
+    except Exception:  # noqa: BLE001
+        log.exception("Verlauf der Wasserwerte nicht lesbar")
+        hist = {}
+    return [_param_out(p, latest.get(p.key), hist.get(p.key)) for p in params]
 
 
 @router.post("/parameters", status_code=201)
@@ -188,8 +200,7 @@ async def values(key: str, range: str = "90d"):
     vals = [v for _, v in pts]
     p = params[key]
     return {
-        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value,
-        "target_value": p.target_value, "target_min": p.target_min, "target_max": p.target_max,
+        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value, "target_min": p.target_min, "target_max": p.target_max,
         "points": [[t, v] for t, v in pts],
         "stats": {"min": min(vals), "max": max(vals), "avg": sum(vals) / len(vals)} if vals else None,
     }

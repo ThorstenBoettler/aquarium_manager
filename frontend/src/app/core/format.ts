@@ -1,4 +1,4 @@
-import { Reminder, WaterParam, fmt } from './api';
+import { Reminder, WaterParam, WaterTrend, fmt } from './api';
 import { tl } from './i18n';
 
 export const DAY = 86_400_000;
@@ -42,6 +42,26 @@ export function targetText(p: Pick<WaterParam, 'decimals' | 'target_value' | 'ta
     : hi !== null ? tl('format.up_to', { v: f(hi) }) : lo !== null ? tl('format.from', { v: f(lo) }) : '';
   if (tv !== null) return tl('format.target', { v: f(tv) }) + (range && range !== f(tv) ? ` (${range})` : '');
   return range ? tl('format.range', { v: range }) : '';
+}
+
+export const TREND_ARROW: Record<WaterTrend['direction'], string> = { up: '↗', down: '↘', stable: '→' };
+
+/** "steigend", "fallend", "stabil". */
+export const trendLabel = (tr: WaterTrend) => tl('trend.' + tr.direction);
+
+/** Z. B. "+2 mg/l pro Woche" (leer bei stabil). */
+export function trendRate(tr: WaterTrend, p: Pick<WaterParam, 'decimals' | 'unit'>): string {
+  if (tr.direction === 'stable') return '';
+  const v = fmt(Math.abs(tr.per_week), p.decimals + (Math.abs(tr.per_week) < 10 ** -p.decimals ? 1 : 0));
+  return tl('trend.per_week', { v: (tr.per_week > 0 ? '+' : '−') + v, unit: p.unit ? ' ' + p.unit : '' });
+}
+
+/** Hinweis, wann der Sollbereich voraussichtlich verlassen wird. */
+export function crossText(tr: WaterTrend, p: Pick<WaterParam, 'decimals' | 'unit'>): string {
+  if (!tr.cross) return '';
+  const bound = fmt(tr.cross.bound, p.decimals) + (p.unit ? ' ' + p.unit : '');
+  const n = Math.ceil((tr.cross.t - Date.now()) / DAY);
+  return n <= 0 ? tl('trend.cross_past', { v: bound }) : tl('trend.cross_in', { v: bound, n });
 }
 
 /** Kurzer Gerätename aus dem User-Agent, z. B. "Chrome · Android". */

@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.4.0] – unveröffentlicht
+
+### Neu: Verlauf und Trend bei den Wasserwerten
+- Jede Kachel unter **Wasser > Werte** zeigt jetzt einen Mini-Verlauf der letzten 90 Tage (mit Sollbereich als Band)
+  und einen **Trendpfeil**: ↗ steigend, ↘ fallend, → stabil.
+- Der Trend wird per linearer Regression aus den letzten Messungen berechnet (höchstens 8 aus den letzten 60 Tagen,
+  mindestens 3 über eine Woche). „Stabil“ heißt: in 4 Wochen weniger als 15 % der Sollbereichsbreite Änderung
+  (ohne Bereich: der halbe Wert als Maßstab).
+- Rot markiert ist ein Trend, der vom Ziel wegführt **und** schon außerhalb liegt oder den Sollbereich voraussichtlich
+  innerhalb von 60 Tagen verlässt; grün einer, der zurück Richtung Ziel geht.
+- Im Diagramm des gewählten Parameters: gestrichelte Trendlinie, gepunktete Prognose bis zur Grenze und darüber
+  „+0,6 mg/l pro Woche · Erreicht 20 mg/l voraussichtlich in 54 Tagen“.
+- Auf dem Handy zwei Kacheln nebeneinander und ein etwas niedrigeres Diagramm.
+
+### Behoben
+- Sollbereich (Band) und Zielwert-Linie wurden in den Diagrammen nicht gezeichnet (Wasserwerte und Temperaturverlauf),
+  weil die nötigen ECharts-Bausteine fehlten.
+
 ## [2.3.0] – unveröffentlicht
 
 ### Neu: Sicherung und Wiederherstellung in den Einstellungen
