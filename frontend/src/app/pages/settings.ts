@@ -8,6 +8,7 @@ import { ApiService, AuthSessionInfo, SettingsResponse } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
+import { APP_VERSION } from '../core/version';
 
 interface DevRow {
   key: string; isNew: boolean; name: string; switch_id: string; confirm_off: boolean; schedulable: boolean;
@@ -304,9 +305,13 @@ const meter = (orig: any, measurement: string, unit?: string) => {
 
       <!-- ------------------------------------------------------ System -->
       <section class="card">
-        <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }}</span></button>
+        <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }} · {{ tr('settings.version') }} {{ appVersion }}</span></button>
         @if (open() === 'system') {
+          @if (d.info.version !== appVersion) {
+            <p class="warnbox" role="alert">{{ tr('settings.version_passt_nicht', {p0: appVersion, p1: d.info.version ?? '?'}) }}</p>
+          }
           <dl class="info">
+            <dt>{{ tr('settings.version') }}</dt><dd>{{ d.info.version ?? '?' }}@if (d.info.version !== appVersion) { · {{ tr('settings.oberflaeche_version', {p0: appVersion}) }} }</dd>
             <dt>{{ tr('settings.influxdb') }}</dt><dd>{{ tr('settings.org_bucket', {p0: (d.info.influx_url), p1: (d.info.influx_org), p2: (d.info.app_bucket)}) }}</dd>
             <dt>{{ tr('settings.iobroker') }}</dt><dd>{{ d.info.iobroker_url }}</dd>
             <dt>{{ tr('settings.anmeldung') }}</dt><dd>{{ d.info.auth_mode === 'pin' ? 'PIN' : 'keine' }}</dd>
@@ -384,6 +389,7 @@ export class SettingsPage implements OnInit {
   private session = inject(Session);
   private router = inject(Router);
   protected readonly deviceName = deviceName;
+  protected readonly appVersion = APP_VERSION;
   sessions = signal<AuthSessionInfo[]>([]);
   sessBusy = signal(false);
   sessMsg = signal('');

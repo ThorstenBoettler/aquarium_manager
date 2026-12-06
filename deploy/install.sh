@@ -8,6 +8,23 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$SRC/frontend/dist/aquarium/browser/index.html" ] || {
   echo "Frontend-Build fehlt (frontend/dist). Zuerst scripts/build_frontend.sh ausführen."; exit 1; }
 
+# Veralteter Build? (z. B. nach git pull ohne neuen Frontend-Build). Überspringen: AQUARIUM_SKIP_BUILD_CHECK=1
+if [ "${AQUARIUM_SKIP_BUILD_CHECK:-0}" != 1 ]; then
+  NEWER="$(find "$SRC/frontend/src" "$SRC/frontend/public" "$SRC/frontend/package.json" -type f \
+           -newer "$SRC/frontend/dist/aquarium/browser/index.html" 2>/dev/null | head -n 5)"
+  if [ -n "$NEWER" ]; then
+    echo "WARNUNG: Der Frontend-Build ist älter als der Quellcode, z. B.:"
+    echo "$NEWER" | sed "s|^$SRC/|  |"
+    echo "Ohne neuen Build läuft die alte Oberfläche. Zuerst scripts/build_frontend.sh ausführen."
+    if [ -t 0 ]; then
+      read -r -p "Trotzdem mit dem alten Build installieren? [j/N] " answer
+      case "$answer" in j|J|y|Y) ;; *) echo "Abgebrochen."; exit 1 ;; esac
+    else
+      echo "Abgebrochen. Erzwingen mit AQUARIUM_SKIP_BUILD_CHECK=1."; exit 1
+    fi
+  fi
+fi
+
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv rsync
 

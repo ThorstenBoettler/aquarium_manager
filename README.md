@@ -44,7 +44,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 
 Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich danach unter **Einstellungen** ändern.
 
-**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank wird beim Start automatisch ergänzt.
+**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. Wer per `git pull` aktualisiert, muss vorher `scripts/build_frontend.sh` ausführen; `install.sh` bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank wird beim Start automatisch ergänzt.
 
 **Ausprobieren ohne InfluxDB und ioBroker (Demo):**
 ```bash
@@ -151,7 +151,7 @@ cd frontend && npm ci && npx ng test --watch=false
 
 ## Release
 
-Änderungen stehen in `CHANGELOG.md`. Ein neues Release entsteht durch einen Tag `vX.Y.Z` auf `master`: Die Action
+Änderungen stehen in `CHANGELOG.md`. Die Versionsnummer steht in `CHANGELOG.md`, `frontend/package.json` und `backend/app/__init__.py` (ein Test prüft den Gleichstand). Ein neues Release entsteht durch einen Tag `vX.Y.Z` auf `master`: Die Action
 „Release“ führt die Tests aus, baut das Frontend und hängt `aquarium-app-vX.Y.Z.zip` (inkl. `frontend/dist`, direkt mit
 `deploy/install.sh` installierbar) an das GitHub-Release.
 
