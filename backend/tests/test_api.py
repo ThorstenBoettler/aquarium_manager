@@ -148,3 +148,20 @@ def test_sprache_ueber_header(client_factory):
     c = _users_client(client_factory)
     assert c.get("/api/dashboard", headers={"X-Lang": "de"}).json()["detail"] == "Nicht angemeldet"
     assert c.get("/api/dashboard", headers={"X-Lang": "en"}).json()["detail"] != "Nicht angemeldet"
+
+
+
+@pytest.mark.parametrize(("env", "expected"), [
+    ({}, False),
+    ({"INVOCATION_ID": "abc"}, True),          # systemd
+    ({"AQUARIUM_SUPERVISED": "1"}, True),      # Docker-Image
+    ({"AQUARIUM_SUPERVISED": "0"}, False),
+])
+def test_neustart_ueberwacht(monkeypatch, env, expected):
+    from app.api_settings import _supervised
+
+    for var in ("INVOCATION_ID", "AQUARIUM_SUPERVISED"):
+        monkeypatch.delenv(var, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    assert _supervised() is expected

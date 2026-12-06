@@ -2,16 +2,22 @@ name: Release
 
 # Ein Tag "vX.Y.Z" startet die Tests, baut das Frontend und hängt das Installationspaket
 # (aquarium-app-vX.Y.Z.zip, wie bisher inkl. frontend/dist) an das GitHub-Release.
+# Zusätzlich wird das Docker-Image gebaut und in der GitHub Container Registry veröffentlicht (docker.yml).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   tests:
     uses: ./.github/workflows/tests.yml
+
+  docker:
+    needs: tests
+    uses: ./.github/workflows/docker.yml
 
   package:
     needs: tests
@@ -31,7 +37,8 @@ jobs:
       - name: Paket schnüren
         run: |
           name="aquarium-app-${GITHUB_REF_NAME}.zip"
-          zip -qr "$name" README.md backend config deploy docs scripts frontend \
+          zip -qr "$name" README.md CHANGELOG.md backend config deploy docs scripts frontend \
+            Dockerfile .dockerignore docker docker-compose.yml \
             -x 'backend/tests/*' 'backend/pytest.ini' 'backend/requirements-dev.txt' '*/__pycache__/*' \
                'frontend/node_modules/*' 'frontend/.angular/*' 'frontend/src/**/*.spec.ts'
           echo "ZIP=$name" >> "$GITHUB_ENV"

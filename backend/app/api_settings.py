@@ -67,6 +67,11 @@ def _apply_hot(section: str) -> bool:
     return not hot
 
 
+def _supervised() -> bool:
+    """Startet jemand die App nach dem Beenden neu? systemd setzt INVOCATION_ID, das Docker-Image AQUARIUM_SUPERVISED=1."""
+    return bool(os.environ.get("INVOCATION_ID")) or os.environ.get("AQUARIUM_SUPERVISED", "").strip().lower() in ("1", "true", "yes")
+
+
 @router.get("/settings")
 def get_settings():
     cfg = get_config()
@@ -78,7 +83,7 @@ def get_settings():
             "influx_url": cfg.influx.url, "influx_org": cfg.influx.org, "app_bucket": cfg.influx.app_bucket,
             "iobroker_url": cfg.iobroker.url, "auth_mode": cfg.auth.mode, "timezone": cfg.app.timezone,
             "db_path": cfg.app.db_path, "config_file": str(_yaml_path()), "demo": cfg.app.demo,
-            "supervised": bool(os.environ.get("INVOCATION_ID")),
+            "supervised": _supervised(),
             "version": __version__,
         },
     }
@@ -142,10 +147,10 @@ async def test_series(body: SeriesTest):
 
 @router.post("/system/restart")
 async def restart():
-    """Beendet den Dienst; systemd (Restart=always) startet ihn neu."""
+    """Beendet den Dienst; systemd (Restart=always) bzw. Docker (restart: unless-stopped) startet ihn neu."""
     cfg = get_config()
     if cfg.app.demo:
         return {"ok": True, "restarting": False, "note": "Demo-Modus: kein Neustart"}
     log.warning("Neustart angefordert")
     asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
-    return {"ok": True, "restarting": True, "supervised": bool(os.environ.get("INVOCATION_ID"))}
+    return {"ok": True, "restarting": True, "supervised": _supervised()}

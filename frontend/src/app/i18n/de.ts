@@ -277,7 +277,7 @@ export const de: Record<string, string> = {
   'settings.verbindungsdaten_urls_org_anmeldung': "Verbindungsdaten (URLs, Org, Anmeldung) und Zugangsdaten (Tokens, PIN) stehen bewusst nur in",
   'settings.aquarium_env': "aquarium.env",
   'settings.und_werden_dort_geaendert': "und werden dort geändert.",
-  'settings.die_app_laeuft_nicht': "Die App läuft nicht unter systemd. Ein Neustart über diese Seite beendet sie nur; dann muss sie von Hand wieder gestartet werden.",
+  'settings.die_app_laeuft_nicht': "Die App läuft weder unter systemd noch im Docker-Image. Ein Neustart über diese Seite beendet sie nur; dann muss sie von Hand wieder gestartet werden.",
   'settings.app_neu_starten': "App neu starten",
   'settings.auf_config_yaml_zuruecksetzen': "Auf config.yaml zurücksetzen",
   'settings.leer_fester_preis_von': "leer = fester Preis von oben",

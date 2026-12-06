@@ -42,7 +42,7 @@ Die Aquarium-App überwacht und steuert ein Aquarium im Heimnetz. Sie liest Mess
 | Zeitpläne | `astral` (Sonnenauf-/-untergang), `zoneinfo` |
 | Push | `pywebpush` (Web Push mit VAPID) |
 | Frontend | Angular (Standalone-Komponenten, Signals), ECharts, PWA mit Service Worker |
-| Betrieb | systemd, Debian-LXC |
+| Betrieb | systemd, Debian-LXC, oder Docker-Image (ab 2.1.0) |
 
 ---
 
@@ -299,6 +299,14 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 | `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
 | `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token (mind. 32 Zeichen). `install.sh` trägt ihn ein, wenn er fehlt; fehlt er trotzdem, erzeugt die App einen und speichert ihn in `secret_key` neben der Datenbank |
 
+Weitere Umgebungsvariablen für den Betrieb (ab 2.1.0, vor allem für Docker; ohne sie gilt alles wie bisher):
+
+| Variable | Bedeutung |
+|---|---|
+| `AQUARIUM_DB_PATH` | Pfad der SQLite-Datenbank, hat Vorrang vor `app.db_path` (auch im Demo-Modus) |
+| `AQUARIUM_FRONTEND_DIR` | Ordner des gebauten Frontends, hat Vorrang vor `app.frontend_dir` |
+| `AQUARIUM_SUPERVISED` | `1` = ein Dienstverwalter startet die App nach dem Beenden neu (im Docker-Image gesetzt; unter systemd erkennt die App das an `INVOCATION_ID`) |
+
 ### 5.2 Abschnitte der Einstellungsseite
 
 Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind absichtlich nur in den Dateien änderbar.
@@ -322,7 +330,7 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `failsafe` | `failsafe` | Neustart |
 | `scheduler` | `scheduler` | Neustart |
 
-Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufenden Konfiguration. Für die übrigen bietet die App „Jetzt neu starten“ (`POST /api/system/restart`) an: Der Prozess beendet sich selbst (SIGTERM), systemd startet ihn wegen `Restart=always` neu. Ohne systemd (`info.supervised` falsch) bleibt der Dienst aus. Im Demo-Modus gibt es keinen Neustart.
+Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufenden Konfiguration. Für die übrigen bietet die App „Jetzt neu starten“ (`POST /api/system/restart`) an: Der Prozess beendet sich selbst (SIGTERM), systemd startet ihn wegen `Restart=always` neu, im Container Docker wegen `restart: unless-stopped`. Ohne beides (`info.supervised` falsch) bleibt der Dienst aus. Im Demo-Modus gibt es keinen Neustart.
 
 ### 5.3 Konfigurationsmodelle (Auszug)
 
@@ -556,7 +564,7 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 | DELETE | `/settings/{section}` | auf `config.yaml` zurücksetzen |
 | POST | `/settings/test-state` | ioBroker-Datenpunkt lesen |
 | POST | `/settings/test-series` | InfluxDB-Messreihe prüfen |
-| POST | `/system/restart` | Dienst beenden, systemd startet ihn neu |
+| POST | `/system/restart` | Dienst beenden, systemd bzw. Docker startet ihn neu |
 
 ### Fehlercodes
 `400` ungültige Eingabe (z. B. unbekannter Zeitraum), `422` verletzte Regel (z. B. Pumpenplan-Überschneidung), `401` nicht angemeldet bzw. Anmeldedaten falsch, `403` Rolle reicht nicht oder Passwort muss erst geändert werden, `404` nicht gefunden, `409` Sperre durch Failsafe, `429` zu viele Anmeldeversuche, `502` InfluxDB oder ioBroker nicht erreichbar.

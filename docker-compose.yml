@@ -1,0 +1,29 @@
+# Aquarien Manager mit Docker Compose. Neben dieser Datei:
+#   config/config.yaml   Konfiguration (wird beim ersten Start aus der Vorlage angelegt, danach anpassen)
+#   aquarium.env         Geheimnisse (INFLUX_TOKEN, ggf. IOBROKER_USER/IOBROKER_PASS), Vorlage: config/aquarium.env.example
+#   data/                Datenbank, secret_key und Sicherungen (in Backups aufnehmen)
+# Start/Update:  docker compose pull && docker compose up -d
+#
+# Wichtig: „localhost“ ist im Container der Container selbst. In config.yaml für InfluxDB und ioBroker
+# die echte IP-Adresse eintragen (z. B. http://192.168.1.20:8093).
+services:
+  aquarium:
+    image: ghcr.io/thorstenboettler/aquarium_manager:latest
+    # Alternativ selbst aus dem Quellcode bauen: „image“ auskommentieren und „build: .“ aktivieren
+    # build: .
+    container_name: aquarium
+    restart: unless-stopped   # nötig für den Neustart-Knopf unter Einstellungen → System
+    ports:
+      - "8081:8081"
+    env_file:
+      - path: ./aquarium.env
+        required: false
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - ./config:/etc/aquarium
+      - ./data:/var/lib/aquarium
+    # Läuft ioBroker oder InfluxDB auf demselben Rechner wie Docker, erreicht der Container ihn unter
+    # host.docker.internal (dann z. B. http://host.docker.internal:8093 in config.yaml):
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"
