@@ -3,11 +3,12 @@ import { t, tl , locale } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { Router, RouterLink } from '@angular/router';
-import { ApiService, AuthSessionInfo, Role, SettingsResponse, UserInfo, UserList } from '../core/api';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
+import { UpdateStore } from '../core/updates';
 import { APP_VERSION } from '../core/version';
 
 interface DevRow {
@@ -190,6 +191,62 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           }
           @if (userErr()) { <p class="err" role="alert">{{ userErr() }}</p> }
           @if (userMsg()) { <p class="okbox" role="status">{{ userMsg() }}</p> }
+        }
+      </section>
+      }
+
+      <!-- ------------------------------------------------------ Sicherung (Admin) -->
+      @if (session.isAdmin()) {
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('backup'); loadBackups()" [attr.aria-expanded]="open() === 'backup'"><h2>{{ tr('backup.titel') }}</h2><span class="sub">{{ tr('backup.sub') }}</span></button>
+        @if (open() === 'backup') {
+          @if (backupList(); as bl) {
+            @if (!bl.available) { <p class="warnbox">{{ bl.note }}</p> } @else {
+              <dl class="info">
+                <dt>{{ tr('settings.datenbank') }}</dt><dd>{{ size(bl.db_size) }}</dd>
+                <dt>{{ tr('backup.ordner') }}</dt><dd>{{ bl.folder }}</dd>
+              </dl>
+              <div class="buttons"><button type="button" class="btn" [disabled]="bkBusy()" (click)="createBackup()">{{ tr('backup.jetzt_sichern') }}</button></div>
+              <ul class="sessions">
+                @for (b of bl.backups; track b.name) {
+                  <li class="bk">
+                    <div class="sess">
+                      <b>{{ when(b.time) }}</b>
+                      <span class="tag" [class.off]="b.kind !== 'manuell'">{{ tr('backup.art_' + kindKey(b.kind)) }}</span>
+                      <span class="when">{{ b.name }} · {{ size(b.size) }}</span>
+                    </div>
+                    <div class="uactions">
+                      <button type="button" class="link" [disabled]="bkBusy()" (click)="download(b)">{{ tr('backup.herunterladen') }}</button>
+                      @if (confirmRestore() === b.name) {
+                        <button type="button" class="link danger" [disabled]="bkBusy()" (click)="restore(b)">{{ tr('backup.wirklich_wiederherstellen') }}</button>
+                        <button type="button" class="link" (click)="confirmRestore.set(null)">{{ tr('control.abbrechen') }}</button>
+                      } @else {
+                        <button type="button" class="link" [disabled]="bkBusy()" (click)="confirmRestore.set(b.name); confirmDelete.set(null)">{{ tr('backup.wiederherstellen') }}</button>
+                      }
+                      @if (confirmDelete() === b.name) {
+                        <button type="button" class="link danger" [disabled]="bkBusy()" (click)="removeBackup(b)">{{ tr('backup.wirklich_loeschen') }}</button>
+                        <button type="button" class="link" (click)="confirmDelete.set(null)">{{ tr('control.abbrechen') }}</button>
+                      } @else {
+                        <button type="button" class="link danger" [disabled]="bkBusy()" (click)="confirmDelete.set(b.name); confirmRestore.set(null)">{{ tr('auth.loeschen') }}</button>
+                      }
+                    </div>
+                  </li>
+                } @empty { <li class="muted">{{ tr('backup.keine') }}</li> }
+              </ul>
+              <h3>{{ tr('backup.aus_datei') }}</h3>
+              <input type="file" accept=".db,.sqlite,.sqlite3" [disabled]="bkBusy()" (change)="pickFile($event)" />
+              @if (uploadFile(); as f) {
+                <div class="buttons">
+                  <button type="button" class="btn danger" [disabled]="bkBusy()" (click)="restoreFile()">{{ tr('backup.datei_wiederherstellen', { f: f.name }) }}</button>
+                  <button type="button" class="link" (click)="uploadFile.set(null)">{{ tr('control.abbrechen') }}</button>
+                </div>
+              }
+              <p class="muted hint">{{ tr('backup.hinweis') }}</p>
+              @if (!bl.supervised) { <p class="warnbox">{{ tr('backup.ohne_dienst') }}</p> }
+            }
+          }
+          @if (bkErr()) { <p class="err" role="alert">{{ bkErr() }}</p> }
+          @if (bkMsg()) { <p class="okbox" role="status">{{ bkMsg() }}</p> }
         }
       </section>
       }
@@ -395,7 +452,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
 
       <!-- ------------------------------------------------------ System -->
       <section class="card">
-        <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }} · {{ tr('settings.version') }} {{ appVersion }}</span></button>
+        <button type="button" class="head" (click)="toggle('system')" [attr.aria-expanded]="open() === 'system'"><h2>{{ tr('settings.system') }}</h2><span class="sub">{{ tr('settings.verbindungen_neustart') }} · {{ tr('settings.version') }} {{ appVersion }}@if (updates.status()?.newer) { · <b class="new">{{ tr('update.neu_kurz', { v: updates.status()?.latest }) }}</b> }</span></button>
         @if (open() === 'system') {
           @if (d.info.version !== appVersion) {
             <p class="warnbox" role="alert">{{ tr('settings.version_passt_nicht', {p0: appVersion, p1: d.info.version ?? '?'}) }}</p>
@@ -410,6 +467,25 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <dt>{{ tr('settings.config_yaml') }}</dt><dd>{{ d.info.config_file }}</dd>
           </dl>
           <p class="muted hint">{{ tr('settings.verbindungsdaten_urls_org_anmeldung') }} <code>{{ tr('settings.config_yaml') }}</code> {{ tr('power.und') }} <code>{{ tr('settings.aquarium_env') }}</code> {{ tr('settings.und_werden_dort_geaendert') }}</p>
+          <h3>{{ tr('update.titel') }}</h3>
+          @if (updates.status(); as u) {
+            @if (!u.enabled) { <p class="muted">{{ tr('update.aus') }}</p> }
+            @else if (u.error) { <p class="warnbox">{{ tr('update.nicht_abrufbar') }} {{ u.message }}</p> }
+            @else if (u.newer) {
+              <div class="okbox">
+                <p>{{ tr('update.neu', { v: u.latest, c: u.current }) }} @if (u.url) { <a [href]="u.url" target="_blank" rel="noopener">{{ tr('update.ansehen') }}</a> }</p>
+                <p class="howto">{{ tr('update.anleitung_docker') }} <code>docker compose pull &amp;&amp; docker compose up -d</code></p>
+                <p class="howto">{{ tr('update.anleitung_linux') }} <code>git pull &amp;&amp; bash scripts/build_frontend.sh &amp;&amp; sudo bash deploy/install.sh</code></p>
+              </div>
+            }
+            @else { <p>{{ tr('update.aktuell', { c: u.current }) }}</p> }
+            @if (u.checked) { <p class="muted hint">{{ tr('update.geprueft', { t: when(u.checked), r: u.repo }) }}</p> }
+          }
+          <label class="check"><input type="checkbox" name="updOn" [ngModel]="upd.enabled" (ngModelChange)="setUpdates($event)" [disabled]="saving()" /> {{ tr('update.schalter') }}</label>
+          <div class="buttons">
+            <button type="button" class="btn ghost" [disabled]="updates.busy() || !upd.enabled" (click)="updates.refresh(true)">{{ tr('update.jetzt_pruefen') }}</button>
+          </div>
+          <h3>{{ tr('settings.app_neu_starten') }}</h3>
           @if (!d.info.supervised && !d.info.demo) { <p class="warnbox">{{ tr('settings.die_app_laeuft_nicht') }}</p> }
           <button type="button" class="btn ghost restart" (click)="confirmRestart.set(true)">{{ tr('settings.app_neu_starten') }}</button>
         }
@@ -439,7 +515,11 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .meter { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; align-items: start; }
     .meter label { min-width: 0; }
     @media (max-width: 520px) { .meter { grid-template-columns: minmax(0, 1fr); } }
-    .restart { margin-top: 20px; }
+    .restart { margin-top: 8px; }
+    .new, .okbox a { color: var(--accent); }
+    .okbox p { margin: 0; } .howto { margin-top: 8px !important; color: var(--text); overflow-wrap: anywhere; }
+    .bk { flex-wrap: wrap; }
+    .btn.danger { background: var(--alarm); }
     label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--muted); }
     label.check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 0.95rem; margin: 8px 0; }
     input, select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); width: 100%; }
@@ -523,9 +603,29 @@ export class SettingsPage implements OnInit {
   newUser: { username: string; password: string; role: Role } = { username: '', password: '', role: 'user' };
   allSessions = signal(false);
 
+  // Sicherung (Admin)
+  updates = inject(UpdateStore);
+  private route = inject(ActivatedRoute);
+  backupList = signal<BackupList | null>(null);
+  bkBusy = signal(false);
+  bkMsg = signal('');
+  bkErr = signal('');
+  confirmRestore = signal<string | null>(null);
+  confirmDelete = signal<string | null>(null);
+  uploadFile = signal<File | null>(null);
+  upd: { enabled: boolean; repo: string; interval_h: number } = { enabled: true, repo: '', interval_h: 12 };
+
   ngOnInit() {
     // Konfiguration nur für Admins; alle anderen sehen Konto, Benachrichtigungen dieses Geräts und ihre Geräte
-    if (this.session.isAdmin()) { this.open.set('general'); this.load(); } else { this.open.set('account'); }
+    if (!this.session.isAdmin()) { this.open.set('account'); return; }
+    this.load();
+    this.updates.loadOnce();
+    // ?bereich=system|backup öffnet den Bereich (auch, wenn die Seite schon offen ist, z. B. aus dem Update-Hinweis)
+    this.route.queryParamMap.subscribe((q) => {
+      const wanted = q.get('bereich');
+      this.open.set(wanted === 'system' || wanted === 'backup' ? wanted : this.open() ?? 'general');
+      if (wanted === 'backup') this.loadBackups();
+    });
   }
 
   roleName(r: Role | string) { return t('auth.role_' + r); }
@@ -552,6 +652,7 @@ export class SettingsPage implements OnInit {
     this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '' };
     this.sched = s['scheduler']; this.tap = s['tapwater']; this.salt = s['salt']; this.salt2 = s['salt2'] ?? { name: 'Mineralsalz 2' }; this.notif = s['notifications'];
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
+    this.upd = { ...s['updates'] };
   }
 
   toggle(id: string) { this.open.set(this.open() === id ? null : id); this.msg.set(''); this.err.set([]); }
@@ -727,6 +828,89 @@ export class SettingsPage implements OnInit {
       tl('auth.angelegt_msg', { u: b.username.toLowerCase() }));
   }
 
+
+  // ---- Hinweis auf neue Versionen
+  async setUpdates(enabled: boolean) {
+    this.upd = { ...this.upd, enabled };
+    await this.run('saveUpdates');
+    await this.updates.refresh(false);
+  }
+  saveUpdates() { return this.put('updates', this.upd); }
+
+  // ---- Sicherung und Wiederherstellung
+  size(bytes: number | null | undefined) {
+    if (bytes == null) return '–';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let v = bytes, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return `${v.toLocaleString(locale(), { maximumFractionDigits: i ? 1 : 0 })} ${units[i]}`;
+  }
+  kindKey(k: BackupKind) { return k.replace(/-/g, '_'); }
+  private bkError(e: any, fallback: string) {
+    const d = e?.error?.detail;
+    this.bkErr.set(typeof d === 'string' ? d : fallback);
+  }
+
+  loadBackups() {
+    this.api.backups().subscribe({
+      next: (l) => this.backupList.set(l),
+      error: (e) => this.bkError(e, tl('backup.laden_fehlgeschlagen')),
+    });
+  }
+
+  async createBackup() {
+    this.bkBusy.set(true); this.bkMsg.set(''); this.bkErr.set('');
+    try { const b = await firstValueFrom(this.api.createBackup()); this.bkMsg.set(tl('backup.erstellt', { f: b.name })); }
+    catch (e) { this.bkError(e, tl('backup.fehlgeschlagen')); }
+    finally { this.bkBusy.set(false); this.loadBackups(); }
+  }
+
+  async download(b: BackupInfo) {
+    this.bkBusy.set(true); this.bkErr.set('');
+    try {
+      const blob = await firstValueFrom(this.api.downloadBackup(b.name));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = b.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) { this.bkError(e, tl('backup.fehlgeschlagen')); }
+    finally { this.bkBusy.set(false); }
+  }
+
+  async removeBackup(b: BackupInfo) {
+    this.bkBusy.set(true); this.bkMsg.set(''); this.bkErr.set('');
+    try { await firstValueFrom(this.api.deleteBackup(b.name)); this.bkMsg.set(tl('backup.geloescht', { f: b.name })); }
+    catch (e) { this.bkError(e, tl('backup.fehlgeschlagen')); }
+    finally { this.confirmDelete.set(null); this.bkBusy.set(false); this.loadBackups(); }
+  }
+
+  pickFile(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    this.uploadFile.set(input.files?.[0] ?? null);
+    this.confirmRestore.set(null); this.bkMsg.set(''); this.bkErr.set('');
+    input.value = '';
+  }
+
+  restore(b: BackupInfo) { return this.doRestore(() => firstValueFrom(this.api.restoreBackup(b.name))); }
+  restoreFile() {
+    const f = this.uploadFile();
+    if (f) return this.doRestore(() => firstValueFrom(this.api.restoreUpload(f)));
+    return Promise.resolve();
+  }
+
+  private async doRestore(call: () => Promise<RestoreResult>) {
+    this.bkBusy.set(true); this.bkMsg.set(''); this.bkErr.set('');
+    let r: RestoreResult;
+    try { r = await call(); }
+    catch (e) { this.bkError(e, tl('backup.wiederherstellen_fehlgeschlagen')); this.bkBusy.set(false); return; }
+    this.confirmRestore.set(null); this.uploadFile.set(null); this.bkBusy.set(false);
+    if (r.restarting) { await this.waitForRestart(); return; }
+    this.bkMsg.set(tl('backup.wiederhergestellt', { f: r.restored, s: r.safety_backup ?? '–' }));
+    this.needRestart.set(true);
+    this.loadBackups();
+  }
+
   // ---- Neustart
   async restartApp() {
     this.confirmRestart.set(false);
@@ -734,6 +918,10 @@ export class SettingsPage implements OnInit {
       const r = await firstValueFrom(this.api.restart());
       if (!r.restarting) { this.needRestart.set(false); this.msg.set(r.note ?? ''); return; }
     } catch { return; }
+    await this.waitForRestart();
+  }
+
+  private async waitForRestart() {
     this.restarting.set(true);
     await new Promise((res) => setTimeout(res, 2500));
     for (let i = 0; i < 45; i++) {

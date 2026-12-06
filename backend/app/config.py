@@ -200,6 +200,13 @@ class NotificationsCfg(BaseModel):
         raise ValueError("E-Mail-Adresse oder https-Adresse erwartet")
 
 
+class UpdatesCfg(BaseModel):
+    """Hinweis auf neue Versionen (Abfrage der GitHub-Releases, nur Admins sehen ihn)."""
+    enabled: bool = True
+    repo: str = Field("ThorstenBoettler/aquarium_manager", pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    interval_h: int = Field(12, ge=1, le=168)  # so oft wird höchstens nachgefragt
+
+
 class Config(BaseModel):
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
@@ -221,6 +228,7 @@ class Config(BaseModel):
     notifications: NotificationsCfg = NotificationsCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
+    updates: UpdatesCfg = UpdatesCfg()
 
 
 DEMO_DEVICES = {
@@ -237,6 +245,7 @@ class Secrets(BaseModel):
     influx_token: str = ""
     pin_hash: str = ""
     secret_key: str = ""
+    github_token: str = ""  # optional: Lesezugriff für den Update-Hinweis bei privatem Repository
 
 
 # ---------------------------------------------------------------------------
@@ -261,6 +270,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "waterchange": (("waterchange",), False),
     "failsafe": (("failsafe",), False),
     "scheduler": (("scheduler",), False),
+    "updates": (("updates",), True),
 }
 _mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
 
@@ -395,4 +405,5 @@ def get_secrets() -> Secrets:
         influx_token=os.environ.get("INFLUX_TOKEN", ""),
         pin_hash=os.environ.get("AQUARIUM_PIN_HASH", ""),
         secret_key=os.environ.get("AQUARIUM_SECRET_KEY", ""),
+        github_token=os.environ.get("AQUARIUM_GITHUB_TOKEN", "").strip(),
     )

@@ -46,21 +46,26 @@ def current_revision(engine: Engine) -> str | None:
         return MigrationContext.configure(conn).get_current_revision()
 
 
-def backup(path: str | Path, reason: str = "vor-migration") -> Path:
+def backup(path: str | Path, reason: str = "vor-migration", keep: int = KEEP_BACKUPS) -> Path:
     """Konsistente Kopie per SQLite-Backup-API (auch bei laufender App sicher). Ältere Sicherungen derselben Art
-    werden auf KEEP_BACKUPS begrenzt."""
+    werden auf `keep` begrenzt."""
     src = Path(path)
     folder = src.parent / BACKUP_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{src.stem}-{reason}-{datetime.now():%Y%m%d-%H%M%S}{src.suffix}"
+    stamp = datetime.now()
+    target = folder / f"{src.stem}-{reason}-{stamp:%Y%m%d-%H%M%S}{src.suffix}"
+    n = 1
+    while target.exists():  # zwei Sicherungen in derselben Sekunde
+        n += 1
+        target = folder / f"{src.stem}-{reason}-{stamp:%Y%m%d-%H%M%S}-{n}{src.suffix}"
     s, t = sqlite3.connect(src), sqlite3.connect(target)
     try:
         s.backup(t)
     finally:
         t.close()
         s.close()
-    old = sorted(folder.glob(f"{src.stem}-{reason}-*{src.suffix}"))
-    for p in old[:-KEEP_BACKUPS]:
+    old = sorted(folder.glob(f"{src.stem}-{reason}-*{src.suffix}"), key=lambda p: (p.stat().st_mtime, p.name))
+    for p in old[:-keep]:
         p.unlink(missing_ok=True)
     return target
 
@@ -76,6 +81,11 @@ def upgrade(engine: Engine, path: str) -> None:
     if current is None and has_tables:
         log.info("Datenbank von vor Alembic erkannt, wird auf die Baseline gebracht")
     log.info("Datenbank-Migration %s → %s", current or "leer", head)
+    apply(engine)
+
+
+def apply(engine: Engine) -> None:
+    """Alle ausstehenden Migrationen auf `engine` anwenden (ohne Sicherung)."""
     with engine.connect() as conn:
         # Fremdschlüssel aus: SQLite-Batch-Migrationen bauen Tabellen neu (DROP TABLE), und mit aktiven
         # Fremdschlüsseln würde das ON DELETE CASCADE die abhängigen Zeilen löschen.

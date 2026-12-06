@@ -206,6 +206,17 @@ export class ApiService {
   restart(): Observable<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }> {
     return this.http.post<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }>('/api/system/restart', {});
   }
+  backups(): Observable<BackupList> { return this.http.get<BackupList>('/api/system/backups'); }
+  createBackup(): Observable<BackupInfo> { return this.http.post<BackupInfo>('/api/system/backups', {}); }
+  downloadBackup(name: string): Observable<Blob> { return this.http.get(`/api/system/backups/${encodeURIComponent(name)}`, { responseType: 'blob' }); }
+  deleteBackup(name: string): Observable<unknown> { return this.http.delete(`/api/system/backups/${encodeURIComponent(name)}`); }
+  restoreBackup(name: string): Observable<RestoreResult> { return this.http.post<RestoreResult>(`/api/system/backups/${encodeURIComponent(name)}/restore`, {}); }
+  restoreUpload(file: Blob): Observable<RestoreResult> {
+    return this.http.post<RestoreResult>('/api/system/restore', file, { headers: { 'Content-Type': 'application/octet-stream' } });
+  }
+  updateStatus(force = false): Observable<UpdateStatus> {
+    return this.http.get<UpdateStatus>('/api/system/update', { params: force ? { force: 'true' } : {} });
+  }
   pushConfig(endpoint?: string): Observable<PushConfig> {
     return this.http.get<PushConfig>('/api/push/config', { params: endpoint ? { endpoint } : {} });
   }
@@ -247,6 +258,16 @@ export interface SettingsResponse {
     influx_url: string; influx_org: string; app_bucket: string; iobroker_url: string; auth_mode: string; timezone: string;
     db_path: string; config_file: string; demo: boolean; supervised: boolean; version?: string;
   };
+}
+export type BackupKind = 'manuell' | 'vor-migration' | 'vor-update' | 'vor-wiederherstellung' | 'hochgeladen' | 'andere';
+export interface BackupInfo { name: string; size: number; time: number; kind: BackupKind }
+export interface BackupList { available: boolean; backups: BackupInfo[]; folder: string | null; db_size: number | null; supervised?: boolean; note?: string }
+export interface RestoreResult {
+  ok: boolean; restored: string; safety_backup: string | null; migrated_from: string | null; restarting: boolean; supervised: boolean;
+}
+export interface UpdateStatus {
+  enabled: boolean; current: string; repo: string; latest: string | null; newer: boolean; url: string | null;
+  published: string | null; checked: number | null; error: string | null; message: string | null;
 }
 export interface TestResult { ok: boolean; value?: unknown; age_min?: number; error?: string }
 export interface PushConfig { public_key: string; subscriptions: number; this_device: boolean; contact_set: boolean }

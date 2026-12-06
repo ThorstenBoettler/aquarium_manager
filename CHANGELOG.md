@@ -2,6 +2,35 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.3.0] – unveröffentlicht
+
+### Neu: Sicherung und Wiederherstellung in den Einstellungen
+- Neuer Bereich **Einstellungen > Sicherung** (nur Admin): Datenbank mit einem Klick sichern, Sicherungen herunterladen,
+  löschen und wiederherstellen – aus der Liste oder aus einer hochgeladenen Datei.
+- Die Liste zeigt auch die automatischen Sicherungen vor Migrationen (App-Start) und vor Updates (`deploy/install.sh`).
+  Selbst erstellte Sicherungen: die letzten 10 bleiben, alle anderen Arten: je die letzten 5.
+- Gesichert wird konsistent über die SQLite-Backup-API, auch während die App läuft.
+- **Wiederherstellen ist abgesichert:** Die Datei wird zuerst geprüft (SQLite, Integrität, Datenbank dieser App, nicht
+  von einer neueren Version), dann auf den aktuellen Datenbankstand migriert (auch Sicherungen von 1.x), der aktuelle
+  Stand wird als „vor Wiederherstellung“ gesichert und erst dann ersetzt. Die Datenbankdatei bleibt dieselbe (Rechte,
+  Eigentümer, Docker-Volume unverändert). Danach startet die App neu (systemd bzw. Docker).
+- Enthält eine Sicherung noch keine Benutzerkonten (vor 2.0.0), gibt es danach wieder das Standard-Konto admin/aquarium.
+
+### Neu: Hinweis auf neue Versionen
+- Gibt es auf GitHub ein neueres Release, sehen **Admins** oben in der App einen Hinweis (pro Version ausblendbar) und
+  unter Einstellungen > System, wie man aktualisiert (Docker bzw. Linux-Installation). Viewer und User sehen nichts,
+  weil nur Admins aktualisieren können.
+- Abfrage gecacht: höchstens alle 12 Stunden (`updates.interval_h`), nach Fehlern frühestens nach einer Stunde.
+  „Jetzt prüfen“ fragt sofort.
+- Abschaltbar in Einstellungen > System oder in `config.yaml` (`updates.enabled: false`).
+- **Privates Repository:** Ohne Anmeldung antwortet GitHub mit „nicht gefunden“. Die App zeigt dann nur unter
+  Einstellungen > System einen kurzen Hinweis, sonst nichts. Abhilfe: Repository öffentlich machen oder in
+  `aquarium.env` ein Token mit Lesezugriff setzen (`AQUARIUM_GITHUB_TOKEN`, fein granuliert, „Contents: Read-only“ nur
+  für dieses Repository).
+
+### Hinweise
+- Keine Datenbank-Migration nötig. Neuer Abschnitt `updates` in der Konfiguration (mit Standardwerten).
+
 ## [2.2.0] – unveröffentlicht
 
 ### Neu: Push-Alarme mit Entwarnung

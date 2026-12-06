@@ -28,9 +28,10 @@ def reset_state() -> None:
         attr = _SINGLETONS.get(name)
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
-    from app import config, costs, i18n
+    from app import config, costs, i18n, updates
 
     config._mem_overrides.clear()
+    updates._cache.clear()
     costs._cache.clear()
     i18n.set_lang("de")
 
@@ -40,7 +41,8 @@ def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
     """Schreibt eine config.yaml (Demo-Modus, Datenbank im Speicher) und setzt AQUARIUM_CONFIG darauf."""
 
     def _make(data: dict | None = None, **env: str) -> Path:
-        cfg = {"app": {"demo": True, "frontend_dir": str(tmp_path / "kein-frontend")}, "auth": {"mode": "none"}}
+        cfg = {"app": {"demo": True, "frontend_dir": str(tmp_path / "kein-frontend")}, "auth": {"mode": "none"},
+               "updates": {"enabled": False}}  # Tests fragen nie GitHub
         for key, value in (data or {}).items():
             if isinstance(value, dict) and isinstance(cfg.get(key), dict):
                 cfg[key] = {**cfg[key], **value}
@@ -49,7 +51,8 @@ def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
         path = tmp_path / "config.yaml"
         path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
         monkeypatch.setenv("AQUARIUM_CONFIG", str(path))
-        for var in ("AQUARIUM_PIN_HASH", "AQUARIUM_SECRET_KEY", "INFLUX_TOKEN", "IOBROKER_USER", "IOBROKER_PASS"):
+        for var in ("AQUARIUM_PIN_HASH", "AQUARIUM_SECRET_KEY", "INFLUX_TOKEN", "IOBROKER_USER", "IOBROKER_PASS",
+                    "AQUARIUM_GITHUB_TOKEN", "INVOCATION_ID", "AQUARIUM_SUPERVISED"):
             monkeypatch.delenv(var, raising=False)
         for k, v in env.items():
             monkeypatch.setenv(k, v)

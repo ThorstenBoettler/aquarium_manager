@@ -92,6 +92,11 @@ Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werde
 ### 2.10a Benutzer und Rollen (ab 2.0.0)
 Anmeldung mit Benutzername und Passwort (mind. 8 Zeichen). Rollen: **Viewer** (nur ansehen), **User** (zusätzlich schalten, Wasserwechsel, Zeitpläne, Pumpenplan, Wasserwerte und Wartung pflegen, Aufgaben abhaken, Messwerte eintragen), **Admin** (alles, auch Einstellungen, Neustart und Benutzerverwaltung). Der Server prüft die Rolle bei jeder Anfrage (`auth.guard`), die Oberfläche blendet nicht Erlaubtes aus. Unter Einstellungen → Benutzer legt der Admin Konten an, ändert Rollen, setzt Passwörter zurück, deaktiviert (sofort abgemeldet) oder löscht Konten (Sitzungen und Push-Abos weg, Name bleibt gesperrt, Protokolle zeigen den Namen mit „gelöscht“). Eigenes Konto und letzter aktiver Admin sind geschützt. Neue Konten und zurückgesetzte Passwörter müssen bei der nächsten Anmeldung geändert werden; bis dahin antwortet der Server mit 403 und `X-Auth-Reason: password_change_required`. Gastzugang (Standard aus) erlaubt Ansehen ohne Anmeldung mit Viewer-Rechten. Bei einer neuen Installation bzw. dem Update von 1.x legt die App das Konto `admin` mit Passwort `aquarium` an. Notfall: `bash scripts/reset_password.sh <name> [--admin]` (als root).
 
+### 2.10b Sicherung und Hinweis auf neue Versionen (ab 2.3.0)
+**Einstellungen → Sicherung** (nur Admin): Datenbank sichern, Sicherungen herunterladen, löschen und wiederherstellen (aus der Liste oder per Datei-Upload). Die Liste zeigt alle Dateien in `backups/` neben der Datenbank, also auch die automatischen Sicherungen „vor Migration“ (App-Start) und „vor Update“ (`install.sh`). Aufbewahrung: manuelle Sicherungen die letzten 10, jede andere Art die letzten 5. Ablauf beim Wiederherstellen (`backup.py`): Datei prüfen (SQLite-Kopf, `PRAGMA quick_check`, Tabellen der App, Alembic-Revision bekannt – Sicherungen einer neueren Version werden abgelehnt), Kopie auf die neueste Revision migrieren, aktuellen Stand als `…-vor-wiederherstellung-…` sichern, Inhalt per SQLite-Backup-API in die laufende Datenbankdatei kopieren (Datei, Rechte und Volume bleiben), Standardwerte/Standard-Admin wie beim Start ergänzen, dann Neustart über systemd bzw. Docker. Nicht enthalten: `config.yaml`, `aquarium.env`, `secret_key` und die InfluxDB.
+
+**Hinweis auf neue Versionen** (`updates.py`): Der Server fragt `GET /repos/<updates.repo>/releases/latest` bei GitHub ab, höchstens alle `updates.interval_h` Stunden (Fehler: nach 1 Stunde), und vergleicht `tag_name` mit der eigenen Version. Nur Admins sehen den Hinweis (Banner oben, pro Version ausblendbar, und Einstellungen → System mit Update-Anleitung). Privates Repository ohne Token: GitHub antwortet 404, die App zeigt unter System „nicht abrufbar“ mit Hinweis auf `AQUARIUM_GITHUB_TOKEN` (fein granuliertes Token, nur Lesezugriff) und sonst nichts. Abschaltbar mit `updates.enabled`.
+
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
 
@@ -567,6 +572,13 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 | POST | `/settings/test-state` | ioBroker-Datenpunkt lesen |
 | POST | `/settings/test-series` | InfluxDB-Messreihe prüfen |
 | POST | `/system/restart` | Dienst beenden, systemd bzw. Docker startet ihn neu |
+| GET | `/system/backups` | Sicherungen (Name, Größe, Zeit, Art), Ordner, Datenbankgröße |
+| POST | `/system/backups` | Sicherung erstellen |
+| GET | `/system/backups/{name}` | Sicherung herunterladen |
+| DELETE | `/system/backups/{name}` | Sicherung löschen |
+| POST | `/system/backups/{name}/restore` | aus Sicherung wiederherstellen, danach Neustart |
+| POST | `/system/restore` | aus hochgeladener Datei wiederherstellen (Datei als Body, `application/octet-stream`, max. 512 MB) |
+| GET | `/system/update` | Hinweis auf neue Version (`?force=true` fragt sofort) |
 
 ### Fehlercodes
 `400` ungültige Eingabe (z. B. unbekannter Zeitraum), `422` verletzte Regel (z. B. Pumpenplan-Überschneidung), `401` nicht angemeldet bzw. Anmeldedaten falsch, `403` Rolle reicht nicht oder Passwort muss erst geändert werden, `404` nicht gefunden, `409` Sperre durch Failsafe, `429` zu viele Anmeldeversuche, `502` InfluxDB oder ioBroker nicht erreichbar.
