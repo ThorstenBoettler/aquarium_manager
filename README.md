@@ -137,6 +137,24 @@ Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('�
 ## Frontend neu bauen
 Nur bei Änderungen am Frontend nötig, am besten auf dem PC (Node.js 20+): `scripts/build_frontend.sh`, danach den Projektordner wieder in den LXC kopieren und `bash deploy/install.sh` ausführen.
 
+## Tests
+
+Die Tests laufen automatisch per GitHub Action bei jedem Push und Pull Request. Lokal:
+
+```bash
+# Backend (pytest, ohne InfluxDB/ioBroker – nutzt den Demo-Modus)
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+
+# Frontend (Vitest über die Angular CLI)
+cd frontend && npm ci && npx ng test --watch=false
+```
+
+## Release
+
+Änderungen stehen in `CHANGELOG.md`. Ein neues Release entsteht durch einen Tag `vX.Y.Z` auf `master`: Die Action
+„Release“ führt die Tests aus, baut das Frontend und hängt `aquarium-app-vX.Y.Z.zip` (inkl. `frontend/dist`, direkt mit
+`deploy/install.sh` installierbar) an das GitHub-Release.
+
 ## Fehlersuche
 
 Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api/docs`
@@ -154,8 +172,8 @@ Log: `journalctl -u aquarium -f` · API-Dokumentation: `http://<LXC-IP>:8081/api
 ## Projektstruktur
 
 ```
-backend/    FastAPI (app/: config, auth, controls, schedules, pump_plan, power, costs, water, salt, push, notifier, api_*.py, i18n.py, locales/)
-frontend/   Angular (src/app/: core, ui, pages, i18n)
+backend/    FastAPI (tests/: pytest; app/: config, auth, controls, schedules, pump_plan, power, costs, water, salt, push, notifier, api_*.py, i18n.py, locales/)
+frontend/   Angular (src/app/: core, ui, pages, i18n; Tests: *.spec.ts)
 config/     config.example.yaml, aquarium.env.example
 docs/       DOKUMENTATION.md
 deploy/     aquarium.service, install.sh
