@@ -106,8 +106,11 @@ class Notifier:
             return
         from .api_maintenance import mark_notified
 
-        for name, due in await asyncio.to_thread(mark_notified):
-            await push.send_all(_("Wartung fällig"), _("{name} ist fällig.", name=name), tag=f"mt:{name}", url="/wartung")
+        for kind, name, days in await asyncio.to_thread(mark_notified):
+            if kind == "due":
+                await push.send_all(_("Wartung fällig"), _("{name} ist fällig.", name=name), tag=f"mt:{name}", url="/wartung")
+            else:
+                await push.send_all(_("Wartung bald fällig"), _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=name, n=max(days, 0)), tag=f"mt:{name}", url="/wartung")
 
     async def digest(self) -> None:
         """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben."""

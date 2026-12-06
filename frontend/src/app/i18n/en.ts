@@ -532,4 +532,9 @@ export const en: Record<string, string> = {
   'nav.maintenance': "Maintenance",
   'title.maintenance': "Maintenance",
   'gauge.aria': "Water temperature {v} degrees Celsius",
+  'mt.pre_alert': "Pre-alert (days before, empty = none)",
+  'mt.pre_hint': "e.g. 5, to get materials in time",
+  'mt.pre_info': "Pre-alert {n} days before",
+  'mt.bad_pre': "Pre-alert: whole number from 1 to 3650 days or empty.",
+  'mt.pre_too_long': "The pre-alert must be shorter than the interval.",
 };

@@ -112,6 +112,8 @@ class MaintenanceTask(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     enabled: Mapped[bool] = mapped_column(default=True)
     notified_due: Mapped[int | None] = mapped_column(default=None)  # Fälligkeit (ms), für die schon gemeldet wurde
+    pre_alert_days: Mapped[int | None] = mapped_column(default=None)  # Voralarm: so viele Tage vor der Fälligkeit melden
+    notified_pre: Mapped[int | None] = mapped_column(default=None)  # Fälligkeit (ms), für die der Voralarm schon kam
     logs: Mapped[list[MaintenanceLog]] = relationship(cascade="all, delete-orphan", order_by="MaintenanceLog.time.desc()", lazy="selectin")
 
 
@@ -179,6 +181,15 @@ def _migrate(engine) -> None:
         if name not in slot_cols:
             with engine.begin() as conn:
                 conn.execute(text(f"ALTER TABLE schedule_slots ADD COLUMN {name} {ddl}"))
+    _migrate_maintenance(engine)
+
+
+def _migrate_maintenance(engine) -> None:
+    cols = {c["name"] for c in inspect(engine).get_columns("maintenance_tasks")}
+    for name in ("pre_alert_days", "notified_pre"):
+        if name not in cols:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE maintenance_tasks ADD COLUMN {name} INTEGER"))
 
 
 def _apply_defaults(s: Session) -> None:

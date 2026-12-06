@@ -385,3 +385,7 @@ Unter **Wartung** legst du wiederkehrende Aufgaben mit Intervall an, z. B. „UV
 - Auf dem Handy erreichst du die Seite über den Link auf der Seite „Steuerung“.
 
 Außerdem: Die Wassergrafik zeigt keine Einheit mehr am Messwert, die Grenzwerte tragen jetzt „°C“.
+
+### Voralarm für Wartung (Version 1.6.1)
+
+Bei jeder Wartungsaufgabe lässt sich ein **Voralarm** in Tagen einstellen (z. B. 5). Dann kommt so viele Tage vor der Fälligkeit einmalig eine Push-Nachricht („Wartung bald fällig“), damit noch Zeit bleibt, Material zu besorgen. Die Aufgabe steht ab diesem Zeitpunkt auch als „bald fällig“ (gelb) in der Übersicht. Ohne Voralarm gilt wie bisher die Standardregel (die letzten 15 % des Intervalls) nur für die Anzeige, ohne Push. Bestehende Datenbanken werden beim Start automatisch ergänzt.

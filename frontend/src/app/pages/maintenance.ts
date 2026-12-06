@@ -5,7 +5,7 @@ import { remText, parseNum, toLocalInput } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { dtf, t, tl } from '../core/i18n';
 
-interface Form { id?: number; name: string; interval: string; note: string; enabled: boolean; lastDone: string }
+interface Form { id?: number; name: string; interval: string; pre: string; note: string; enabled: boolean; lastDone: string }
 const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
 
 @Component({
@@ -22,7 +22,7 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
           <div class="txt">
             <strong>{{ x.name }}</strong>
             <span class="status">{{ statusText(x) }}</span>
-            <span class="muted small">{{ tr('mt.interval_last', { n: x.interval_days, last: x.last ? dt.format(x.last) : tr('mt.never') }) }}@if (x.note) { · {{ x.note }} }</span>
+            <span class="muted small">{{ tr('mt.interval_last', { n: x.interval_days, last: x.last ? dt.format(x.last) : tr('mt.never') }) }}@if (x.pre_alert_days) { · {{ tr('mt.pre_info', { n: x.pre_alert_days }) }} }@if (x.note) { · {{ x.note }} }</span>
           </div>
           <div class="actions">
             @if (x.enabled) { <button class="btn" type="button" (click)="done(x)">{{ tr('mt.done') }}</button> }
@@ -34,6 +34,7 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
             <form class="editor" (ngSubmit)="save()">
               <label>{{ tr('schedules.name') }} <input name="name" [(ngModel)]="f.name" maxlength="80" required /></label>
               <label>{{ tr('mt.every_days') }} <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" /></label>
+              <label>{{ tr('mt.pre_alert') }} <input name="pre" inputmode="numeric" [(ngModel)]="f.pre" [placeholder]="tr('mt.pre_hint')" /></label>
               <label>{{ tr('water_changes.notiz') }} <input name="note" [(ngModel)]="f.note" maxlength="200" /></label>
               <label class="check"><input type="checkbox" name="en" [(ngModel)]="f.enabled" /> {{ tr('mt.active') }}</label>
               @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
@@ -70,6 +71,7 @@ const dt = { format: (d: Date | number) => dtf({ day: '2-digit', month: '2-digit
         <form class="card editor" (ngSubmit)="save()">
           <label>{{ tr('schedules.name') }} <input name="name" [(ngModel)]="f.name" maxlength="80" required [placeholder]="tr('mt.example')" /></label>
           <label>{{ tr('mt.every_days') }} <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" /></label>
+          <label>{{ tr('mt.pre_alert') }} <input name="pre" inputmode="numeric" [(ngModel)]="f.pre" [placeholder]="tr('mt.pre_hint')" /></label>
           <label>{{ tr('mt.last_done') }} <input name="last" type="datetime-local" [(ngModel)]="f.lastDone" /></label>
           <label>{{ tr('water_changes.notiz') }} <input name="note" [(ngModel)]="f.note" maxlength="200" /></label>
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
@@ -139,12 +141,12 @@ export class MaintenancePage implements OnInit {
 
   create() {
     this.formError.set(''); this.confirmDelete.set(false);
-    this.form.set({ name: '', interval: '90', note: '', enabled: true, lastDone: toLocalInput(new Date()) });
+    this.form.set({ name: '', interval: '90', note: '', pre: '', enabled: true, lastDone: toLocalInput(new Date()) });
   }
 
   edit(x: MaintenanceTask) {
     this.formError.set(''); this.confirmDelete.set(false);
-    this.form.set(this.form()?.id === x.id ? null : { id: x.id, name: x.name, interval: String(x.interval_days), note: x.note, enabled: x.enabled, lastDone: '' });
+    this.form.set(this.form()?.id === x.id ? null : { id: x.id, name: x.name, interval: String(x.interval_days), pre: x.pre_alert_days ? String(x.pre_alert_days) : '', note: x.note, enabled: x.enabled, lastDone: '' });
   }
 
   save() {
@@ -153,9 +155,12 @@ export class MaintenancePage implements OnInit {
     const iv = parseNum(f.interval);
     if (!f.name.trim()) { this.formError.set(tl('schedules.bitte_einen_namen_eingeben')); return; }
     if (iv === null || !Number.isInteger(iv) || iv < 1 || iv > 3650) { this.formError.set(tl('mt.bad_interval')); return; }
+    const pre = parseNum(f.pre);
+    if (f.pre.trim() && (pre === null || !Number.isInteger(pre) || pre < 1 || pre > 3650)) { this.formError.set(tl('mt.bad_pre')); return; }
+    if (pre !== null && pre >= iv) { this.formError.set(tl('mt.pre_too_long')); return; }
     const last = f.lastDone ? new Date(f.lastDone).getTime() : null;
     if (f.lastDone && Number.isNaN(last)) { this.formError.set(tl('water_changes.bitte_einen_gueltigen_zeitpunkt')); return; }
-    const body = { name: f.name.trim(), interval_days: iv, note: f.note.trim(), enabled: f.enabled, last_done: f.id ? null : last };
+    const body = { name: f.name.trim(), interval_days: iv, note: f.note.trim(), enabled: f.enabled, pre_alert_days: pre, last_done: f.id ? null : last };
     this.saving.set(true);
     (f.id ? this.api.updateMaintenance(f.id, body) : this.api.createMaintenance(body)).subscribe({
       next: () => { this.saving.set(false); this.form.set(null); this.load(); },

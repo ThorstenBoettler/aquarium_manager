@@ -1,6 +1,7 @@
 """Wartungsintervalle: wiederkehrende Aufgaben (UV-Röhre tauschen, pH-Sonde kalibrieren, ...) mit Fälligkeit und Verlauf."""
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -30,7 +31,12 @@ def last_done(t: MaintenanceTask) -> int | None:
 def task_out(t: MaintenanceTask, now_ms: int | None = None) -> dict:
     last = last_done(t)
     r = reminder(last, t.interval_days, now_ms) if t.enabled else None
+    if r and r["due"] is not None and t.pre_alert_days is not None:
+        # Mit Voralarm gilt: "bald fällig" ab so vielen Tagen vor der Fälligkeit (statt der Standardregel)
+        now = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+        r["state"] = "overdue" if r["due"] < now else "soon" if r["due"] - now <= t.pre_alert_days * 86_400_000 else "ok"
     return {"id": t.id, "name": t.name, "interval_days": t.interval_days, "note": t.note, "enabled": t.enabled,
+            "pre_alert_days": t.pre_alert_days,
             "last": last, "due": r["due"] if r else None, "state": r["state"] if r else "ok", "never": r["never"] if r else False,
             "log": [{"id": e.id, "t": _ms(e.time), "note": e.note} for e in t.logs[:10]]}
 
@@ -53,6 +59,7 @@ class TaskIn(BaseModel):
     interval_days: int = Field(ge=1, le=3650)
     note: str = Field("", max_length=200)
     enabled: bool = True
+    pre_alert_days: int | None = Field(None, ge=1, le=3650)
     last_done: int | None = None  # ms; beim Anlegen: wann zuletzt erledigt (leer = noch nie)
 
 
@@ -82,7 +89,8 @@ def list_tasks():
 @router.post("")
 def create(body: TaskIn):
     with session() as s:
-        t = MaintenanceTask(name=body.name.strip(), interval_days=body.interval_days, note=body.note.strip(), enabled=body.enabled)
+        t = MaintenanceTask(name=body.name.strip(), interval_days=body.interval_days, note=body.note.strip(), enabled=body.enabled,
+                            pre_alert_days=body.pre_alert_days)
         if body.last_done:
             t.logs.append(MaintenanceLog(time=_dt(body.last_done)))
         s.add(t)
@@ -95,7 +103,8 @@ def update(task_id: int, body: TaskIn):
     with session() as s:
         t = _get(s, task_id)
         t.name, t.interval_days, t.note, t.enabled = body.name.strip(), body.interval_days, body.note.strip(), body.enabled
-        t.notified_due = None
+        t.pre_alert_days = body.pre_alert_days
+        t.notified_due = t.notified_pre = None
         return task_out(t)
 
 
@@ -115,7 +124,7 @@ def done(task_id: int, body: DoneIn):
         t = _get(s, task_id)
         t.logs.append(MaintenanceLog(time=_dt(when), note=body.note.strip()))
         t.logs.sort(key=lambda e: e.time, reverse=True)
-        t.notified_due = None
+        t.notified_due = t.notified_pre = None
         s.flush()
         return task_out(t)
 
@@ -128,19 +137,25 @@ def delete_log(task_id: int, log_id: int):
         if not e:
             raise HTTPException(404, _("Eintrag nicht gefunden"))
         t.logs.remove(e)
-        t.notified_due = None
+        t.notified_due = t.notified_pre = None
         s.flush()
         return task_out(t)
 
 
-def mark_notified() -> list[tuple[str, int]]:
-    """Überfällige Aufgaben, für die noch nicht gemeldet wurde; merkt sich die Meldung."""
+def mark_notified() -> list[tuple[str, str, int]]:
+    """Meldungen, die jetzt fällig sind: ("due" | "pre", Name, Tage bis Fälligkeit). Merkt sich, was gemeldet wurde."""
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
-    out: list[tuple[str, int]] = []
+    out: list[tuple[str, str, int]] = []
     with session() as s:
         for t in s.scalars(select(MaintenanceTask).where(MaintenanceTask.enabled)):
             o = task_out(t, now_ms)
-            if o["state"] == "overdue" and o["due"] is not None and t.notified_due != o["due"]:
-                t.notified_due = o["due"]
-                out.append((t.name, o["due"]))
+            if o["due"] is None:
+                continue
+            days = math.ceil((o["due"] - now_ms) / 86_400_000)
+            if o["state"] == "overdue" and t.notified_due != o["due"]:
+                t.notified_due = t.notified_pre = o["due"]  # Voralarm erübrigt sich
+                out.append(("due", t.name, days))
+            elif o["state"] == "soon" and t.pre_alert_days is not None and t.notified_pre != o["due"]:
+                t.notified_pre = o["due"]
+                out.append(("pre", t.name, days))
     return out

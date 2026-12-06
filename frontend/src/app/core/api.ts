@@ -102,10 +102,10 @@ export interface ReminderItem {
   due: number | null; state: 'ok' | 'soon' | 'overdue'; never: boolean;
 }
 export interface MaintenanceTask {
-  id: number; name: string; interval_days: number; note: string; enabled: boolean; last: number | null; due: number | null;
+  id: number; name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last: number | null; due: number | null;
   state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string }[];
 }
-export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; last_done: number | null }
+export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
 export interface Reminders { items: ReminderItem[]; alerts: Alert[] }
 export interface AuthStatus { auth_required: boolean; authenticated: boolean; title: string }
 

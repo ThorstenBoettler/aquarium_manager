@@ -89,6 +89,8 @@ MESSAGES = {
     "Wartungsaufgabe nicht gefunden": "Maintenance task not found",
     "Wartung fällig": "Maintenance due",
     "{name} ist fällig.": "{name} is due.",
+    "Wartung bald fällig": "Maintenance due soon",
+    "{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?": "{name} is due in {n} days. Time to get the materials?",
     "Nicht angemeldet": "Not signed in",
     "Mo": "Mon", "Di": "Tue", "Mi": "Wed", "Do": "Thu", "Fr": "Fri", "Sa": "Sat", "So": "Sun",
 }

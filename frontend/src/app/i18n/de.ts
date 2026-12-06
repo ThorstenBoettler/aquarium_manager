@@ -532,4 +532,9 @@ export const de: Record<string, string> = {
   'nav.maintenance': "Wartung",
   'title.maintenance': "Wartung",
   'gauge.aria': "Wassertemperatur {v} Grad Celsius",
+  'mt.pre_alert': "Voralarm (Tage vorher, leer = keiner)",
+  'mt.pre_hint': "z. B. 5, um rechtzeitig Material zu besorgen",
+  'mt.pre_info': "Voralarm {n} Tage vorher",
+  'mt.bad_pre': "Voralarm: ganze Zahl von 1 bis 3650 Tagen oder leer.",
+  'mt.pre_too_long': "Der Voralarm muss kürzer als das Intervall sein.",
 };
