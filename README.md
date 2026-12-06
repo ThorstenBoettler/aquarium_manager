@@ -158,7 +158,7 @@ Ist `failsafe.enabled: true`, schaltet die App den Heizstab ab `max_temp` aus un
 
 ## Benachrichtigungen (Browser-Push)
 
-Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
+Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt, ist ein Alarm vorbei, kommt eine Entwarnung (abschaltbar). Temperaturalarme nutzen die Grenzwerte unter Temperatur & Heizstab-Schutz mit einer Hysterese (`hysteresis_c`), Verbindungsalarme kommen nach `connection_after_min` Minuten. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
 
 - **Push und die Offline-Hülle der PWA funktionieren nur über HTTPS** (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` sind sie nicht möglich, die App läuft aber normal.
 - **iPhone/iPad:** iOS 16.4 oder neuer; die App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.

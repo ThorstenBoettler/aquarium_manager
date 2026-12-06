@@ -88,12 +88,16 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
             <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
             <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
+            <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>
           </div>
           <div class="grid">
             <label>{{ tr('settings.taegliche_uebersicht_um') }} <input type="time" name="ntime" [(ngModel)]="notif.reminder_time" /></label>
             <label>{{ tr('settings.alarm_wiederholen_nach_std') }} <input type="number" name="nrep" [(ngModel)]="notif.repeat_hours" /></label>
+            <label>{{ tr('settings.verbindungsalarm_nach_min') }} <input type="number" min="1" name="ncon" [(ngModel)]="notif.connection_after_min" /></label>
+            <label>{{ tr('settings.hysterese_temperatur_c') }} <input type="number" step="0.1" min="0" name="nhys" [(ngModel)]="notif.hysteresis_c" /></label>
             <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
           </div>
+          <p class="muted hint">{{ tr('settings.alarm_hinweis_grenzwerte') }}</p>
           <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
           }
         }

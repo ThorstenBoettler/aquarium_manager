@@ -352,7 +352,7 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `SaltCfg` | `name`, `grams`, `liters`, `delta_kh`, `delta_gh` |
 | `WaterCostCfg` | `price_eur_m3`, `sewage_eur_m3` |
 | `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
-| `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours` |
+| `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours`, `all_clear`, `connection_after_min`, `hysteresis_c` |
 | `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min`, `trusted_proxies` |
 
 Die kommentierte Vorlage mit allen Feldern ist `config/config.example.yaml`.
@@ -437,15 +437,17 @@ Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt 
 
 | Schlüssel | Kategorie | Auslöser |
 |---|---|---|
-| `temp:stale` | `temperature` | Messwert älter als `stale_after_min` |
-| `temp:warn` / `temp:alarm` | `temperature` | außerhalb des Bereichs (bis / über `warn_margin`) |
-| `down:influx` | `connection` | InfluxDB länger als 10 Minuten nicht erreichbar |
-| `down:iobroker` | `connection` | ioBroker länger als 10 Minuten nicht erreichbar |
+| `temp:stale` | `temperature` | Messwert älter als `stale_after_min` oder gar kein Wert in 7 Tagen |
+| `temp` | `temperature` | außerhalb des Bereichs, Stufe 1 bis / Stufe 2 über `warn_margin` (mit Hysterese) |
+| `down:influx` | `connection` | InfluxDB länger als `connection_after_min` nicht erreichbar |
+| `down:iobroker` | `connection` | ioBroker länger als `connection_after_min` nicht erreichbar |
 | `failsafe` | `failsafe` | Sicherheitsabschaltung aktiv |
 | `wc:long` | `waterchange_mode` | Wasserwechsel-Modus länger als 2 Stunden aktiv |
 | `wv:<text>` | `water_values` | Wasserwert außerhalb des Sollbereichs |
 
-Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederholt, solange sie anhält. Verschwindet der Zustand, wird der Merker gelöscht; beim nächsten Auftreten wird sofort wieder gemeldet. Kategorien lassen sich einzeln abschalten.
+Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederholt, solange sie anhält. Steigt ihre Stufe (Temperatur knapp außerhalb → Alarm), wird sofort gemeldet; sinkt sie, nicht. Verschwindet der Zustand, wird der Merker gelöscht und – bei `all_clear` – eine Entwarnung mit demselben Push-Tag gesendet (ersetzt die Alarmmeldung auf dem Gerät; nicht für Wasserwerte und Wasserwechsel-Modus). Schlüssel, deren Zustand gerade nicht ermittelbar ist (Temperatur bei InfluxDB-Ausfall), bleiben unverändert. Kategorien lassen sich einzeln abschalten.
+
+**Hysterese (`temp_level`):** Die Temperaturstufe 0/1/2 wird erst verlassen, wenn der Wert um `hysteresis_c` wieder auf der besseren Seite der jeweiligen Schwelle liegt (z. B. max 27 °C, Hysterese 0,3: Alarm ab 27,0x °C, Ende erst unter 26,7 °C).
 
 **Wartung (`maintenance_due`, Kategorie `reminders`):** Je Aufgabe einmal beim Voralarm („bald fällig“, Hinweis auf Materialbeschaffung) und einmal bei Überfälligkeit. Die Merker `notified_pre`/`notified_due` speichern die Fälligkeit, für die gemeldet wurde; nach „Erledigt“ verschiebt sich die Fälligkeit und die Meldungen sind wieder möglich.
 
