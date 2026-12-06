@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.7.1] – unveröffentlicht
+
+### Behoben: fehlende Übersetzungen
+- Kosten: Die Überschrift des gewählten Zeitraums zeigte bei „Dieser Monat“, „Heute“ und „Dieses Jahr“ den rohen
+  Schlüssel (z. B. `period.month`) statt des Textes.
+- Kosten: Legende und Tooltip im Diagramm „Kosten pro Monat“ (Strom/Wasser) und die Tagesangabe beim eigenen Zeitraum
+  waren immer Deutsch, jetzt folgen sie der gewählten Sprache.
+- Pumpenplan: Der Name eines neuen Plans („Neuer Pumpenplan“) ist jetzt übersetzt.
+- Neuer Test prüft, dass jeder im Code verwendete Übersetzungsschlüssel in Deutsch und Englisch vorhanden ist.
+
 ## [2.7.0] – unveröffentlicht
 
 ### Neu: Daten als CSV exportieren

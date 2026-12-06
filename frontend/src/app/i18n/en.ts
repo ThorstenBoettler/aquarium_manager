@@ -355,6 +355,7 @@ export const en: Record<string, string> = {
   'device_list.ausschalten2': "Switch off",
   'power_now.aktueller_verbrauch': "Current consumption",
   'power_now.aktueller_stromverbrauch_details_oeffnen': "Current power consumption, open details",
+  'pump_schedules.neuer_pumpenplan': "New pump schedule",
   'pump_schedules.noch_kein_aktiver_pumpenplan': "No active pump plan yet.",
   'pump_schedules.kein_aktiver_pumpenplan_die': "No active pump plan. The speed is only set by hand (page “Control”).",
   'pump_schedules.plan_jetzt': "Plan now: {p0} %.",

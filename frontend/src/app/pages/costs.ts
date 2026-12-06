@@ -43,7 +43,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
 
       @if (cur(); as c) {
         <section class="card">
-          <h2>{{ label(sel()) }} <span class="muted range">{{ dateText(c) }}</span></h2>
+          <h2>{{ tr(label(sel())) }} <span class="muted range">{{ dateText(c) }}</span></h2>
           <div class="table-wrap">
             <table>
               <thead><tr><th></th><th>{{ tr('costs.menge') }}</th><th>{{ tr('costs.kosten') }}</th></tr></thead>
@@ -88,7 +88,7 @@ const iso = (d: Date) => toLocalInput(d).slice(0, 10);
             <div><span class="muted">{{ tr('costs.strom') }}</span><strong>{{ eur(r.electricity.cost) }}</strong><span class="muted sub">{{ tr('costs.kwh', {p0: (fmtN(r.electricity.kwh, 1))}) }}</span></div>
             <div><span class="muted">{{ tr('costs.wasser') }}</span><strong>{{ r.water.cost === null ? '–' : eur(r.water.cost) }}</strong><span class="muted sub">{{ tr('costs.l_wechsel', {p0: (fmtN(r.water.liters, 0)), p1: (r.water.changes)}) }}</span></div>
           </div>
-          <p class="muted small">{{ dateText(r) }} ({{ r.days }} {{ r.days === 1 ? 'Tag' : 'Tage' }})</p>
+          <p class="muted small">{{ dateText(r) }} ({{ tr('hist.days', {n: r.days}) }})</p>
         }
       </section>
     } @else if (!error()) {
@@ -187,8 +187,8 @@ export class CostsPage implements OnInit {
         axisLine: { lineStyle: { color: c.edge } }, axisLabel: { color: c.muted, hideOverlap: true } },
       yAxis: { type: 'value', axisLabel: { color: c.muted, formatter: (v: number) => `${v} €` }, splitLine: { lineStyle: { color: c.edge, type: 'dashed' } } },
       series: [
-        { name: 'Strom', type: 'bar', stack: 'k', barMaxWidth: 26, data: o.months.map((m) => +m.electricity_cost.toFixed(2)) },
-        { name: 'Wasser', type: 'bar', stack: 'k', barMaxWidth: 26, data: o.months.map((m) => +(m.water_cost ?? 0).toFixed(2)) },
+        { name: tl('costs.strom'), type: 'bar', stack: 'k', barMaxWidth: 26, data: o.months.map((m) => +m.electricity_cost.toFixed(2)) },
+        { name: tl('costs.wasser'), type: 'bar', stack: 'k', barMaxWidth: 26, data: o.months.map((m) => +(m.water_cost ?? 0).toFixed(2)) },
       ],
     };
   });
