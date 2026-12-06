@@ -2,6 +2,33 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.9.0] – unveröffentlicht
+
+### Geändert
+- **Datenbank-Migrationen mit Alembic:** Das Schema der SQLite-Datenbank wird jetzt über versionierte
+  Alembic-Migrationen gepflegt (`backend/app/migrations`) statt über `create_all` und handgeschriebene
+  `ALTER TABLE` beim Start. Die App wendet ausstehende Migrationen beim Start selbst an.
+- Bestehende Datenbanken (ohne Tabelle `alembic_version`, alle Stände bis 1.8.4) erkennt die Baseline-Migration
+  `0001`: Sie legt fehlende Tabellen, Spalten und Indizes an, lässt alle Daten stehen und markiert die Datenbank
+  als migriert. Angemeldete Geräte bleiben angemeldet.
+- Neue Datenbanken entstehen komplett aus den Migrationen; der Demo-Modus funktioniert wie bisher.
+- SQLite-Migrationen laufen mit `render_as_batch` und abgeschalteten Fremdschlüsseln, damit ein Neuaufbau von
+  Tabellen nie über `ON DELETE CASCADE` abhängige Zeilen löscht.
+
+### Neu
+- **Sicherung vor jeder Migration:** Bevor die App eine vorhandene Datenbank migriert, legt sie eine Kopie in
+  `backups/` neben der Datenbank an (`aquarium-vor-migration-<Zeit>.db`, die letzten 5 bleiben).
+- `deploy/install.sh` sichert die Datenbank bei jedem Update (`aquarium-vor-update-<Zeit>.db`), bevor der Dienst
+  neu startet, und bricht ab, wenn das nicht klappt.
+- `python -m app.migrate status|upgrade` zeigt den Migrationsstand bzw. migriert von Hand.
+
+### Upgrade
+- Wie immer: `git pull`, `bash scripts/build_frontend.sh`, `bash deploy/install.sh`. Die neue Abhängigkeit
+  `alembic` installiert `install.sh` mit. Beim ersten Start meldet das Log
+  „Datenbank von vor Alembic erkannt“ und die Migration auf `0001`.
+- Zurück auf 1.8.x: Sicherung aus `/var/lib/aquarium/backups/` zurückkopieren (die migrierte Datenbank läuft mit
+  1.8.4 aber ebenfalls, Alembic hat nur die Tabelle `alembic_version` ergänzt).
+
 ## [1.8.4] – unveröffentlicht
 
 ### Sicherheit

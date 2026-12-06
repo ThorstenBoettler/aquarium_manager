@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, String, create_engine, event, inspect, select, text
+from sqlalchemy import ForeignKey, String, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -188,30 +188,6 @@ def set_setting(key: str, value: str) -> None:
             s.add(Setting(key=key, value=value))
 
 
-def _migrate(engine) -> None:
-    """Einfache Schema-Anpassungen für bestehende Datenbanken."""
-    insp = inspect(engine)
-    cols = {c["name"] for c in insp.get_columns("water_parameters")}
-    if "target_value" not in cols:
-        with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE water_parameters ADD COLUMN target_value FLOAT"))
-    slot_cols = {c["name"] for c in insp.get_columns("schedule_slots")}
-    for name, ddl in (("start_mode", "VARCHAR(10) NOT NULL DEFAULT 'fixed'"), ("start_offset", "INTEGER NOT NULL DEFAULT 0"),
-                      ("end_mode", "VARCHAR(10) NOT NULL DEFAULT 'fixed'"), ("end_offset", "INTEGER NOT NULL DEFAULT 0")):
-        if name not in slot_cols:
-            with engine.begin() as conn:
-                conn.execute(text(f"ALTER TABLE schedule_slots ADD COLUMN {name} {ddl}"))
-    _migrate_maintenance(engine)
-
-
-def _migrate_maintenance(engine) -> None:
-    cols = {c["name"] for c in inspect(engine).get_columns("maintenance_tasks")}
-    for name in ("pre_alert_days", "notified_pre"):
-        if name not in cols:
-            with engine.begin() as conn:
-                conn.execute(text(f"ALTER TABLE maintenance_tasks ADD COLUMN {name} INTEGER"))
-
-
 def _apply_defaults(s: Session) -> None:
     ver = s.get(Setting, "water_defaults_version")
     if ver and ver.value == DEFAULTS_VERSION:
@@ -250,8 +226,9 @@ def _factory() -> sessionmaker[Session]:
     def _fk(dbapi_conn, _):  # noqa: ANN001
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
 
-    Base.metadata.create_all(engine)
-    _migrate(engine)
+    from .migrate import upgrade
+
+    upgrade(engine, path)
     return sessionmaker(engine, expire_on_commit=False)
 
 

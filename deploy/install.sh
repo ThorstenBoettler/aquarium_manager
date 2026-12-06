@@ -66,6 +66,21 @@ env.write_text("\n".join(lines) + "\n", encoding="utf-8")
 print("Secret Key in /etc/aquarium/aquarium.env eingetragen.")
 PY
 
+# Datenbank vor dem Update sichern (nach /var/lib/aquarium/backups, die letzten 5 bleiben). Die App sichert
+# zusätzlich selbst, bevor sie beim Start Migrationen anwendet.
+AQUARIUM_CONFIG=/etc/aquarium/config.yaml PYTHONPATH=/opt/aquarium/backend /opt/aquarium/venv/bin/python - <<'PY' || { echo "Sicherung der Datenbank fehlgeschlagen, Abbruch."; exit 1; }
+import shutil
+from pathlib import Path
+from app.config import get_config
+from app.migrate import backup
+path = get_config().app.db_path
+if path != ":memory:" and Path(path).is_file():
+    target = backup(path, "vor-update")
+    for p in (target.parent, *target.parent.iterdir()):  # der Dienst (User aquarium) muss dort selbst sichern können
+        shutil.chown(p, "aquarium", "aquarium")
+    print(f"Datenbank gesichert: {target}")
+PY
+
 install -m 644 "$SRC/deploy/aquarium.service" /etc/systemd/system/aquarium.service
 systemctl daemon-reload
 systemctl enable aquarium >/dev/null

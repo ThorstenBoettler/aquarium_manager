@@ -8,3 +8,4 @@ tzdata
 sqlalchemy>=2.0,<3
 astral>=3,<4
 pywebpush>=2,<3
+alembic>=1.16,<2
