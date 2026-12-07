@@ -1,10 +1,12 @@
 import { Component, inject, input, signal } from '@angular/core';
 import { t } from '../core/i18n';
 import { ExportParams, ExportService } from '../core/export';
+import { Session } from '../core/session';
 
-/** Knopf „CSV“: lädt einen Export herunter; Fehler erscheinen direkt daneben. */
+/** Knopf „CSV“: lädt einen Export herunter; Fehler erscheinen direkt daneben. Ist der CSV-Export ausgeschaltet, bleibt er unsichtbar. */
 @Component({
   selector: 'app-export-button',
+  host: { '[style.display]': "session.on('export') ? null : 'none'" },
   template: `
     <button type="button" class="exp" [disabled]="busy()" (click)="run()" [title]="tr('export.hinweis')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" /></svg>
@@ -24,6 +26,7 @@ import { ExportParams, ExportService } from '../core/export';
 })
 export class ExportButton {
   private exp = inject(ExportService);
+  protected session = inject(Session);
   /** Pfad unter /api/export/, z. B. "water-changes". */
   path = input.required<string>();
   params = input<ExportParams>({});

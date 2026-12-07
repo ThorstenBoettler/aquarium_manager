@@ -20,12 +20,12 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
-from . import auth, photos
+from . import auth, features, photos
 from .db import JournalEntry, StockAnimal, StockEvent, StockGroup, StockPhoto, session
 from .i18n import _
 from .users import deleted_names
 
-router = APIRouter(prefix="/api/stock", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/stock", dependencies=[Depends(auth.guard()), Depends(features.require("stock"))])
 
 KINDS = ("fish", "invertebrate", "plant", "coral", "other")
 ANIMAL_KINDS = ("fish", "invertebrate")  # nur hier gibt es Einzeltiere
@@ -118,7 +118,7 @@ def journal_for(s, tag: str, limit: int = 100) -> list[dict]:
     """Tagebucheinträge mit dem Schlagwort der Gruppe (ohne Groß/klein), neueste zuerst."""
     from .api_journal import entry_out, tags_of
 
-    if not tag:
+    if not tag or not features.on("journal"):
         return []
     want = tag.casefold()
     rows = s.scalars(select(JournalEntry).where(JournalEntry.tags.ilike(f"%{tag}%")).order_by(JournalEntry.time.desc()))
@@ -175,7 +175,10 @@ def recompute(g: StockGroup) -> None:
 
 
 def _journal(s, g: StockGroup, e: StockEvent, user: str, animal: StockAnimal | None = None) -> None:
-    """Legt zur Veränderung einen Tagebucheintrag an (mit Schlagwort der Gruppe → Markierung in Diagrammen)."""
+    """Legt zur Veränderung einen Tagebucheintrag an (mit Schlagwort der Gruppe → Markierung in Diagrammen).
+    Ist das Tagebuch ausgeschaltet, entsteht kein Eintrag."""
+    if not features.on("journal"):
+        return
     n = e.amount
     if animal is not None:
         title = (_("{name} abgegeben: {animal}", name=g.name, animal=animal.name) if e.kind == "remove"

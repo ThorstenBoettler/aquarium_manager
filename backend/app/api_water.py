@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from . import auth
+from . import auth, features
 from .config import get_config
 from .db import WaterChange, WaterParameter, get_setting, session, set_setting
 from .costs import water_price_per_m3
@@ -257,7 +257,7 @@ def changes(limit: int = Query(100, ge=1, le=500)):
     from .api_supplies import water_change_bookings
 
     lookup, gone = water_price_lookup(), deleted_names()
-    booked = water_change_bookings([c.id for c in rows])
+    booked = water_change_bookings([c.id for c in rows]) if features.on("supplies") else {}
     interval = int(get_setting("water_change_interval_days"))
     last = _ms(rows[0].time) if rows else None
     return {
@@ -281,7 +281,10 @@ def add_change(body: ChangeIn, request: Request):
     from .api_supplies import book_water_change, water_change_bookings, water_change_default
 
     user = auth.user_of(request).username or ""
-    bookings = [(u.id, u.amount) for u in body.supplies] if body.supplies is not None else water_change_default(liters)
+    if not features.on("supplies"):
+        bookings: list[tuple[int, float]] = []  # Vorrat ausgeschaltet: nichts abbuchen
+    else:
+        bookings = [(u.id, u.amount) for u in body.supplies] if body.supplies is not None else water_change_default(liters)
     with session() as s:
         row = WaterChange(time=when.replace(tzinfo=None), liters=liters, percent=percent, note=body.note.strip(), user=user)
         s.add(row)
@@ -363,12 +366,13 @@ async def reminders():
 
     from .api_maintenance import reminder_items
 
-    items.extend(await asyncio.to_thread(reminder_items))
+    if features.on("maintenance"):
+        items.extend(await asyncio.to_thread(reminder_items))
     items.sort(key=lambda i: (ORDER[i["state"]], i["due"] if i["due"] is not None else -1))
     from .api_supplies import attention_items
 
     try:
-        supplies = await asyncio.to_thread(attention_items)
+        supplies = await asyncio.to_thread(attention_items) if features.on("supplies") else []
     except Exception:  # noqa: BLE001
         log.exception("Vorrat nicht lesbar")
         supplies = []

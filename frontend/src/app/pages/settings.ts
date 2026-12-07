@@ -5,7 +5,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList, fmt } from '../core/api';
+import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList, fmt } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -98,7 +98,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label class="check"><input type="checkbox" name="nh" [(ngModel)]="notif.heating" /> {{ tr('heat.notif') }}</label>
             <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
             <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
-            <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label>
+            @if (session.on('supplies')) { <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label> }
             <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
             <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
             <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>
@@ -111,6 +111,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.alarm_hinweis_grenzwerte') }}</p>
+          @if (session.on('vacation')) {
           <h3>{{ tr('settings.urlaubsmodus') }}</h3>
           <div class="grid">
             <label>{{ tr('settings.urlaub_bericht_um') }} <input type="time" name="vtime" [(ngModel)]="notif.vacation_report_time" /></label>
@@ -118,6 +119,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label>{{ tr('settings.urlaub_verbindung_min') }} <input type="number" min="1" name="vcon" [(ngModel)]="notif.vacation_connection_after_min" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.urlaub_hinweis') }}</p>
+          }
           <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
           }
         }
@@ -215,6 +217,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
       }
 
       <!-- ------------------------------------------------------ Daten exportieren (alle Rollen) -->
+      @if (session.on('export')) {
       <section class="card">
         <button type="button" class="head" (click)="toggle('export')" [attr.aria-expanded]="open() === 'export'"><h2>{{ tr('export.titel') }}</h2><span class="sub">{{ tr('export.sub') }}</span></button>
         @if (open() === 'export') {
@@ -225,16 +228,21 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <li><span>{{ tr('export.wasserwerte') }}</span><app-export-button path="water-values" /></li>
             <li><span>{{ tr('export.wasserwechsel') }}</span><app-export-button path="water-changes" /></li>
             <li><span>{{ tr('export.schaltprotokoll') }}</span><app-export-button path="log" [params]="{ range: '90d' }" /></li>
-            <li><span>{{ tr('export.wartung') }}</span><app-export-button path="maintenance" /></li>
+            @if (session.on('maintenance')) { <li><span>{{ tr('export.wartung') }}</span><app-export-button path="maintenance" /></li> }
             <li><span>{{ tr('export.kosten') }}</span><app-export-button path="costs" /></li>
-            <li><span>{{ tr('export.vorrat_bestand') }}</span><app-export-button path="supplies/stock" /></li>
-            <li><span>{{ tr('export.vorrat_buchungen') }}</span><app-export-button path="supplies" /></li>
-            <li><span>{{ tr('jr.title') }}</span><app-export-button path="journal" /></li>
-            <li><span>{{ tr('st.title') }}</span><app-export-button path="stock" /></li>
-            <li><span>{{ tr('st.export_events_label') }}</span><app-export-button path="stock-events" /></li>
+            @if (session.on('supplies')) {
+              <li><span>{{ tr('export.vorrat_bestand') }}</span><app-export-button path="supplies/stock" /></li>
+              <li><span>{{ tr('export.vorrat_buchungen') }}</span><app-export-button path="supplies" /></li>
+            }
+            @if (session.on('journal')) { <li><span>{{ tr('jr.title') }}</span><app-export-button path="journal" /></li> }
+            @if (session.on('stock')) {
+              <li><span>{{ tr('st.title') }}</span><app-export-button path="stock" /></li>
+              <li><span>{{ tr('st.export_events_label') }}</span><app-export-button path="stock-events" /></li>
+            }
           </ul>
         }
       </section>
+      }
 
       <!-- ------------------------------------------------------ Sicherung (Admin) -->
       @if (session.isAdmin()) {
@@ -293,6 +301,24 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
       }
 
     @if (data(); as d) {
+      <!-- ------------------------------------------------------ Funktionen -->
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('features')" [attr.aria-expanded]="open() === 'features'"><h2>{{ tr('feat.title') }}</h2>
+          <span class="sub">{{ tr('feat.sub', { n: featuresOn(), m: featureList.length }) }}</span></button>
+        @if (open() === 'features') {
+          <p class="muted hint">{{ tr('feat.hint') }}</p>
+          <ul class="features">
+            @for (f of featureList; track f) {
+              <li>
+                <label class="check"><input type="checkbox" [name]="'feat_' + f" [(ngModel)]="feat[f]" /> <b>{{ tr('feat.' + f) }}</b></label>
+                <span class="muted">{{ tr('feat.' + f + '_off') }}</span>
+              </li>
+            }
+          </ul>
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveFeatures', secs: ['features'] }" />
+        }
+      </section>
+
       <!-- ------------------------------------------------------ Allgemein -->
       <section class="card">
         <button type="button" class="head" (click)="toggle('general')" [attr.aria-expanded]="open() === 'general'"><h2>{{ tr('settings.allgemein') }}</h2><span class="sub">{{ tr('settings.becken_strom_und_wasserpreis') }}</span></button>
@@ -621,6 +647,10 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
     .exports { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
     .exports li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--card-edge); }
     .exports li:first-child { border-top: 0; }
+    .features { list-style: none; padding: 0; margin: 8px 0 0; display: grid; }
+    .features li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--card-edge); }
+    .features li:first-child { border-top: 0; }
+    .features li .muted { font-size: 0.88rem; padding-left: 32px; }
     .exports li span { flex: 1; min-width: 0; }
     .errs { margin: 14px 0 0; padding: 10px 16px 10px 32px; border-radius: 12px; border: 1px solid var(--alarm); color: var(--alarm); font-size: 0.92rem; }
     .err { color: var(--alarm); margin: 8px 0 0; }
@@ -700,6 +730,10 @@ export class SettingsPage implements OnInit {
   confirmDelete = signal<string | null>(null);
   uploadFile = signal<File | null>(null);
   upd: { enabled: boolean; repo: string; interval_h: number } = { enabled: true, repo: '', interval_h: 12 };
+  // Funktionen ein/aus
+  readonly featureList = FEATURES;
+  feat: Features = { ...ALL_FEATURES };
+  featuresOn() { return FEATURES.filter((f) => this.session.on(f)).length; }
 
   ngOnInit() {
     // Konfiguration nur für Admins; alle anderen sehen Konto, Benachrichtigungen dieses Geräts und ihre Geräte
@@ -749,6 +783,7 @@ export class SettingsPage implements OnInit {
     this.notif.hysteresis_c = dIn(this.notif.hysteresis_c);
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
     this.upd = { ...s['updates'] };
+    this.feat = { ...ALL_FEATURES, ...(s['features'] ?? {}) };
   }
 
   toggle(id: string) { this.open.set(this.open() === id ? null : id); this.msg.set(''); this.err.set([]); }
@@ -800,6 +835,7 @@ export class SettingsPage implements OnInit {
       for (const s of secs) if (this.data()?.overridden.includes(s)) { const r = await firstValueFrom(this.api.resetSection(s)); if (r.restart_required) this.needRestart.set(true); }
       this.msg.set(tl('settings.zurueckgesetzt_auf_die_werte'));
       this.load();
+      if (secs.includes('features')) this.session.apply(await firstValueFrom(this.api.authStatus()));
     } catch { this.err.set([tl('settings.zuruecksetzen_fehlgeschlagen')]); }
   }
 
@@ -848,6 +884,10 @@ export class SettingsPage implements OnInit {
   saveSched() { return this.put('scheduler', this.sched); }
   saveTap() {
     return (async () => { await this.put('tapwater', this.tap); await this.put('salt', this.salt); await this.put('salt2', this.salt2); })();
+  }
+  async saveFeatures() {
+    await this.put('features', { ...this.feat });
+    this.session.apply(await firstValueFrom(this.api.authStatus()));  // Menü und Seiten sofort anpassen
   }
   saveNotif() { return this.put('notifications', { ...this.notif, hysteresis_c: dOut(this.notif.hysteresis_c) }); }
 

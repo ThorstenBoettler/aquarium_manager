@@ -96,7 +96,7 @@ import { Session } from '../core/session';
 
     <app-pump-schedules />
 
-    @if (scenes().length) {
+    @if (scenes().length && session.on('scenes')) {
       <section class="card scenes">
         <div class="head">
           <h2>{{ tr('scn.title') }}</h2>
@@ -276,7 +276,7 @@ export class SchedulesPage implements OnInit {
 
   ngOnInit() {
     this.load();
-    this.api.scenes().subscribe({ next: (o) => this.scenes.set(o.scenes), error: () => this.scenes.set([]) });
+    if (this.session.on('scenes')) this.api.scenes().subscribe({ next: (o) => this.scenes.set(o.scenes), error: () => this.scenes.set([]) });
   }
 
   load() {

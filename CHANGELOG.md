@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.14.0]
+
+### Neu: Funktionen ein- und ausschalten
+- **Einstellungen → Funktionen** (nur Admin): je ein Schalter für Szenen, Urlaubsmodus, Tagebuch, Bestand, Wartung,
+  Vorrat und CSV-Export. Standard ist alles an, nach dem Update ändert sich also nichts.
+- **Aus heißt:** Menüpunkt, Kacheln und Knöpfe verschwinden für alle Benutzer, auch auf Übersicht und Steuerung. Die
+  übrigen Kacheln rücken ohne Lücke nach. Der Server sperrt die zugehörigen Schnittstellen, ein direkter Link führt zur
+  Übersicht.
+- **Die Daten bleiben erhalten**, auch in jeder Sicherung. Nach dem Einschalten ist alles wie vorher da.
+- **Szenen aus:** Auch zeitgesteuerte Szenen laufen nicht. Eine laufende Szene wird vorher sauber beendet und stellt die
+  Geräte zurück. Beim Einschalten werden verpasste Zeiten nicht nachgeholt.
+- **Urlaub aus:** Ein laufender Urlaub wird beendet, Statusbericht und Zusammenfassung entfallen (auch nicht nachträglich).
+- **Wartung aus:** keine Wartungsaufgaben auf der Übersicht und keine Wartungserinnerungen per Push.
+- **Tagebuch aus:** Der Bestand bekommt den Menüpunkt des Tagebuchs. Veränderungen im Bestand legen keine Einträge an,
+  die Markierungen in den Diagrammen entfallen.
+- **Vorrat aus:** Der Salzrechner beim Wasserwechsel rechnet weiter die Mengen aus, aber ohne Vorschlag zum Abbuchen und
+  ohne Abbuchung. Futter und Dünger werden nicht abgebucht, Einkaufsliste, Nachkauf-Pushs und der Futterabgleich im
+  Urlaubsmodus entfallen. Feste Gaben aus der ausgeschalteten Zeit werden beim Einschalten nicht nachgebucht.
+- **CSV-Export aus:** Alle CSV-Knöpfe und „Daten exportieren“ verschwinden. Die Datenbank-Sicherung bleibt.
+- Auch in der `config.yaml` setzbar (Abschnitt `features`).
+
 ## [2.13.0]
 
 ### Neu: Szenen

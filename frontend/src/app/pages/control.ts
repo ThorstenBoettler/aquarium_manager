@@ -29,7 +29,7 @@ import { Session } from '../core/session';
 
     @if (store.data(); as c) {
       <div class="grid">
-        <app-scenes-card />
+        @if (session.on('scenes')) { <app-scenes-card /> }
         <section class="card">
           <h2>{{ tr('control.geraete') }}</h2>
           <app-device-list />
@@ -73,9 +73,9 @@ import { Session } from '../core/session';
         </div>
         }
 
-        <app-vacation-card />
+        @if (session.on('vacation')) { <app-vacation-card /> }
       </div>
-      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/szenen">{{ tr('scn.title') }}</a> · <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
+      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · @if (session.on('scenes')) { <a routerLink="/szenen">{{ tr('scn.title') }}</a> · } @if (session.on('maintenance')) { <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · } <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
     } @else if (!store.failed()) {
       <p class="muted">{{ tr('control.lade_geraete') }}</p>
     }

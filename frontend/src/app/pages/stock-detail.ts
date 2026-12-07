@@ -55,7 +55,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
                 <dd>{{ tr('st.n_animals', { n: g.animals_active }) }}@if (g.males || g.females) { · ♂ {{ g.males }} · ♀ {{ g.females }} }</dd>
               }
               @if (g.tag) {
-                <dt>{{ tr('st.tag') }}</dt><dd><a routerLink="/tagebuch" [queryParams]="{ tag: g.tag }">#{{ g.tag }}</a></dd>
+                <dt>{{ tr('st.tag') }}</dt><dd>@if (session.on('journal')) { <a routerLink="/tagebuch" [queryParams]="{ tag: g.tag }">#{{ g.tag }}</a> } @else { #{{ g.tag }} }</dd>
               }
             </dl>
             @if (g.notes) { <p class="notes">{{ g.notes }}</p> }
@@ -93,7 +93,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
           </div>
           <p class="muted preview">{{ preview(c) }}</p>
           <label>{{ tr('jr.text') }} <textarea name="note" rows="2" [(ngModel)]="c.note" maxlength="10000"></textarea></label>
-          <label class="check"><input type="checkbox" name="journal" [(ngModel)]="c.journal" /> {{ tr('st.make_journal') }}</label>
+          @if (session.on('journal')) { <label class="check"><input type="checkbox" name="journal" [(ngModel)]="c.journal" /> {{ tr('st.make_journal') }}</label> }
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
             <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
@@ -147,7 +147,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
                 @if (e.note) { <span class="note">{{ e.note }}</span> }
               </span>
               <span class="right">
-                @if (e.journal_id) { <a [routerLink]="['/tagebuch']" [queryParams]="{ eintrag: e.journal_id }" [title]="tr('st.open_entry')">{{ tr('jr.title') }}</a> }
+                @if (e.journal_id && session.on('journal')) { <a [routerLink]="['/tagebuch']" [queryParams]="{ eintrag: e.journal_id }" [title]="tr('st.open_entry')">{{ tr('jr.title') }}</a> }
                 @if (e.user) { <span class="muted by">{{ userLabel(e.user, e.user_deleted) }}</span> }
                 @if (session.canEdit() && e.kind !== 'start') {
                   @if (confirmUndo() === e.id) {
@@ -163,6 +163,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
         @if (undoError()) { <p class="err" role="alert">{{ undoError() }}</p> }
       </section>
 
+      @if (session.on('journal')) {
       <section class="card">
         <div class="sec-head">
           <h2>{{ tr('st.journal') }}</h2>
@@ -184,6 +185,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
           }
         </ul>
       </section>
+      }
     } @else if (!error()) {
       <p class="muted">{{ tr('st.loading') }}</p>
     }
@@ -251,7 +253,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
           </div>
           @if (!a.id) {
             <label class="check"><input type="checkbox" name="added" [(ngModel)]="a.added" /> {{ tr('st.animal_added') }}</label>
-            @if (a.added) { <label class="check"><input type="checkbox" name="ajournal" [(ngModel)]="a.journal" /> {{ tr('st.make_journal') }}</label> }
+            @if (a.added && session.on('journal')) { <label class="check"><input type="checkbox" name="ajournal" [(ngModel)]="a.journal" /> {{ tr('st.make_journal') }}</label> }
           }
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">

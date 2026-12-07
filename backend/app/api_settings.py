@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
-from . import auth, backup, units, updates
+from . import auth, backup, features, units, updates
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, write_override, _yaml_path,
 )
@@ -100,19 +100,35 @@ def get_settings():
     }
 
 
+async def _after_features(old: dict[str, bool]) -> None:
+    """Funktionen umgeschaltet: laufende Szenen/Urlaube beenden usw."""
+    try:
+        await features.changed(old, features.as_dict())
+    except Exception:  # noqa: BLE001 - gespeichert ist es; Hintergrundaufgaben holen den Rest nach
+        log.exception("Funktionsschalter: Aufräumen fehlgeschlagen")
+
+
 @router.put("/settings/{section}")
-def put_section(section: str, body: SectionIn):
+async def put_section(section: str, body: SectionIn):
     _check(section, body.value)
+    old = features.as_dict()
     write_override(section, body.value if section != "electricity" else body.value)
-    return {"ok": True, "restart_required": _apply_hot(section)}
+    restart = _apply_hot(section)
+    if section == "features":
+        await _after_features(old)
+    return {"ok": True, "restart_required": restart}
 
 
 @router.delete("/settings/{section}")
-def reset_section(section: str):
+async def reset_section(section: str):
     if section not in SECTIONS:
         raise HTTPException(404, _("Unbekannter Abschnitt"))
+    old = features.as_dict()
     write_override(section, None, reset=True)
-    return {"ok": True, "restart_required": _apply_hot(section)}
+    restart = _apply_hot(section)
+    if section == "features":
+        await _after_features(old)
+    return {"ok": True, "restart_required": restart}
 
 
 class StateTest(BaseModel):

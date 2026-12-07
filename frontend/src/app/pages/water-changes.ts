@@ -246,7 +246,7 @@ export class WaterChangesPage implements OnInit {
 
   ngOnInit() {
     this.load(); this.store.watch(this.destroyRef);
-    if (this.session.canEdit()) {
+    if (this.session.canEdit() && this.session.on('supplies')) {  // Vorrat ausgeschaltet: nur die Mengen, kein Abbuchen
       this.api.supplies().subscribe({
         next: (r) => {
           this.wcItems = r.items.filter((i) => i.enabled && i.mode === 'waterchange');

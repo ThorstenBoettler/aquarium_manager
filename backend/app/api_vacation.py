@@ -15,13 +15,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import auth, push, units
+from . import auth, features, push, units
 from .config import get_config
 from .db import SupplyItem, SupplyLog, User, Vacation, session
 from .i18n import _
 
 log = logging.getLogger("aquarium.vacation")
-router = APIRouter(prefix="/api/vacations", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/vacations", dependencies=[Depends(auth.guard()), Depends(features.require("vacation"))])
 
 MAX_DAYS = 90            # längster Urlaub
 FEED_WINDOW_DAYS = 14    # Fütterungen pro Tag aus den letzten 14 Tagen
@@ -116,6 +116,8 @@ def food_check(end: datetime, feedings_per_day: float | None, now: datetime | No
     from .api_supplies import _round, daily_rate
 
     now = now or _now()
+    if not features.on("supplies"):  # ohne Vorrat kein Futterabgleich
+        return {"ok": True, "problems": 0, "items": [], "feedings_per_day": None, "disabled": True}
     days = max(0.0, (end - now).total_seconds() / DAY_S)
     out = []
     with session() as s:
@@ -300,7 +302,7 @@ async def summary(vid: int, with_points: bool = True) -> dict:
         "feedings": await feedings_between(start, end),
         "alarm_list": _json(v.alarms),
         "electricity": electricity,
-        "supplies": await asyncio.to_thread(_supplies_used, start, end),
+        "supplies": await asyncio.to_thread(_supplies_used, start, end) if features.on("supplies") else [],
     }
 
 
@@ -365,7 +367,8 @@ async def catch_up_reminders() -> None:
     except Exception:  # noqa: BLE001
         log.warning("Erinnerungen nach dem Urlaub nicht lesbar", exc_info=True)
         return
-    await asyncio.to_thread(mark_notified)  # Wartung: nicht zusätzlich einzeln melden
+    if features.on("maintenance"):
+        await asyncio.to_thread(mark_notified)  # Wartung: nicht zusätzlich einzeln melden
     if not items:
         return
     text = ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)

@@ -3,7 +3,8 @@ import { HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, tap } from 'rxjs';
-import { ApiService, AuthStatus, Me, Role } from './api';
+import { ALL_FEATURES, ApiService, AuthStatus, Feature, Features, Me, Role } from './api';
+import { featuresFrom } from './features';
 
 const TOKEN_KEY = 'aquarium.token';
 const THEME_KEY = 'aquarium.theme';
@@ -22,6 +23,10 @@ export class Session {
   canEdit = computed(() => this.can('user'));
   isAdmin = computed(() => this.can('admin'));
   isGuest = computed(() => !this.user() && this.guestAccess());
+  /** Eingeschaltete Funktionen (Einstellungen → Funktionen). Aus = Menüpunkt, Kacheln und Knöpfe ausgeblendet. */
+  features = signal<Features>({ ...ALL_FEATURES });
+
+  on(f: Feature) { return this.features()[f]; }
 
   can(role: Role) { const r = this.role(); return r !== null && RANK[r] >= RANK[role]; }
 
@@ -35,6 +40,7 @@ export class Session {
     setTempUnit(s.temp_unit);
     this.guestAccess.set(s.guest_access);
     this.user.set(s.user);
+    this.features.set(featuresFrom(s.features));
   }
 }
 
@@ -99,6 +105,18 @@ export const accountGuard: CanActivateFn = () => {
     tap((s) => { api.title.set(s.title); session.apply(s); }),
     map((s) => (s.user ? true : router.createUrlTree(['/login']))),
     catchError(() => of(router.createUrlTree(['/login']))),
+  );
+};
+
+/** Seite einer abschaltbaren Funktion: ausgeschaltet geht es zur Übersicht (bzw. zu `fallback`, falls dort an). */
+export const featureGuard = (f: Feature, fallback?: { feature: Feature; url: string }): CanActivateFn => () => {
+  const api = inject(ApiService);
+  const session = inject(Session);
+  const router = inject(Router);
+  return api.authStatus().pipe(
+    tap((s) => session.apply(s)),
+    map(() => session.on(f) || (fallback && session.on(fallback.feature) ? router.parseUrl(fallback.url) : router.createUrlTree(['/']))),
+    catchError(() => of(true)),
   );
 };
 

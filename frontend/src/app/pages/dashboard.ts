@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { t, tl } from '../core/i18n';
 import { ApiService, Dashboard as DashboardData, fmt, fmtT } from '../core/api';
 import { dU, uSym } from '../core/units';
@@ -41,7 +41,7 @@ import { HeatingCard } from '../ui/heating-card';
     }
 
     @if (data(); as d) {
-      <section class="grid">
+      <section class="grid" [style.--areas-wide]="areas().wide" [style.--areas-narrow]="areas().narrow">
         @if (d.temperature; as t) {
           <div class="left">
           <article class="card tankcard">
@@ -130,7 +130,7 @@ import { HeatingCard } from '../ui/heating-card';
       border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
     .alert a { color: var(--accent); }
-    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: 'tank stats' 'tank reminders' 'tank supplies' 'tank chart' 'tank devices'; align-items: start; }
+    .grid { display: grid; gap: 18px; grid-template-columns: minmax(280px, 340px) 1fr; grid-template-areas: var(--areas-wide, 'tank stats' 'tank reminders' 'tank supplies' 'tank chart' 'tank devices'); align-items: start; }
     .left { grid-area: tank; display: grid; gap: 14px; align-content: start; }
     .tankcard { text-align: center; }
     .stats { grid-area: stats; }
@@ -161,7 +161,7 @@ import { HeatingCard } from '../ui/heating-card';
     .legend { display: flex; align-items: center; gap: 6px; margin: -8px 0 8px; }
     .sw { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--warn); }
     @media (max-width: 860px) {
-      .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'supplies' 'chart' 'devices'; }
+      .grid { grid-template-columns: 1fr; grid-template-areas: var(--areas-narrow, 'tank' 'stats' 'reminders' 'supplies' 'chart' 'devices'); }
       dd { font-size: 1.25rem; }
     }
   `,
@@ -172,6 +172,12 @@ export class Dashboard implements OnInit {
   private destroyRef = inject(DestroyRef);
   controls = inject(ControlStore);
   reminders = inject(ReminderStore);
+  /** Rasterbereiche nur für Kacheln, die gerade da sind (sonst bleibt eine leere Zeile mit doppeltem Abstand). */
+  areas = computed(() => {
+    const rows = ['stats', ...(this.reminders.data()?.items.length ? ['reminders'] : []),
+      ...(this.reminders.supplies().length ? ['supplies'] : []), 'chart', 'devices'];
+    return { wide: rows.map((r) => `'tank ${r}'`).join(' '), narrow: ['tank', ...rows].map((r) => `'${r}'`).join(' ') };
+  });
   remText = remText;
   supplyStatus = supplyStatus;
   data = signal<DashboardData | null>(null);
