@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, String, create_engine, event, select
+from sqlalchemy import ForeignKey, String, Text, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -203,6 +203,23 @@ class LoginFailure(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     client: Mapped[str] = mapped_column(String(64), index=True)
     time: Mapped[datetime] = mapped_column(index=True)  # UTC, ohne Zeitzone
+
+
+class Vacation(Base):
+    """Urlaub: Zeitraum (UTC, ohne Zeitzone), in dem täglich ein Statusbericht kommt, Alarme schneller melden und
+    Erinnerungen bis zum Ende ruhen. Tagesberichte und Alarme werden für die Zusammenfassung mitgeschrieben (JSON)."""
+    __tablename__ = "vacations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    start: Mapped[datetime]
+    end: Mapped[datetime]
+    note: Mapped[str] = mapped_column(String(200), default="")
+    user: Mapped[str] = mapped_column(String(40), default="")  # Benutzername (Text, bleibt nach Löschen)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    last_report: Mapped[str | None] = mapped_column(String(10), default=None)  # lokales Datum des letzten Berichts
+    finished: Mapped[bool] = mapped_column(default=False)  # Ende verarbeitet (Zusammenfassung, Erinnerungen nachgeholt)
+    reports: Mapped[str] = mapped_column(Text, default="[]")
+    alarms: Mapped[str] = mapped_column(Text, default="[]")
 
 
 class Setting(Base):

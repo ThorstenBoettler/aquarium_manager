@@ -198,6 +198,13 @@ export class ApiService {
   powerOverview(): Observable<PowerOverview> { return this.http.get<PowerOverview>('/api/power/overview'); }
   powerHistory(range: string): Observable<PowerHistory> { return this.http.get<PowerHistory>('/api/power/history', { params: { range } }); }
   reminders(): Observable<Reminders> { return this.http.get<Reminders>('/api/water/reminders'); }
+  vacations(): Observable<VacationOverview> { return this.http.get<VacationOverview>('/api/vacations'); }
+  vacationCheck(end: number): Observable<FoodCheck> { return this.http.post<FoodCheck>('/api/vacations/check', { end }); }
+  createVacation(b: VacationDraft): Observable<Vacation & { food: FoodCheck }> { return this.http.post<Vacation & { food: FoodCheck }>('/api/vacations', b); }
+  updateVacation(id: number, b: VacationDraft): Observable<Vacation & { food: FoodCheck }> { return this.http.put<Vacation & { food: FoodCheck }>(`/api/vacations/${id}`, b); }
+  endVacation(id: number): Observable<Vacation> { return this.http.post<Vacation>(`/api/vacations/${id}/end`, {}); }
+  deleteVacation(id: number): Observable<unknown> { return this.http.delete(`/api/vacations/${id}`); }
+  vacationSummary(id: number): Observable<VacationSummary> { return this.http.get<VacationSummary>(`/api/vacations/${id}/summary`); }
   maintenance(): Observable<{ tasks: MaintenanceTask[] }> { return this.http.get<{ tasks: MaintenanceTask[] }>('/api/maintenance'); }
   createMaintenance(b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.post<MaintenanceTask>('/api/maintenance', b); }
   updateMaintenance(id: number, b: MaintenanceDraft): Observable<MaintenanceTask> { return this.http.put<MaintenanceTask>(`/api/maintenance/${id}`, b); }
@@ -335,4 +342,28 @@ export interface PumpStatus {
 export interface PumpSchedules {
   configured: boolean; pump: { name: string; min: number; max: number; speed: number | null } | null;
   profiles: PumpProfile[]; status: PumpStatus | null;
+}
+
+// ---- Urlaub ----
+export interface VacationReport { date: string; tmin: number | null; tmax: number | null; feedings: number | null; issues: string[]; alarms: number }
+export interface VacationDraft { start: number; end: number; note: string }
+export interface Vacation {
+  id: number; start: number; end: number; note: string; user: string | null; state: 'upcoming' | 'active' | 'past';
+  days: number; alarms: number; reports: VacationReport[]; finished: boolean;
+}
+export interface FoodItemCheck {
+  id: number; name: string; unit: string; quantity: number; need: number | null; rate_per_day: number | null;
+  lasts_until: number | null; enough: boolean | null; expires_before_end: boolean; expires: number | null;
+}
+export interface FoodCheck { ok: boolean; problems: number; items: FoodItemCheck[]; feedings_per_day: number | null }
+export interface VacationOverview {
+  active: Vacation | null; upcoming: Vacation[]; recent: Vacation | null; past: Vacation[]; food: FoodCheck | null; report_time: string;
+}
+export interface VacationSummary extends Vacation {
+  until: number;
+  temperature: { stats: Stats | null; points: Point[]; limits: Limits };
+  feedings: number | null;
+  alarm_list: { t: number; title: string; body: string }[];
+  electricity: { kwh: number; cost: number; from: string; to: string } | null;
+  supplies: { name: string; unit: string; amount: number }[];
 }

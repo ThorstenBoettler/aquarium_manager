@@ -24,6 +24,7 @@ export const routes: Routes = [
           { path: 'kosten', loadComponent: () => import('./pages/costs').then((m) => m.CostsPage), title: 'title.costs' },
         ],
       },
+      { path: 'urlaub/:id', loadComponent: () => import('./pages/vacation-summary').then((m) => m.VacationSummaryPage), title: 'title.vacation' },
       { path: 'protokoll', loadComponent: () => import('./pages/log').then((m) => m.LogPage), title: 'title.log' },
       {
         path: 'wasser',

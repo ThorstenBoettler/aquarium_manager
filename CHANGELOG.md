@@ -2,6 +2,32 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.8.0] – unveröffentlicht
+
+### Neu: Urlaubsmodus
+- **Steuerung → Urlaub:** Zeitraum (von/bis) eintragen, optional mit Notiz wie „Nachbar schaut Mi vorbei“. Der
+  Urlaubsmodus beginnt und endet automatisch, lässt sich ändern und vorzeitig beenden. Mehrere Urlaube können
+  vorgeplant werden, sie dürfen sich nicht überschneiden (höchstens 90 Tage).
+- **Futterabgleich:** Beim Eintragen rechnet die App aus, ob das Futter im Vorrat (Art „Futter“ oder Verbrauch „pro
+  Fütterung“) bis zum Ende reicht, und warnt sonst mit dem Tag, an dem es ausgeht. Grundlage ist der Verbrauch der
+  letzten 30 Tage; fehlt der, bei „pro Fütterung“ die Zahl der Fütterungen der letzten 14 Tage. Auch eine
+  Haltbarkeit, die vor dem Urlaubsende abläuft, wird gemeldet. Es gibt keinen eigenen Futterplan, die normalen
+  Fütterungen laufen weiter.
+- **Täglicher Statusbericht per Push** zur einstellbaren Uhrzeit (Standard 19:00): Temperatur min/max des Tages,
+  wie oft die Fütterung lief, ob Pumpe und Geräte normal sind (ioBroker erreichbar, keine Sicherheitsabschaltung,
+  Geräte wie im Zeitplan, Geräte mit Ausschalt-Rückfrage wie Filter an, Pumpe wie im Pumpenplan) und die Zahl der
+  Alarme. Der Bericht geht nur an die Geräte der Person, die den Urlaub eingetragen hat; hat sie kein Push-Abo, an
+  die Admins. Alarme gehen wie bisher sofort an alle.
+- **Sicherheit im Urlaub:** Verbindungsalarme (ioBroker/InfluxDB) schon nach 5 statt 10 Minuten, anhaltende Alarme
+  alle 2 statt 6 Stunden (beides einstellbar). Wasserwechsel-, Mess- und Wartungserinnerungen ruhen und kommen nach
+  dem Urlaub gesammelt in einer Nachricht. Die Einkaufsliste (Vorrat knapp) kommt weiter.
+- **Nach dem Urlaub:** Push „Willkommen zurück“ mit Kurzfassung und eine Übersichtsseite mit Temperaturverlauf,
+  Tagesberichten, Fütterungen, allen Alarmen, Stromverbrauch und verbrauchtem Vorrat. Sie ist 14 Tage lang über die
+  Steuerung erreichbar (während des Urlaubs als „Bisheriger Verlauf“).
+- Einstellungen → Benachrichtigungen: neuer Abschnitt „Urlaubsmodus“ (Berichtszeit, Wiederholung, Verbindungsalarm).
+- Rechte: Urlaub eintragen, ändern und beenden dürfen User und Admin, ansehen alle.
+- Datenbank: neue Tabelle `vacations` (Migration 0005, beim Start automatisch mit Sicherung).
+
 ## [2.7.1] – unveröffentlicht
 
 ### Behoben: fehlende Übersetzungen

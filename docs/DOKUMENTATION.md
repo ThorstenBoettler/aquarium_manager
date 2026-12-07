@@ -87,6 +87,9 @@ Wiederkehrende Aufgaben (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) mit I
 Futter, Dünger & Zusätze und Sonstiges mit Bestand, Einheit, Packungsgröße, optionalem Mindestbestand, Warnschwelle in Tagen und Haltbarkeit. Verbrauch (`mode`): `manual` (nur Buchungen „Verbraucht“), `feeding` (`amount` je Fütterung; gebucht in `api_supplies.note_change`, das in `main.py` an `controls.on_change` hängt und bei jedem Wechsel der Fütterung auf „an“ auslöst, auch von außen) oder `dose` (`amount` alle `interval_days` Tage ab `next_dose`; `api_supplies.run` bucht jede Minute fällige Gaben, nach einer Pause bis zu 400 nachträglich). Reichweite = Bestand / Tagesverbrauch; bei `dose` aus der Einstellung, sonst aus den Buchungen `use`/`auto` der letzten 30 Tage (frühestens nach 2 Tagen). Zustand `ok`/`low`/`empty`, Haltbarkeit `soon` (≤ 14 Tage)/`expired`. Knappe Artikel liefert `/api/water/reminders` unter `supplies` (Übersicht, Menü-Zahl). Push: `Notifier.supplies_low` meldet einmal je Zustand (`supply_items.notified`), die tägliche Übersicht nennt „Nachkaufen: …“. Rechte: Lesen Viewer, Buchen und Pflegen User.
 Ab 2.6.0 zusätzlich `mode` `waterchange` (Art `salt` = Salze & Wasseraufbereitung): `amount` je Liter Wechselwasser oder, mit `salt_link` `salt`/`salt2`, die Menge aus dem Salzrechner (Gramm; Einheit `kg` wird umgerechnet, mit zwei Salzen die Kombination). `POST /api/water/changes` nimmt `supplies: [{id, amount}]` (Mengen in der Einheit des Artikels, die Oberfläche schlägt sie vor); fehlt die Liste, werden nur die Artikel „je Liter“ gebucht. Buchungen haben `kind` `wc` und `water_change_id`; Löschen des Wasserwechsels nimmt sie zurück (`api_supplies.revert_water_change`).
 
+### 2.8b Urlaubsmodus (ab 2.8.0)
+Tabelle `vacations`, Modul `api_vacation.py` (`/api/vacations`, Lesen Viewer, Schreiben User). Ein Urlaub ist aktiv, solange `start <= jetzt < end` (UTC). `food_check` vergleicht für Artikel mit `category` `food` oder `mode` `feeding` den Bestand mit Tagesverbrauch × verbleibende Tage (bis `end`); Tagesverbrauch aus `api_supplies.daily_rate`, ersatzweise `amount` × Fütterungen pro Tag (Schaltprotokoll, 14 Tage). `Notifier.tick` ruft jede Minute `api_vacation.tick`: Tagesbericht zur Zeit `notifications.vacation_report_time` (einmal je Tag, `last_report`; nur wenn der Urlaub zu dieser Zeit schon lief), nach dem Ende einmal Zusammenfassung (`finished`) und `catch_up_reminders` (gesammelte Erinnerungen an alle, danach `api_maintenance.mark_notified`, damit Wartung nicht doppelt kommt). Bericht und Zusammenfassung gehen per `push.send_all(user_id=…)` an den Anleger, ohne dessen Abo an die Admins. Während des Urlaubs: `connection_after_min` und `repeat_hours` höchstens `vacation_connection_after_min`/`vacation_repeat_hours`, `maintenance_due` stumm, tägliche Übersicht nur mit Vorrat; gesendete Alarme schreibt `record_alarm` in `vacations.alarms`. Seite `/urlaub/:id` zeigt `GET /api/vacations/{id}/summary`.
+
 ### 2.9 Benachrichtigungen
 Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), knappen oder ablaufenden Vorrat, vergessenen Wasserwechsel-Modus und Verbindungsstörungen (siehe 6.12).
 
@@ -240,6 +243,9 @@ auth_sessions      login_failures
 #### `supply_items` und `supply_log` – Vorrat (ab 2.5.0)
 `supply_items`: `name`, `category` (`food`/`fertilizer`/`salt`/`other`), `unit`, `quantity`, `pack_size`, `min_quantity`, `warn_days`, `mode` (`manual`/`dose`/`feeding`/`waterchange`), `amount`, `salt_link` (`salt`/`salt2`, ab 2.6.0), `interval_days`, `next_dose` (UTC), `expires` (UTC), `note`, `enabled`, `created`, `notified` (zuletzt gemeldeter Zustand). `supply_log`: `item_id` (FK, Cascade), `time`, `kind` (`refill`/`use`/`auto`/`wc`/`set`), `amount` (Änderung, vorzeichenbehaftet), `note`, `user`, `water_change_id` (ab 2.6.0). Automatische Buchungen (`auto`) werden nach 400 Tagen gelöscht und in der Oberfläche nicht gelistet.
 
+#### `vacations` – Urlaub (ab 2.8.0)
+`id`, `start`, `end` (UTC), `note` (200), `user` (40, Name als Text), `user_id` (FK `users`, SET NULL), `created`, `last_report` (lokales Datum des letzten Tagesberichts), `finished` (Ende verarbeitet), `reports` (JSON: Tagesberichte), `alarms` (JSON: während des Urlaubs gesendete Alarme, höchstens 300).
+
 #### `push_subscriptions` – Browser-Abonnements
 `id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`, `user_id` (FK `users`, leer bei Gästen und Abos von vor 2.0.0). Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
 
@@ -368,7 +374,7 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `SaltCfg` | `name`, `grams`, `liters`, `delta_kh`, `delta_gh` |
 | `WaterCostCfg` | `price_eur_m3`, `sewage_eur_m3` |
 | `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
-| `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours`, `all_clear`, `connection_after_min`, `hysteresis_c` |
+| `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`), `reminder_time`, `repeat_hours`, `all_clear`, `connection_after_min`, `hysteresis_c`, `vacation_report_time`, `vacation_repeat_hours`, `vacation_connection_after_min` (ab 2.8.0) |
 | `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min`, `trusted_proxies` |
 
 Die kommentierte Vorlage mit allen Feldern ist `config/config.example.yaml`.

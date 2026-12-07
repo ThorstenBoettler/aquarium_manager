@@ -101,6 +101,13 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.alarm_hinweis_grenzwerte') }}</p>
+          <h3>{{ tr('settings.urlaubsmodus') }}</h3>
+          <div class="grid">
+            <label>{{ tr('settings.urlaub_bericht_um') }} <input type="time" name="vtime" [(ngModel)]="notif.vacation_report_time" /></label>
+            <label>{{ tr('settings.urlaub_wiederholen_std') }} <input type="number" min="1" name="vrep" [(ngModel)]="notif.vacation_repeat_hours" /></label>
+            <label>{{ tr('settings.urlaub_verbindung_min') }} <input type="number" min="1" name="vcon" [(ngModel)]="notif.vacation_connection_after_min" /></label>
+          </div>
+          <p class="muted hint">{{ tr('settings.urlaub_hinweis') }}</p>
           <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
           }
         }

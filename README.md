@@ -12,7 +12,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 |---|---|
 | Übersicht | Wassertemperatur (Trend, Tief/Mittel/Hoch, 24-h-Verlauf), aktueller Stromverbrauch, fällige Aufgaben, Warnungen, Geräte-Schalter |
 | Verlauf | Temperatur über 6 Std. bis 90 Tage oder frei wählbaren Zeitraum |
-| Steuerung | Geräte schalten (Rückfrage beim Ausschalten möglich), Strömungspumpe 0–100 %, Fütterung mit Countdown und Abbrechen |
+| Steuerung | Geräte schalten (Rückfrage beim Ausschalten möglich), Strömungspumpe 0–100 %, Fütterung mit Countdown und Abbrechen, Urlaubsmodus |
 | Zeitpläne | Licht-Zeitpläne (Wochentage, mehrere Zeitfenster, auch über Mitternacht, optional nach Sonnenauf-/-untergang), Pumpenplan mit Tageskurve |
 | Kosten | Verbrauch je Gerät, Kosten für Strom und Wasser pro Zeitraum und Monat, feste oder dynamische Preise |
 | Vorrat | Futter, Dünger und Zusätze mit Bestand, Reichweite und Nachkauf-Hinweis; Verbrauch von Hand, pro Fütterung, als feste Gabe oder beim Wasserwechsel (Salz aus dem Salzrechner) |
@@ -155,6 +155,9 @@ Aufgaben mit Name, Intervall (Tage), optionalem Voralarm und Notiz. „Erledigt�
 
 ### Vorrat
 Artikel mit Bestand, Einheit und Packungsgröße. Verbrauch von Hand, **pro Fütterung** (wird bei jedem Start der Fütterung abgebucht, auch wenn ioBroker sie startet) als **feste Gabe** (z. B. täglich 5 ml Dünger) oder **beim Wasserwechsel** (Salz und Aufbereiter: fest je Liter oder die Menge aus dem Salzrechner; beim Eintragen des Wasserwechsels vorgeschlagen und änderbar, Löschen bucht zurück). Die App zeigt die Reichweite in Tagen und meldet per Push, in der Übersicht und auf der Einkaufsliste, wenn der Mindestbestand erreicht ist, der Vorrat nur noch für die eingestellten Tage reicht oder die Haltbarkeit abläuft. „Nachfüllen“ schlägt die Packungsgröße vor. Viewer sehen den Vorrat nur.
+
+### Urlaubsmodus
+Unter **Steuerung → Urlaub** einen Zeitraum mit optionaler Notiz eintragen; der Modus beginnt und endet automatisch. Vorher prüft die App, ob das Futter im Vorrat bis zum Ende reicht, und warnt sonst. Während des Urlaubs kommt täglich zur eingestellten Zeit (Standard 19:00) ein kurzer Statusbericht per Push (Temperatur min/max, Fütterungen, Pumpe und Geräte, Zahl der Alarme) an die Geräte der Person, die den Urlaub eingetragen hat (ohne deren Push-Abo an die Admins). Alarme kommen wie gewohnt an alle, Verbindungsalarme schneller und Wiederholungen öfter. Wasserwechsel-, Mess- und Wartungserinnerungen ruhen und kommen danach gesammelt. Nach dem Urlaub gibt es eine Zusammenfassung als Push und als Seite (Temperaturverlauf, Tagesberichte, Fütterungen, Alarme, Strom, verbrauchter Vorrat). Eintragen dürfen User und Admin.
 
 ### CSV-Export
 Auf den Seiten Verlauf, Wasserwerte, Wasserwechsel, Protokoll, Kosten, Wartung und Vorrat lädt der Knopf **CSV** die Daten als Datei herunter, gesammelt auch unter **Einstellungen → Daten exportieren**. Mit deutscher Oberfläche: Semikolon als Trenner, Dezimalkomma, Datum `TT.MM.JJJJ`, UTF-8 mit BOM, also per Doppelklick richtig in Excel. Mit englischer Oberfläche: Komma und Dezimalpunkt. Zeiten in Ortszeit (`app.timezone`). Exportieren darf jede Rolle, die die Daten auch ansehen darf (Viewer, User, Admin, Gastzugang).
