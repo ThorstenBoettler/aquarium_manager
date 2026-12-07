@@ -349,4 +349,16 @@ MESSAGES = {
     "aktiv": "active",
     "abgegeben": "given away",
     "verstorben": "died",
+    # Szenen (2.13.0)
+    "Eine Szene braucht mindestens eine Aktion.": "A scene needs at least one action.",
+    "Zu viele Aktionen.": "Too many actions.",
+    "Den Heizstab der Temperaturregelung kann eine Szene nur ausschalten.": "A scene can only switch off the heater used by temperature control.",
+    "Drehzahl muss zwischen 0 und 100 % liegen.": "Speed must be between 0 and 100 %.",
+    "Unbekannte Aktion": "Unknown action",
+    "Jedes Gerät darf in einer Szene nur einmal vorkommen.": "Each device may appear only once in a scene.",
+    "{name} (Ende)": "{name} (end)",
+    "Unbekanntes Symbol": "Unknown icon",
+    "Szene nicht gefunden": "Scene not found",
+    "Szene": "Scene",
+    "Regelung": "Control",
 }

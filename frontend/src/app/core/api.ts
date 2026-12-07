@@ -43,7 +43,7 @@ export interface DeviceInfo {
 export type HeatingState = 'off' | 'unknown' | 'no_data' | 'locked' | 'failsafe' | 'pause' | 'waterchange' | 'heating' | 'idle';
 export interface HeatingInfo {
   device: string; name: string; on: boolean | null; state: HeatingState; target: number; hysteresis: number;
-  temp: number | null; temp_at: number | null; pause_until: number | null; pause_min: number;
+  temp: number | null; temp_at: number | null; pause_until: number | null; pause_min: number; pause_scene?: string | null;
   lock: { since: number; run_min: number; limit_min: number; retry_at: number | null } | null;
   on_since: number | null; limit_min: number; extended: boolean; no_data_since: number | null;
 }
@@ -55,14 +55,33 @@ export interface Controls {
   failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null; device?: string };
   heating?: HeatingInfo | null;
   pump_schedule: { override: boolean; next_change: number | null; next_percent: number | null } | null;
+  scenes?: RunningScene[];
   iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
 }
+export interface RunningScene { id: number; name: string; icon: string; started: number | null; until: number; user: string | null }
+export type SceneAction =
+  | { type: 'device'; key: string; on: boolean }
+  | { type: 'pump'; percent: number }
+  | { type: 'feeding'; start: boolean }
+  | { type: 'waterchange'; start: boolean };
+export interface SceneTimer { time: string; mode: TimeMode; offset: number; days: number[]; enabled: boolean }
+export interface SceneDraft { name: string; icon: string; actions: SceneAction[]; duration_min: number | null; timers: SceneTimer[] }
+export interface Scene extends SceneDraft {
+  id: number; sort: number; user: string | null; next_run: number | null;
+  running: { started: number | null; until: number; user: string | null } | null;
+}
+export interface SceneTargets {
+  devices: { key: string; name: string; heater: boolean; confirm_off: boolean }[];
+  pump: { name: string; min: number; max: number } | null; feeding: boolean; waterchange: boolean;
+}
+export interface SceneOverview { scenes: Scene[]; targets: SceneTargets; location_set: boolean; icons: string[] }
+export interface SceneRun { errors: { target: string; error: string }[]; until?: number | null; controls: Controls }
 export interface TimelineRow {
   key: string; name: string; intervals: [number, number][]; on_s: number; cycles: number;
   daily: { date: string; hours: number }[];
 }
 export interface Timeline { start: number; end: number; devices: TimelineRow[] }
-export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string; user?: string | null; user_deleted?: boolean }
+export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string; user?: string | null; user_deleted?: boolean; scene?: string | null }
 export type TimeMode = 'fixed' | 'sunrise' | 'sunset';
 export interface Slot { start: string; end: string; start_mode: TimeMode; start_offset: number; end_mode: TimeMode; end_offset: number }
 export interface SunInfo { sunrise: string; sunset: string }
@@ -235,6 +254,13 @@ export class ApiService {
   dashboard(): Observable<Dashboard> { return this.http.get<Dashboard>('/api/dashboard'); }
   history(range: string): Observable<History> { return this.http.get<History>('/api/temperature/history', { params: { range } }); }
   controls(): Observable<Controls> { return this.http.get<Controls>('/api/controls'); }
+  scenes(): Observable<SceneOverview> { return this.http.get<SceneOverview>('/api/scenes'); }
+  createScene(b: SceneDraft): Observable<Scene> { return this.http.post<Scene>('/api/scenes', b); }
+  updateScene(id: number, b: SceneDraft): Observable<Scene> { return this.http.put<Scene>(`/api/scenes/${id}`, b); }
+  deleteScene(id: number): Observable<unknown> { return this.http.delete(`/api/scenes/${id}`); }
+  orderScenes(ids: number[]): Observable<{ scenes: Scene[] }> { return this.http.post<{ scenes: Scene[] }>('/api/scenes/order', { ids }); }
+  runScene(id: number): Observable<SceneRun> { return this.http.post<SceneRun>(`/api/scenes/${id}/run`, {}); }
+  stopScene(id: number): Observable<SceneRun> { return this.http.post<SceneRun>(`/api/scenes/${id}/stop`, {}); }
   heatingResume(): Observable<Controls> { return this.http.post<Controls>('/api/heating/resume', {}); }
   heatingPeriods(p: { range: string } | { start: string; end: string }): Observable<{ periods: [number, number][]; available: boolean }> {
     return this.http.get<{ periods: [number, number][]; available: boolean }>('/api/heating/periods', { params: p });

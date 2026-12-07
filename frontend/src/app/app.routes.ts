@@ -12,6 +12,7 @@ export const routes: Routes = [
       { path: '', pathMatch: 'full', loadComponent: () => import('./pages/dashboard').then((m) => m.Dashboard), title: 'title.overview' },
       { path: 'verlauf', loadComponent: () => import('./pages/history').then((m) => m.HistoryPage), title: 'title.history' },
       { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'title.control' },
+      { path: 'szenen', loadComponent: () => import('./pages/scenes').then((m) => m.ScenesPage), title: 'title.scenes' },
       { path: 'zeitplaene', loadComponent: () => import('./pages/schedules').then((m) => m.SchedulesPage), title: 'title.schedules' },
       { path: 'vorrat', loadComponent: () => import('./pages/supplies').then((m) => m.SuppliesPage), title: 'title.supplies' },
       {

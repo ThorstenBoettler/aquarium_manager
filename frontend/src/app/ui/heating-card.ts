@@ -59,7 +59,7 @@ export class HeatingCard {
     switch (h.state) {
       case 'heating': return tl('heat.s_heating', band);
       case 'idle': return tl('heat.s_idle', band);
-      case 'pause': return tl('heat.s_pause', { t: h.pause_until ? tm.format(h.pause_until) : '' });
+      case 'pause': return tl(h.pause_scene ? 'heat.s_pause_scene' : 'heat.s_pause', { t: h.pause_until ? tm.format(h.pause_until) : '', name: h.pause_scene ?? '' });
       case 'locked': {
         const l = h.lock;
         if (!l) return tl('heat.s_locked_short');

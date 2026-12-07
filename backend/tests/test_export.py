@@ -130,7 +130,7 @@ def test_wartung_und_vorrat(client):
 
 def test_schaltprotokoll_und_kosten(client):
     data = rows(client.get("/api/export/log?range=7d"))
-    assert data[0] == ["Zeit", "Gerät", "Zustand", "Quelle", "Benutzer"]
+    assert data[0] == ["Zeit", "Gerät", "Zustand", "Quelle", "Szene", "Benutzer"]
     assert len(data) > 1 and {r[2] for r in data[1:]} <= {"an", "aus"}
     assert client.get("/api/export/log?range=5y").status_code == 400
 

@@ -42,6 +42,7 @@ class Heating:
         self.temp_at: int | None = None   # ms
         self.no_data_since: float | None = None
         self.pause_until: float | None = None
+        self.pause_scene: str | None = None  # Pause kommt von dieser Szene (statt von Hand)
         self.lock: dict | None = None     # {"since": s, "run_min": n, "limit_min": n}
         self.limit_min: int | None = None
         self.extended = False             # erhöhtes Laufzeitlimit nach Wasserwechsel aktiv
@@ -56,12 +57,13 @@ class Heating:
         if key != cfg.heater_key() or source not in ("app", "extern"):
             return
         self.pause_until = (now or time.time()) + cfg.heating.manual_pause_min * 60
+        self.pause_scene = None
         log.info("Heizstab manuell %s (%s): Regelung pausiert %s min", "an" if on else "aus", source,
                  cfg.heating.manual_pause_min)
 
     def resume(self) -> None:
         """Pause beenden und Sperre nach zu langer Laufzeit aufheben."""
-        self.pause_until = None
+        self.pause_until, self.pause_scene = None, None
         if self.lock:
             log.info("Sperre der Heizungsregelung von Hand aufgehoben")
         self.lock = None
@@ -240,6 +242,7 @@ class Heating:
             "target": cfg.temperature_limits.target, "hysteresis": hc.hysteresis_c, "pause_min": hc.manual_pause_min,
             "temp": round(self.temp, 1) if self.temp is not None else None, "temp_at": self.temp_at,
             "pause_until": int(self.pause_until * 1000) if self.pause_until and self.pause_until > now else None,
+            "pause_scene": self.pause_scene if self.pause_until and self.pause_until > now else None,
             "lock": lock,
             "on_since": int(self.on_since * 1000) if on and self.on_since else None,
             "limit_min": self.limit_min or hc.max_on_min, "extended": self.extended,

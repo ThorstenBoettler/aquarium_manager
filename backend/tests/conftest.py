@@ -29,6 +29,11 @@ def reset_state() -> None:
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
     from app import config, costs, i18n, updates
+    from app import scenes
+
+    scenes._running.clear()
+    scenes._fired.clear()
+    scenes._last_tick = None
 
     config._mem_overrides.clear()
     updates._cache.clear()

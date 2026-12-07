@@ -329,6 +329,26 @@ class StockEvent(Base):
     group: Mapped[StockGroup] = relationship(back_populates="events")
 
 
+class Scene(Base):
+    """Szene: schaltet mehrere Geräte auf einmal. `actions` als JSON-Liste ({"type": "device"|"pump"|"feeding"|
+    "waterchange", ...}), `timers` als JSON-Liste automatischer Auslösungen. Läuft die Szene mit Dauer, merkt sich
+    `run_restore` die vorherigen Zustände (JSON {Ziel: Wert}), die bei `run_until` (UTC) zurückgestellt werden."""
+    __tablename__ = "scenes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    icon: Mapped[str] = mapped_column(String(20), default="scene")
+    sort: Mapped[int] = mapped_column(default=0)
+    actions: Mapped[str] = mapped_column(Text, default="[]")
+    duration_min: Mapped[int | None] = mapped_column(default=None)  # leer = bleibt so, sonst Zurücksetzen nach n Minuten
+    timers: Mapped[str] = mapped_column(Text, default="[]")
+    user: Mapped[str] = mapped_column(String(40), default="")  # angelegt von (Text, bleibt nach Löschen)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    run_started: Mapped[datetime | None] = mapped_column(default=None)
+    run_until: Mapped[datetime | None] = mapped_column(default=None)
+    run_restore: Mapped[str] = mapped_column(Text, default="{}")
+    run_user: Mapped[str] = mapped_column(String(40), default="")
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
@@ -443,6 +463,24 @@ def _ensure_admin(s: Session) -> None:
     log.warning("Standard-Konto „%s“ mit Standardpasswort angelegt – bitte anmelden und Passwort ändern", name)
 
 
+def _demo_scenes(s: Session, cfg) -> None:  # noqa: ANN001
+    """Beispielszenen für den Demo-Modus (nur mit Geräten, die es gibt)."""
+    dev = lambda k, on: {"type": "device", "key": k, "on": on} if k in cfg.devices else None  # noqa: E731
+    pump = lambda p: {"type": "pump", "percent": p} if cfg.pump else None  # noqa: E731
+    week = [0, 1, 2, 3, 4, 5, 6]
+    for i, (name, icon, actions, duration, timers) in enumerate((
+        ("Wartung", "wrench", [dev("filter", False), dev("uvc", False), dev("heater", False), pump(0), dev("light", True)], 30, []),
+        ("Nacht", "moon", [dev("light", False), pump(30)], None,
+         [{"time": "22:00", "mode": "fixed", "offset": 0, "days": week, "enabled": True}]),
+        ("Fotografieren", "camera", [dev("light", True), pump(0)], 15, []),
+        ("Urlaub", "palm", [dev("uvc", False), pump(50)], None, []),
+    )):
+        acts = [a for a in actions if a]
+        if acts:
+            s.add(Scene(name=name, icon=icon, sort=i, actions=json.dumps(acts), duration_min=duration,
+                        timers=json.dumps(timers), user="admin"))
+
+
 def init_db() -> None:
     _factory()
     cfg = get_config()
@@ -516,6 +554,9 @@ def init_db() -> None:
                 demo_group("Amanogarnele", "Caridina multidentata", "invertebrate", "Garnelen", 9, 10, [(2, "offspring", 6)])
                 demo_group("Amazonas-Schwertpflanze", "Echinodorus grisebachii", "plant", "Pflanzen", 200, 3)
                 demo_group("Wasserpest", "Egeria densa", "plant", "Pflanzen", 200, 5, [(15, "count", 8)])
+        with session() as s:
+            if not s.scalars(select(Scene)).first():
+                _demo_scenes(s, cfg)
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

@@ -61,6 +61,16 @@ Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählb
 - **Strömungspumpe** stufenlos 0–100 % (begrenzt durch `speed_min`/`speed_max`).
 - **Fütterung** starten und abbrechen, mit Restzeit-Anzeige. Die Fütterungslogik selbst (Pumpe pausieren, Zeit) liegt in ioBroker; die App setzt Trigger und liest Status.
 - **Wasserwechsel-Modus** an-/ausschalten (Trigger-Datenpunkt in ioBroker, kein Timer).
+- **Szenen** (ab 2.13.0) oben auf der Seite, siehe 2.3a.
+
+### 2.3a Szenen (ab 2.13.0)
+- Eine Szene hat Name, Symbol und eine Liste von Aktionen: Gerät an/aus, Pumpe auf %, Wasserwechsel-Modus starten/beenden, Fütterung starten. Jedes Ziel höchstens einmal. Angelegt und geändert unter `/szenen` (Link auf der Steuerungsseite), ausgelöst per Tipp auf der Steuerungsseite. Schaltet eine Szene ein Gerät mit `confirm_off` aus, fragt die Kachel vorher nach.
+- **Ohne Dauer** wirkt eine Szene wie Schalten von Hand: Zeitpläne und Pumpenplan gelten erst ab ihrem nächsten Schaltpunkt wieder.
+- **Mit Dauer** (1–1440 Min.) merkt sich die Szene die vorherigen Zustände (`scenes.run_restore`) und stellt sie nach Ablauf oder bei „Beenden“ wieder her. Ziele, die zwischendurch anders geschaltet wurden, bleiben so. Solange sie läuft, lassen Zeitpläne und Pumpenplan ihre Geräte in Ruhe; danach stellen sie den Sollzustand sofort wieder her (statt des gemerkten Werts). Startet eine zweite Szene mit Dauer auf denselben Geräten, übernimmt sie den gemerkten Ausgangszustand. Laufende Szenen überstehen einen Neustart.
+- **Automatisch auslösen:** bis zu 6 Zeiten je Szene (Uhrzeit oder Sonnenauf-/untergang mit Versatz, Wochentage). Der Takt des Zeitplans (`scheduler.interval_s`) prüft sie; nach einem Neustart werden verpasste Zeiten nicht nachgeholt. Die Zeitpläne-Seite zeigt die Szenen mit ihren Zeiten.
+- **Sicherheit:** Den Heizstab der Temperaturregelung kann eine Szene nur ausschalten; die Regelung pausiert dann bis zum Ende der Szene (ohne Dauer: `heating.manual_pause_min`) und übernimmt danach wieder. Die Sicherheitsabschaltung hat immer Vorrang: Einschalten des gesperrten Geräts schlägt fehl, die übrigen Aktionen laufen trotzdem.
+- **Protokoll:** Quelle `szene` mit Szenenname (Tag `scene` in InfluxDB) und Benutzer; das Zurückstellen erscheint als „Name (Ende)“.
+- **Rechte:** Ansehen alle, auslösen, beenden, anlegen und ändern User und Admin. Im Demo-Modus gibt es Beispielszenen (Wartung, Nacht, Fotografieren, Urlaub). Der Urlaubsmodus bleibt eine eigene Funktion; die Szene „Urlaub“ ist nur ein Beispiel.
 
 ### 2.4 Zeitpläne
 - **Gerätezeitpläne:** mehrere Zeitpläne je Gerät, Wochentage, mehrere Zeitfenster je Plan, Fenster über Mitternacht. Ein- und Ausschaltzeit sind wahlweise feste Uhrzeiten oder **Sonnenaufgang/-untergang mit Versatz** (Minuten).
@@ -175,7 +185,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 | Task | Start nach | Intervall | Aufgabe |
 |---|---|---|---|
 | `Controls.poll_loop` | sofort | `iobroker.poll_interval_s` (Standard 5 s, mind. 2 s) | Gerätestatus lesen, Statuswechsel erkennen und protokollieren, Preise aktualisieren |
-| `Scheduler.run` | 3 s | `scheduler.interval_s` (Standard 30 s, mind. 5 s) | Soll-/Ist-Abgleich für Gerätezeitpläne und Pumpenplan |
+| `Scheduler.run` | 3 s | `scheduler.interval_s` (Standard 30 s, mind. 5 s) | Szenen beenden bzw. per Zeit auslösen, Soll-/Ist-Abgleich für Gerätezeitpläne und Pumpenplan |
 | `statelog.run` | 25 s | 6 Std. | Lücken im Schaltprotokoll aus dem ioBroker-Log füllen |
 | `Notifier.run` | 20 s | 60 s | Lage prüfen, Push senden, Wartung, tägliche Übersicht |
 | `api_supplies.run` | sofort | 60 s | Feste Gaben aus dem Vorrat abbuchen |
@@ -262,6 +272,9 @@ auth_sessions      login_failures
 
 #### `stock_groups`, `stock_animals`, `stock_events`, `stock_photos` – Bestand (ab 2.12.0)
 `stock_groups`: `name` (80), `scientific` (120), `kind` (20), `count`, `introduced` (UTC), `notes`, `tag` (30), `photo_id` (FK `stock_photos`), `archived` (UTC oder leer, Index), `user`, `created`, `updated`. `stock_animals`: `group_id` (FK, Cascade), `name` (80), `introduced`, `sex`, `origin`, `price`, `notes`, `photo_id`, `gone`, `gone_kind` (`remove`/`loss`), `created`. `stock_events`: `group_id` (FK, Cascade), `time` (Index), `kind`, `amount` (immer positiv; bei `count` die neue Anzahl), `count_after`, `animal_id` (FK, SET NULL), `journal_id` (FK `journal_entries`, SET NULL), `note`, `user`, `created`. `stock_photos`: `width`, `height`, `size`, `created`, `data`, `thumb` (JPEG als BLOB).
+
+#### `scenes` – Szenen (ab 2.13.0)
+`id`, `name` (60), `icon` (20), `sort`, `actions` (JSON-Liste, z. B. `{"type": "device", "key": "filter", "on": false}`), `duration_min` (leer = ohne Dauer), `timers` (JSON-Liste `{time, mode, offset, days, enabled}`), `user`, `created`, dazu der Laufzustand `run_started`, `run_until` (UTC), `run_restore` (JSON `{Ziel: vorheriger Wert}`), `run_user`.
 
 #### `vacations` – Urlaub (ab 2.8.0)
 `id`, `start`, `end` (UTC), `note` (200), `user` (40, Name als Text), `user_id` (FK `users`, SET NULL), `created`, `last_report` (lokales Datum des letzten Tagesberichts), `finished` (Ende verarbeitet), `reports` (JSON: Tagesberichte), `alarms` (JSON: während des Urlaubs gesendete Alarme, höchstens 300).

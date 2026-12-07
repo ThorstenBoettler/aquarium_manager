@@ -6,12 +6,13 @@ import { fmtT } from '../core/api';
 import { DeviceList } from '../ui/device-list';
 import { VacationCard } from '../ui/vacation-card';
 import { HeatingCard } from '../ui/heating-card';
+import { ScenesCard } from '../ui/scenes-card';
 import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 @Component({
   selector: 'app-control',
-  imports: [DeviceList, RouterLink, VacationCard, HeatingCard],
+  imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard],
   template: `
     <h1>{{ tr('control.steuerung') }}</h1>
 
@@ -28,6 +29,7 @@ import { Session } from '../core/session';
 
     @if (store.data(); as c) {
       <div class="grid">
+        <app-scenes-card />
         <section class="card">
           <h2>{{ tr('control.geraete') }}</h2>
           <app-device-list />
@@ -73,7 +75,7 @@ import { Session } from '../core/session';
 
         <app-vacation-card />
       </div>
-      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
+      <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/szenen">{{ tr('scn.title') }}</a> · <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
     } @else if (!store.failed()) {
       <p class="muted">{{ tr('control.lade_geraete') }}</p>
     }

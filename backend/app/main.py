@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_vacation, api_water, auth, units
+from . import api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
 from .heating import get_heating
 from .notifier import get_notifier
@@ -39,6 +39,9 @@ async def lifespan(_: FastAPI):
         get_heating().note_change(key, on, source)  # Heizstab von Hand geschaltet: Regelung pausiert
 
     ctl.on_change = on_change
+    from . import scenes
+
+    scenes.refresh_cache()  # laufende Szenen (mit Dauer) überstehen einen Neustart
     ctl.on_pump_change = sched.note_pump_change
     from . import statelog
 
@@ -175,6 +178,7 @@ app.include_router(api_users.admin)
 app.include_router(private)
 app.include_router(api_control.router)
 app.include_router(api_schedules.router)
+app.include_router(api_scenes.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
 app.include_router(api_maintenance.router)
