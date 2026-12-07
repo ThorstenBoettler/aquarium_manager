@@ -229,6 +229,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <li><span>{{ tr('export.kosten') }}</span><app-export-button path="costs" /></li>
             <li><span>{{ tr('export.vorrat_bestand') }}</span><app-export-button path="supplies/stock" /></li>
             <li><span>{{ tr('export.vorrat_buchungen') }}</span><app-export-button path="supplies" /></li>
+            <li><span>{{ tr('jr.title') }}</span><app-export-button path="journal" /></li>
           </ul>
         }
       </section>

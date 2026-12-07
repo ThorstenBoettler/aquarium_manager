@@ -1,13 +1,14 @@
 """SQLite (SQLAlchemy): Zeitpläne. Später: Wasserwerte-Definitionen, Wasserwechsel, Erinnerungen."""
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, String, Text, create_engine, event, select
+from sqlalchemy import ForeignKey, LargeBinary, String, Text, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -222,6 +223,41 @@ class Vacation(Base):
     alarms: Mapped[str] = mapped_column(Text, default="[]")
 
 
+class JournalEntry(Base):
+    """Tagebuch: Beobachtung, Medikamentengabe, Nachwuchs ... mit optionalen Fotos. `category` ist ein fester Schlüssel
+    (observation, medication, ...) oder ein eigener Text; `tags` als JSON-Liste."""
+    __tablename__ = "journal_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    time: Mapped[datetime] = mapped_column(index=True)  # UTC, ohne Zeitzone
+    title: Mapped[str] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(40), default="observation")
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    medication: Mapped[str] = mapped_column(String(80), default="")  # nur Kategorie „medication“: Mittel
+    dose: Mapped[str] = mapped_column(String(80), default="")        # Dosis (freier Text, z. B. „10 ml“)
+    days: Mapped[int | None] = mapped_column(default=None)            # Dauer der Behandlung in Tagen
+    user: Mapped[str] = mapped_column(String(40), default="")  # Benutzername (Text, bleibt nach Löschen)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    updated: Mapped[datetime | None] = mapped_column(default=None)
+    photos: Mapped[list[JournalPhoto]] = relationship(cascade="all, delete-orphan", order_by="JournalPhoto.sort, JournalPhoto.id",
+                                                      lazy="selectin")
+
+
+class JournalPhoto(Base):
+    """Foto eines Tagebucheintrags, auf dem Server verkleinert (JPEG). Liegt in der Datenbank, damit es in jeder
+    Sicherung steckt; die Bilddaten werden nur beim Abruf geladen."""
+    __tablename__ = "journal_photos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("journal_entries.id", ondelete="CASCADE"), index=True)
+    sort: Mapped[int] = mapped_column(default=0)
+    width: Mapped[int]
+    height: Mapped[int]
+    size: Mapped[int]  # Bytes des verkleinerten Bilds
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    thumb: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
@@ -371,6 +407,18 @@ def init_db() -> None:
                 demo_item("Malawi-Salz", "salt", "kg", 2.4, 0.06, pack_size=5.0, min_quantity=1.0, expires=now + timedelta(days=9),
                           mode="waterchange", salt_link="salt")
                 demo_item("Wasseraufbereiter", "salt", "ml", 180.0, 1.6, pack_size=500.0, warn_days=30, mode="waterchange", amount=0.1)
+        with session() as s:
+            if not s.scalars(select(JournalEntry)).first():
+                now = datetime.utcnow().replace(second=0, microsecond=0)
+                for days, cat, title, text, tags, extra in (
+                    (1, "observation", "Skalare laichen", "Gelege am Amazonasschwert, die Eltern bewachen es.", ["Skalar"], {}),
+                    (4, "medication", "Weißpünktchen behandelt", "Zwei Salmler mit Pünktchen, Temperatur leicht erhöht.",
+                     ["Salmler"], {"medication": "Ektol cri", "dose": "20 ml", "days": 5}),
+                    (9, "new_animal", "10 Amanogarnelen eingesetzt", "Langsam angeglichen, alle wohlauf.", ["Garnelen"], {}),
+                    (15, "plants", "Pflanzen geschnitten", "Wasserpest stark gekürzt, Stängel neu gesteckt.", [], {}),
+                ):
+                    s.add(JournalEntry(time=now - timedelta(days=days, hours=3), category=cat, title=title, text=text,
+                                       tags=json.dumps(tags, ensure_ascii=False), user="admin", **extra))
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

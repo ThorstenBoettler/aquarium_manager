@@ -1,15 +1,16 @@
-import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, output, viewChild } from '@angular/core';
 import { tl } from '../core/i18n';
 import { dtf } from '../core/i18n';
 import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
-import { DataZoomComponent, GridComponent, MarkAreaComponent, TooltipComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { Limits, Point, fmt } from '../core/api';
+import { JournalMarker, Limits, Point, fmt } from '../core/api';
+import { markerSeries, markerTooltip, markersNear } from '../core/journal';
 import { tempUnit, toU, uSym } from '../core/units';
 import { ThemeService } from '../core/session';
 
-echarts.use([LineChart, GridComponent, TooltipComponent, MarkAreaComponent, DataZoomComponent, CanvasRenderer]);
+echarts.use([LineChart, GridComponent, TooltipComponent, MarkAreaComponent, MarkLineComponent, DataZoomComponent, CanvasRenderer]);
 
 const dateFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d) };
 const timeFmt: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
@@ -26,6 +27,9 @@ export class TempChart {
   compact = input(false);
   /** Heizphasen [an, aus] in ms: als Streifen am unteren Rand */
   heating = input<[number, number][]>([]);
+  /** Tagebucheinträge als senkrechte Markierungen; Klick meldet die Eintrags-ID */
+  markers = input<JournalMarker[]>([]);
+  markerClick = output<number>();
 
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private theme = inject(ThemeService);
@@ -38,10 +42,11 @@ export class TempChart {
       const ro = new ResizeObserver(() => this.chart?.resize());
       ro.observe(this.host().nativeElement);
       destroyRef.onDestroy(() => { ro.disconnect(); this.chart?.dispose(); });
+      this.chart.on('click', (p: any) => { if (p.componentType === 'markLine' && p.data?.id) this.markerClick.emit(Number(p.data.id)); });
       this.render();
     });
     effect(() => {
-      this.points(); this.limits(); this.compact(); this.heating(); this.theme.mode(); tempUnit();
+      this.points(); this.limits(); this.compact(); this.heating(); this.markers(); this.theme.mode(); tempUnit();
       this.render();
     });
   }
@@ -85,7 +90,8 @@ export class TempChart {
           formatter: (p: any) => {
             const x = p[0].value[0];
             const on = this.heating().some(([a, b]) => a <= x && x <= b);
-            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}`;
+            const near = markerTooltip(markersNear(this.markers(), x, Math.max(span / 100, 15 * 60_000)));
+            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}${near}`;
           },
         },
         xAxis: {
@@ -134,6 +140,7 @@ export class TempChart {
             markArea: { silent: true, itemStyle: { color: heatColor, opacity: 0.75 },
               data: heat.map(([a, b]) => [{ xAxis: a, yAxis: yMin }, { xAxis: b, yAxis: heatTop }]) },
           }] : []),
+          ...markerSeries(this.markers(), compact),
         ],
       },
       true,

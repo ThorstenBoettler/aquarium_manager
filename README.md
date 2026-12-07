@@ -16,11 +16,12 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 | Zeitpläne | Licht-Zeitpläne (Wochentage, mehrere Zeitfenster, auch über Mitternacht, optional nach Sonnenauf-/-untergang), Pumpenplan mit Tageskurve |
 | Kosten | Verbrauch je Gerät, Kosten für Strom und Wasser pro Zeitraum und Monat, feste oder dynamische Preise |
 | Vorrat | Futter, Dünger und Zusätze mit Bestand, Reichweite und Nachkauf-Hinweis; Verbrauch von Hand, pro Fütterung, als feste Gabe oder beim Wasserwechsel (Salz aus dem Salzrechner) |
+| Tagebuch | Beobachtungen, Medikamentengaben, Nachwuchs usw. mit Fotos, Kategorien und Schlagworten; Einträge auf Wunsch als Markierung im Temperatur- und Wasserwerte-Diagramm |
 | Wartung | Wiederkehrende Aufgaben mit Intervall und Voralarm (z. B. UV-C-Röhre tauschen, pH-Sonde kalibrieren) |
 | Protokoll | Wann war was an: Zeitleiste, Laufzeiten, Ereignisse mit Quelle (App, Zeitplan, Extern, Sicherheit, ioBroker-Log) |
 | Wasser | Messwerte eintragen und auswerten, Sollbereiche, Wasserwechsel mit Kosten, Wasserwechsel-Modus, Salzrechner (auch mit zwei Salzen) |
 | Einstellungen | Datenpunkte, Preise, Grenzwerte, Standort, Benachrichtigungen und mehr, ohne `config.yaml` zu bearbeiten |
-| Export | Temperatur, Wasserwerte, Wasserwechsel, Schaltprotokoll, Wartung, Strom/Kosten und Vorrat als CSV-Datei für Excel (auf den Seiten und unter Einstellungen) |
+| Export | Temperatur, Wasserwerte, Wasserwechsel, Schaltprotokoll, Wartung, Strom/Kosten, Vorrat und Tagebuch als CSV-Datei für Excel (auf den Seiten und unter Einstellungen) |
 
 ## Voraussetzungen
 
@@ -152,6 +153,9 @@ Die App protokolliert, was sie beobachtet (Abfrage alle 5 Sekunden). Lücken, et
 
 ### Wartung
 Aufgaben mit Name, Intervall (Tage), optionalem Voralarm und Notiz. „Erledigt“ startet das Intervall neu, der Verlauf bleibt erhalten. Fällige Aufgaben stehen auf der Übersicht und als Zahl am Menüpunkt. Per Push kommt eine Nachricht beim Voralarm (z. B. 5 Tage vorher, um Material zu besorgen) und einmal, wenn die Aufgabe überfällig wird; danach erscheint sie in der täglichen Übersicht.
+
+### Tagebuch
+Einträge mit Zeitpunkt, Titel, Notiz, Kategorie (Beobachtung, Medikament, Nachwuchs, Neuzugang, Verlust, Pflanzen, Pflege, Sonstiges oder eine eigene) und Schlagworten. Bis zu 12 Fotos je Eintrag, auf dem Handy direkt mit der Kamera; der Server verkleinert sie und entfernt die Metadaten. Bei Medikamenten zusätzlich Mittel, Dosis und Dauer (ohne Erinnerung). Die Einträge erscheinen als Markierung im Temperaturverlauf und im Wasserwerte-Diagramm; der Knopf **Tagebuch** am Diagramm blendet sie aus und ein, ein Klick auf eine Markierung öffnet den Eintrag. Fotos liegen in der Datenbank und sind damit in jeder Sicherung enthalten. Schreiben dürfen User und Admin.
 
 ### Vorrat
 Artikel mit Bestand, Einheit und Packungsgröße. Verbrauch von Hand, **pro Fütterung** (wird bei jedem Start der Fütterung abgebucht, auch wenn ioBroker sie startet) als **feste Gabe** (z. B. täglich 5 ml Dünger) oder **beim Wasserwechsel** (Salz und Aufbereiter: fest je Liter oder die Menge aus dem Salzrechner; beim Eintragen des Wasserwechsels vorgeschlagen und änderbar, Löschen bucht zurück). Die App zeigt die Reichweite in Tagen und meldet per Push, in der Übersicht und auf der Einkaufsliste, wenn der Mindestbestand erreicht ist, der Vorrat nur noch für die eingestellten Tage reicht oder die Haltbarkeit abläuft. „Nachfüllen“ schlägt die Packungsgröße vor. Viewer sehen den Vorrat nur.
