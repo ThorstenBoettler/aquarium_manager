@@ -12,7 +12,7 @@ from sqlalchemy import select
 from . import auth, costs, power, units
 from .config import get_config
 from .controls import get_controls
-from .db import MaintenanceTask, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
+from .db import JournalEntry, MaintenanceTask, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
 from .export import Table, user_label
 from .temperature import PRESETS, get_provider
 from .users import deleted_names
@@ -153,6 +153,22 @@ def maintenance():
     for when, name, interval, note, user in sorted(entries, key=lambda x: x[0], reverse=True):
         t.add(t.time(when), name, t.num(interval), note, user_label(user, gone))
     return t.response(_("wartung"))
+
+
+@router.get("/journal")
+def journal():
+    """Tagebuch ohne Fotos (nur deren Anzahl)."""
+    from .api_journal import category_label, tags_of
+
+    with session() as s:
+        rows = [(e.time, category_label(e.category), e.title, e.text, ", ".join(tags_of(e)), e.medication, e.dose, e.days,
+                 len(e.photos), e.user) for e in s.scalars(select(JournalEntry).order_by(JournalEntry.time.desc()))]
+    gone = deleted_names()
+    t = Table([_("Zeit"), _("Kategorie"), _("Titel"), _("Text"), _("Schlagworte"), _("Mittel"), _("Dosis"), _("Dauer (Tage)"),
+               _("Fotos"), _("Benutzer")])
+    for when, cat, title, text, tags, med, dose, days, n, user in rows:
+        t.add(t.time(when), cat, title, text, tags, med, dose, t.num(days), t.num(n), user_label(user, gone))
+    return t.response(_("tagebuch"))
 
 
 # ------------------------------------------------------------ Strom & Kosten

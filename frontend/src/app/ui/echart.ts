@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, effect, inject, input, output, viewChild } from '@angular/core';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
@@ -22,6 +22,8 @@ export function chartColors() {
 })
 export class EChart {
   option = input.required<echarts.EChartsCoreOption>();
+  /** Klick auf eine Markierungslinie mit ID (z. B. Tagebucheintrag) */
+  markClick = output<number>();
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private chart?: echarts.ECharts;
 
@@ -32,6 +34,7 @@ export class EChart {
       const ro = new ResizeObserver(() => this.chart?.resize());
       ro.observe(this.host().nativeElement);
       destroyRef.onDestroy(() => { ro.disconnect(); this.chart?.dispose(); });
+      this.chart.on('click', (p: any) => { if (p.componentType === 'markLine' && p.data?.id) this.markClick.emit(Number(p.data.id)); });
       this.chart.setOption(this.option(), true);
     });
     effect(() => { const o = this.option(); this.chart?.setOption(o, true); });

@@ -2,7 +2,7 @@
 #   config/config.yaml   Konfiguration (wird beim ersten Start aus der Vorlage angelegt, danach anpassen)
 #   aquarium.env         Geheimnisse (INFLUX_TOKEN, ggf. IOBROKER_USER/IOBROKER_PASS), Vorlage: config/aquarium.env.example
 #                        (muss vor dem ersten Start existieren, notfalls leer: touch aquarium.env)
-#   data/                Datenbank, secret_key und Sicherungen (in Backups aufnehmen)
+#   data/                Datenbank (inkl. Tagebuch-Fotos), secret_key und Sicherungen (in Backups aufnehmen)
 # Start/Update:  docker compose pull && docker compose up -d
 #
 # Wichtig: „localhost“ ist im Container der Container selbst. In config.yaml für InfluxDB und ioBroker

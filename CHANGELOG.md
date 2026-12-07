@@ -2,6 +2,32 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.11.0]
+
+### Neu: Tagebuch mit Fotos
+- **Neuer Menüpunkt Tagebuch:** Beobachtungen, Medikamentengaben, Nachwuchs, Neuzugänge, Verluste, Pflanzen und Pflege
+  festhalten, mit Zeitpunkt (vorausgefüllt, änderbar), Titel, Notiz, Kategorie und freien Schlagworten wie „Garnelen“.
+  Eigene Kategorien lassen sich direkt beim Eintrag anlegen.
+- **Fotos:** beliebig viele (bis 12) je Eintrag, auf dem Handy direkt mit der Kamera aufgenommen oder aus der Galerie.
+  Der Server verkleinert sie (lange Seite 1920 Pixel, JPEG), dreht sie nach den Kameradaten richtig und entfernt alle
+  Metadaten wie die GPS-Position. Antippen öffnet das Foto groß, mit Blättern.
+- **Medikamente:** Bei der Kategorie Medikament gibt es zusätzlich Mittel, Dosis und Dauer in Tagen; die Ansicht zeigt,
+  bis wann die Behandlung läuft. Keine Erinnerung per Push.
+- **Zeitstrahl** nach Monaten, filterbar nach Kategorie, Schlagwort, Suchtext und Zeitraum.
+- **Markierungen im Diagramm:** Tagebucheinträge erscheinen als senkrechte Linie in der Farbe ihrer Kategorie im
+  Temperaturverlauf und im Wasserwerte-Diagramm, mit Titel im Tooltip. Ein Klick öffnet den Eintrag. Der Knopf
+  „Tagebuch“ am Diagramm blendet die Markierungen ein und aus (wird im Browser gemerkt).
+- **Rechte:** Ansehen dürfen alle, schreiben User und Admin. Jeder Eintrag zeigt, wer ihn angelegt hat.
+- **CSV-Export** der Einträge ohne Fotos (auf der Seite und unter Einstellungen → Daten exportieren).
+- **Sicherung:** Fotos liegen in der Datenbank. Sie stecken damit in jeder Sicherung (auch vor Update und Migration)
+  und im Docker-Volume `data/`, die Wiederherstellung bringt sie zurück. Die Datenbank wächst je Foto um etwa
+  0,3 bis 0,6 MB.
+
+### Technik
+- Neue Tabellen `journal_entries` und `journal_photos` (Migration 0006), API unter `/api/journal`.
+- Neue Abhängigkeit Pillow für die Bildverarbeitung; `install.sh` und das Docker-Image installieren sie automatisch.
+- Handy: Die untere Menüleiste hat jetzt sieben Punkte, die Beschriftung ist auf schmalen Bildschirmen etwas kleiner.
+
 ## [2.10.0]
 
 ### Neu: Temperatur in °C oder °F

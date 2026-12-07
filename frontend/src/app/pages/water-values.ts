@@ -2,7 +2,10 @@ import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { ApiService, WaterEntry, WaterParam, WaterSeries, WaterTrend, fmt } from '../core/api';
+import { Router } from '@angular/router';
+import { JournalMarkers, markerSeries, markerTooltip, markersNear } from '../core/journal';
+import { MarkerToggle } from '../ui/marker-toggle';
+import { ApiService, JournalMarker, WaterEntry, WaterParam, WaterSeries, WaterTrend, fmt } from '../core/api';
 import { TREND_ARROW, ago, crossText, parseNum, remText, targetText, toLocalInput, trendLabel, trendRate } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { ThemeService, Session } from '../core/session';
@@ -15,7 +18,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
 
 @Component({
   selector: 'app-water-values',
-  imports: [ExportButton, FormsModule, EChart, Sparkline],
+  imports: [ExportButton, FormsModule, EChart, Sparkline, MarkerToggle],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
@@ -67,6 +70,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
           <h2>{{ p.name }}</h2>
           <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
             @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button> }
+            <app-marker-toggle />
           </div>
         </div>
         @if (p.trend; as td) {
@@ -83,7 +87,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
           <p class="muted small0">{{ tr('trend.none') }}</p>
         }
         <div class="chart-box">
-          @if (chartOption(); as opt) { <app-echart [option]="opt" /> }
+          @if (chartOption(); as opt) { <app-echart [option]="opt" (markClick)="openEntry($event)" /> }
         </div>
         @if (series()?.points?.length === 0) { <p class="muted">{{ tr('water_values.fuer_diesen_zeitraum_gibt') }}</p> }
         @if (series()?.stats; as st) {
@@ -191,6 +195,9 @@ export class WaterValues implements OnInit {
   session = inject(Session);
   private theme = inject(ThemeService);
   private reminderStore = inject(ReminderStore);
+  private jm = inject(JournalMarkers);
+  private router = inject(Router);
+  markers = signal<JournalMarker[]>([]);
   ranges = RANGES;
   params = signal<WaterParam[]>([]);
   loaded = signal(false);
@@ -240,11 +247,18 @@ export class WaterValues implements OnInit {
     const key = this.selected();
     if (!key) { this.series.set(null); this.entries.set([]); return; }
     this.api.waterSeries(key, this.range()).subscribe({
-      next: (s) => { this.series.set(s); this.error.set(''); },
+      next: (s) => {
+        this.series.set(s); this.error.set('');
+        const days = { '30d': 30, '90d': 90, '1y': 365 }[this.range()];
+        const start = days ? Date.now() - days * 86_400_000 : (s.points[0]?.[0] ?? Date.now() - 365 * 86_400_000);
+        this.jm.load(start, Date.now()).then((m) => this.markers.set(m));
+      },
       error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
     this.api.waterEntries(key, 8).subscribe({ next: (e) => this.entries.set(e), error: () => this.entries.set([]) });
   }
+
+  openEntry(id: number) { this.router.navigate(['/tagebuch'], { queryParams: { eintrag: id } }); }
 
   select(key: string) { this.selected.set(key); this.editing.set(null); this.deleting.set(null); this.loadDetail(); }
   setRange(r: string) { this.range.set(r); this.loadDetail(); }
@@ -296,6 +310,7 @@ export class WaterValues implements OnInit {
     const s = this.series();
     const tr = this.sel()?.trend ?? null;
     this.theme.mode();
+    const marks = this.jm.show() ? this.markers() : [];
     if (!s) return null;
     const c = chartColors();
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -316,9 +331,11 @@ export class WaterValues implements OnInit {
       tooltip: { trigger: 'axis', backgroundColor: c.deep, borderColor: c.edge, textStyle: { color: c.text },
         formatter: (ps: any) => {
           const m = (ps as any[]).find((x) => x.seriesIndex === 0);
-          return m ? `${dt.format(m.value[0])}<br/><b>${fmt(m.value[1], d)} ${s.unit}</b>` : '';
+          if (!m) return '';
+          const near = markerTooltip(markersNear(marks, m.value[0], 12 * 3_600_000));
+          return `${dt.format(m.value[0])}<br/><b>${fmt(m.value[1], d)} ${s.unit}</b>${near}`;
         } },
-      xAxis: { type: 'time', axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
+      xAxis: { type: 'time', ...xRange(s.points, marks), axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
         axisLabel: { color: c.muted, hideOverlap: true, formatter: (v: number) => dayFmt.format(v) }, splitLine: { show: false } },
       yAxis: { type: 'value', min: +yMin.toFixed(4), max: +yMax.toFixed(4), axisLabel: { color: c.muted, showMaxLabel: false, showMinLabel: false, formatter: (v: number) => fmt(v, Math.min(d, 2)) },
         splitLine: { lineStyle: { color: c.edge, type: 'dashed' } } },
@@ -338,9 +355,17 @@ export class WaterValues implements OnInit {
         type: 'line', name: tl('trend.line'), data: forecast, silent: true, z: 1, symbol: ['none', 'circle'], symbolSize: 7,
         lineStyle: { width: 2, type: 'dotted', color: alarm }, itemStyle: { color: alarm },
       }] : []),
+      ...markerSeries(marks),
       ],
     };
   });
+}
+
+/** x-Achse so weit, dass auch Tagebucheinträge vor der ersten bzw. nach der letzten Messung sichtbar sind. */
+function xRange(points: [number, number][], marks: JournalMarker[]): object {
+  if (!marks.length || !points.length) return {};
+  const pad = 86_400_000 / 2;
+  return { min: (v: { min: number }) => Math.min(v.min, marks[0].t - pad), max: (v: { max: number }) => Math.max(v.max, marks[marks.length - 1].t + pad) };
 }
 
 /** Trendlinie auf den sichtbaren Zeitraum kürzen (sonst verschiebt sie die x-Achse nach links). */

@@ -124,6 +124,21 @@ export interface MaintenanceTask {
   id: number; name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last: number | null; due: number | null;
   state: 'ok' | 'soon' | 'overdue'; never: boolean; log: { id: number; t: number; note: string; user?: string | null; user_deleted?: boolean }[];
 }
+export interface JournalPhoto { id: number; w: number; h: number; size: number }
+export interface JournalDraft {
+  t: number | null; title: string; text: string; category: string; tags: string[];
+  medication: string; dose: string; days: number | null;
+}
+export interface JournalEntry {
+  id: number; t: number; title: string; text: string; category: string; tags: string[];
+  medication: string | null; dose: string | null; days: number | null;
+  user: string | null; user_deleted: boolean; updated: number | null; photos: JournalPhoto[];
+}
+export interface JournalList {
+  entries: JournalEntry[]; total: number; categories: { key: string; count: number }[]; tags: { tag: string; count: number }[];
+}
+export interface JournalQuery { category?: string; tag?: string; q?: string; start?: number; end?: number; limit?: number; offset?: number }
+export interface JournalMarker { id: number; t: number; title: string; category: string }
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
 export type SupplyMode = 'manual' | 'dose' | 'feeding' | 'waterchange';
 export type SupplyCategory = 'food' | 'fertilizer' | 'salt' | 'other';
@@ -235,6 +250,26 @@ export class ApiService {
     return this.http.post<SupplyItem>(`/api/supplies/${id}/${kind}`, b);
   }
   undoSupplyLog(id: number, logId: number): Observable<SupplyItem> { return this.http.delete<SupplyItem>(`/api/supplies/${id}/log/${logId}`); }
+  // Tagebuch
+  journal(p: JournalQuery = {}): Observable<JournalList> {
+    const params: Record<string, string> = {};
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null && v !== '') params[k] = String(v);
+    return this.http.get<JournalList>('/api/journal', { params });
+  }
+  journalEntry(id: number): Observable<JournalEntry> { return this.http.get<JournalEntry>(`/api/journal/${id}`); }
+  journalMarkers(start: number, end: number): Observable<{ markers: JournalMarker[] }> {
+    return this.http.get<{ markers: JournalMarker[] }>('/api/journal/markers', { params: { start, end } });
+  }
+  createJournal(b: JournalDraft): Observable<JournalEntry> { return this.http.post<JournalEntry>('/api/journal', b); }
+  updateJournal(id: number, b: JournalDraft): Observable<JournalEntry> { return this.http.put<JournalEntry>(`/api/journal/${id}`, b); }
+  deleteJournal(id: number): Observable<unknown> { return this.http.delete(`/api/journal/${id}`); }
+  addJournalPhoto(id: number, file: Blob): Observable<JournalEntry> {
+    return this.http.post<JournalEntry>(`/api/journal/${id}/photos`, file, { headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  }
+  deleteJournalPhoto(id: number, photoId: number): Observable<JournalEntry> { return this.http.delete<JournalEntry>(`/api/journal/${id}/photos/${photoId}`); }
+  journalPhoto(photoId: number, thumb: boolean): Observable<Blob> {
+    return this.http.get(`/api/journal/photos/${photoId}`, { params: thumb ? { thumb: 'true' } : {}, responseType: 'blob' });
+  }
   deleteMaintenanceLog(id: number, logId: number): Observable<MaintenanceTask> { return this.http.delete<MaintenanceTask>(`/api/maintenance/${id}/log/${logId}`); }
   waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }
   createParam(b: ParamDraft): Observable<WaterParam> { return this.http.post<WaterParam>('/api/water/parameters', b); }
