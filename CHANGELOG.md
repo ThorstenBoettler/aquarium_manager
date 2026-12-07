@@ -2,7 +2,16 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [2.9.0] – unveröffentlicht
+## [2.9.1]
+
+### Verbessert
+- Einstellungen: Eingabefelder im Raster stehen jetzt bündig in einer Linie, auch wenn eine Beschriftung zweizeilig ist
+  (vorher z. B. „Längste Laufzeit am Stück“ nach oben verschoben).
+- Heizungsregelung: klarere Beschriftungen für die Laufzeit nach einem Wasserwechsel und den neuen Versuch nach einer
+  Abschaltung (Deutsch und Englisch).
+- CHANGELOG: hinter den Versionsnummern stehen kein Datum und kein „unveröffentlicht“ mehr.
+
+## [2.9.0]
 
 ### Neu: Heizstab nach Temperatur regeln
 - **Einstellungen → Temperatur & Heizstab-Schutz → Heizungsregelung:** Ein vorhandenes Gerät als Heizstab wählen
@@ -31,7 +40,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
   `config_overrides`).
 - Empfehlung: Den Thermostat am Heizstab etwas über Soll stehen lassen, als zweite Absicherung.
 
-## [2.8.0] – 07.12.2026
+## [2.8.0]
 
 ### Neu: Urlaubsmodus
 - **Steuerung → Urlaub:** Zeitraum (von/bis) eintragen, optional mit Notiz wie „Nachbar schaut Mi vorbei“. Der
@@ -57,7 +66,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Rechte: Urlaub eintragen, ändern und beenden dürfen User und Admin, ansehen alle.
 - Datenbank: neue Tabelle `vacations` (Migration 0005, beim Start automatisch mit Sicherung).
 
-## [2.7.1] – unveröffentlicht
+## [2.7.1]
 
 ### Behoben: fehlende Übersetzungen
 - Kosten: Die Überschrift des gewählten Zeitraums zeigte bei „Dieser Monat“, „Heute“ und „Dieses Jahr“ den rohen
@@ -67,7 +76,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Pumpenplan: Der Name eines neuen Plans („Neuer Pumpenplan“) ist jetzt übersetzt.
 - Neuer Test prüft, dass jeder im Code verwendete Übersetzungsschlüssel in Deutsch und Englisch vorhanden ist.
 
-## [2.7.0] – unveröffentlicht
+## [2.7.0]
 
 ### Neu: Daten als CSV exportieren
 - Knopf **CSV** auf den Seiten Verlauf (genau der angezeigte Zeitraum, feiner aufgelöst), Wasserwerte (alle Messungen,
@@ -79,7 +88,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Rechte: Exportieren darf jeder, der die Daten ansehen darf (auch Viewer und Gastzugang).
 - Schutz vor Formeln: Texte wie Notizen, die mit `=`, `+`, `-` oder `@` beginnen, werden in Excel nicht als Formel ausgeführt.
 
-## [2.6.0] – unveröffentlicht
+## [2.6.0]
 
 ### Neu: Salze und Wasseraufbereiter im Vorrat, Ausbuchen beim Wasserwechsel
 - Neue Art **Salze & Wasseraufbereitung** und neuer Verbrauch **„Beim Wasserwechsel“**, wahlweise
@@ -92,7 +101,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Ohne Angaben (z. B. Eintrag über die API) werden nur die Artikel „je Liter“ ausgebucht.
 - Datenbank: Migration 0004 (`supply_items.salt_link`, `supply_log.water_change_id`).
 
-## [2.5.0] – unveröffentlicht
+## [2.5.0]
 
 ### Neu: Vorrat für Futter, Dünger und Zusätze
 - Neuer Menüpunkt **Vorrat** (auch auf dem Handy): Artikel mit Bestand, Einheit, Packungsgröße und Art
@@ -113,7 +122,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Rechte: User und Admin pflegen den Vorrat, Viewer sehen ihn nur.
 - Datenbank: neue Tabellen `supply_items` und `supply_log` (Migration 0003, läuft beim Start automatisch).
 
-## [2.4.0] – unveröffentlicht
+## [2.4.0]
 
 ### Neu: Verlauf und Trend bei den Wasserwerten
 - Jede Kachel unter **Wasser > Werte** zeigt jetzt einen Mini-Verlauf der letzten 90 Tage (mit Sollbereich als Band)
@@ -131,7 +140,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Sollbereich (Band) und Zielwert-Linie wurden in den Diagrammen nicht gezeichnet (Wasserwerte und Temperaturverlauf),
   weil die nötigen ECharts-Bausteine fehlten.
 
-## [2.3.0] – unveröffentlicht
+## [2.3.0]
 
 ### Neu: Sicherung und Wiederherstellung in den Einstellungen
 - Neuer Bereich **Einstellungen > Sicherung** (nur Admin): Datenbank mit einem Klick sichern, Sicherungen herunterladen,
@@ -160,7 +169,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 ### Hinweise
 - Keine Datenbank-Migration nötig. Neuer Abschnitt `updates` in der Konfiguration (mit Standardwerten).
 
-## [2.2.0] – unveröffentlicht
+## [2.2.0]
 
 ### Neu: Push-Alarme mit Entwarnung
 - **Entwarnung:** Ist ein Alarm vorbei, kommt eine Push-Nachricht „… wieder normal“ bzw. „… wieder erreichbar“
@@ -182,14 +191,14 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Neue Einstellungen `notifications.all_clear`, `notifications.connection_after_min` und `notifications.hysteresis_c`
   (alle mit Standardwerten, nur Admins können sie ändern). Keine Datenbank-Migration nötig.
 
-## [2.1.1] – unveröffentlicht
+## [2.1.1]
 
 ### Behoben
 - `docker-compose.yml` startete mit älteren Docker-Compose-Versionen nicht („services.aquarium.env_file.0 must be a
   string“). Die Datei nutzt jetzt die einfache Schreibweise `env_file: ./aquarium.env`, die jede Compose-Version kennt.
   Dafür muss `aquarium.env` vor dem ersten Start existieren (notfalls leer).
 
-## [2.1.0] – 06.12.2026
+## [2.1.0]
 
 ### Neu: Docker als zusätzliche Installationsart
 - **Docker-Image** (amd64 und arm64) in der GitHub Container Registry: `ghcr.io/thorstenboettler/aquarium_manager`.
@@ -206,7 +215,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Die Installation direkt unter Linux mit `deploy/install.sh` und systemd funktioniert genau wie bisher; ohne die neuen
   Variablen gelten dieselben Pfade und Einstellungen.
 
-## [2.0.0] – unveröffentlicht
+## [2.0.0]
 
 ### Neu: Benutzerverwaltung mit Rollen
 - **Anmeldung mit Benutzername und Passwort** statt gemeinsamer PIN. Passwörter mindestens 8 Zeichen, gespeichert
@@ -250,7 +259,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - `AQUARIUM_PIN_HASH` kann aus `/etc/aquarium/aquarium.env` gelöscht werden.
 - Zurück auf 1.9.0: Sicherung aus `/var/lib/aquarium/backups/` (`aquarium-vor-migration-…db`) zurückkopieren.
 
-## [1.9.0] – unveröffentlicht
+## [1.9.0]
 
 ### Geändert
 - **Datenbank-Migrationen mit Alembic:** Das Schema der SQLite-Datenbank wird jetzt über versionierte
@@ -277,7 +286,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Zurück auf 1.8.x: Sicherung aus `/var/lib/aquarium/backups/` zurückkopieren (die migrierte Datenbank läuft mit
   1.8.4 aber ebenfalls, Alembic hat nur die Tabelle `alembic_version` ergänzt).
 
-## [1.8.4] – unveröffentlicht
+## [1.8.4]
 
 ### Sicherheit
 - **Login-Sperre hinter einem Reverse Proxy auf einem anderen Rechner:** Neue Einstellung `auth.trusted_proxies`
@@ -288,7 +297,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Ein Reverse Proxy im selben LXC (Caddy auf `127.0.0.1`) braucht keinen Eintrag, das erledigt uvicorn schon.
 - Ungültige Einträge (z. B. Hostnamen) lehnt die App beim Start mit einer Fehlermeldung ab.
 
-## [1.8.3] – 2026-12-06
+## [1.8.3]
 
 ### Sicherheit
 - **Login-Sperre übersteht Neustarts:** Die Fehlversuche bei der PIN-Anmeldung lagen bisher nur im Speicher; ein
@@ -298,7 +307,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 ### Upgrade
 - Nichts zu tun: Die neue Tabelle legt die App beim Start selbst an.
 
-## [1.8.2] – 2026-12-06
+## [1.8.2]
 
 ### Sicherheit
 - **Fehlender Secret Key:** War `AQUARIUM_SECRET_KEY` leer, wurden die Anmelde-Token mit einem leeren Schlüssel
@@ -313,7 +322,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Wer schon einen Secret Key eingetragen hat, merkt nichts.
 - Wer keinen hatte, muss sich nach dem Update **einmal auf jedem Gerät neu anmelden**. Der Dienst startet normal.
 
-## [1.8.1] – 2026-12-06
+## [1.8.1]
 
 ### Hinzugefügt
 - Einstellungen → System zeigt die Version. Passt die Oberfläche nicht zur Server-Version (z. B. alter
@@ -327,7 +336,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Einstellungen: Der Bereich „Angemeldete Geräte“ ist jetzt immer sichtbar. Ist die PIN-Anmeldung aus
   (`auth.mode: none`), erklärt er, wie man sie einschaltet, statt komplett zu fehlen.
 
-## [1.8.0] – 2026-12-06
+## [1.8.0]
 
 ### Hinzugefügt
 - **Token-Widerruf:** Jede PIN-Anmeldung ist jetzt eine Sitzung in der Datenbank (neue Tabelle `auth_sessions`,
@@ -340,7 +349,7 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
 - Eine neue PIN (`AQUARIUM_PIN_HASH`) meldet nach dem Neustart alle Geräte ab, wie bisher schon ein neuer Secret Key.
 - Neues Token-Format `<Sitzungs-ID>.<Ablauf>.<Signatur>`. **Nach dem Update muss sich jedes Gerät einmal neu anmelden.**
 
-## [1.7.3] – 2026-12-06
+## [1.7.3]
 
 ### Hinzugefügt
 - Automatisierte Backend-Tests (pytest) für Lichtzeitpläne inkl. Sonnenauf-/untergang, Pumpenplan, Salzrechner,

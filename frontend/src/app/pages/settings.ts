@@ -576,7 +576,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .card { margin-bottom: 14px; max-width: 820px; }
     .head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
     .head .sub { color: var(--muted); font-size: 0.88rem; }
-    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: start; margin-top: 6px; }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: end; margin-top: 6px; }
     .grid .wide { grid-column: 1 / -1; }
     .meter { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; align-items: start; }
     .meter label { min-width: 0; }
