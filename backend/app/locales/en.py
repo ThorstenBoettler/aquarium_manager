@@ -248,6 +248,7 @@ MESSAGES = {
     "Der Heizstab wird nach Temperatur geregelt und hat keine Zeitpläne.": "The heater is controlled by temperature and has no schedules.",
     "Heizstab: Gerät „{d}“ existiert nicht in den Geräten. Erst die Rolle Heizstab entfernen oder ein anderes Gerät wählen.": "Heater: device “{d}” does not exist in the devices. Remove the heater role first or choose another device.",
     "Heizung: Soll plus Schaltabstand ({v:g} °C) muss unter der Freigabe-Temperatur der Sicherheitsabschaltung ({r:g} °C) liegen.": "Heating: target plus switching margin ({v:g} °C) must be below the release temperature of the safety cut-off ({r:g} °C).",
+    "Heizung: Für die Regelung wird eine Solltemperatur gebraucht (Temperatur > Grenzwerte).": "Heating: control needs a target temperature (Temperature > Limits).",
     "Heizstab heute {h} h {m} min an": "Heater on for {h} h {m} min today",
     "Heizstab heute {m} min an": "Heater on for {m} min today",
     " Neuer Versuch um {t} Uhr.": " Next attempt at {t}.",

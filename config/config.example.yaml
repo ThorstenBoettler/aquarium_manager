@@ -37,7 +37,7 @@ influx:
 temperature_limits:
   min: 24.0
   max: 27.0
-  target: 25.5           # Zielwert (gestrichelte Linie im Diagramm), optional
+  target: 25.5           # Solltemperatur: Linie im Diagramm und Sollwert der Heizungsregelung
   warn_margin: 0.5       # bis zu 0,5 °C außerhalb = Warnung, darüber = Alarm
   stale_after_min: 15    # Messwert älter als 15 Min. = "veraltet"
 
@@ -128,9 +128,8 @@ failsafe:
 
 # Heizstab nach Temperatur regeln (optional, ab 2.9.0, auch unter Einstellungen > Temperatur & Heizstab-Schutz).
 # Leeres device = aus: Der Heizstab regelt dann wie bisher mit seinem eigenen Thermostat.
-heating:
+heating:                    # Solltemperatur = temperature_limits.target
   device:                   # Schlüssel aus "devices", z. B. heater (ist dann von Zeitplänen ausgenommen)
-  target_c: 25.0            # Solltemperatur
   hysteresis_c: 0.2         # unter Soll - Abstand an, über Soll + Abstand aus
   min_on_min: 2             # Mindestlaufzeit
   min_off_min: 2            # Mindestpause

@@ -344,7 +344,6 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           </div>
           @if (h.device) {
             <div class="grid">
-              <label>{{ tr('heat.set_target') }} <input type="number" step="0.1" name="htg" [(ngModel)]="h.target_c" /></label>
               <label>{{ tr('heat.set_hyst') }} <input type="number" step="0.05" min="0.05" name="hhy" [(ngModel)]="h.hysteresis_c" /></label>
               <label>{{ tr('heat.set_min_on') }} <input type="number" step="any" min="0" name="hmon" [(ngModel)]="h.min_on_min" /></label>
               <label>{{ tr('heat.set_min_off') }} <input type="number" step="any" min="0" name="hmoff" [(ngModel)]="h.min_off_min" /></label>
@@ -355,7 +354,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
               <label>{{ tr('heat.set_wc_max') }} <input type="number" min="10" name="hwcm" [(ngModel)]="h.waterchange_max_on_min" /></label>
               <label>{{ tr('heat.set_wc_window') }} <input type="number" step="any" min="0" name="hwcw" [(ngModel)]="h.waterchange_window_h" /></label>
             </div>
-            <p class="muted hint">{{ tr('heat.set_hint', { lo: fmtN((h.target_c ?? 0) - (h.hysteresis_c ?? 0), 2), hi: fmtN((h.target_c ?? 0) + (h.hysteresis_c ?? 0), 2) }) }}</p>
+            <p class="muted hint">{{ tr('heat.set_hint', { lo: fmtN((t.limits.target ?? 0) - (h.hysteresis_c ?? 0), 2), hi: fmtN((t.limits.target ?? 0) + (h.hysteresis_c ?? 0), 2), v: fmtN(t.limits.target ?? 0, 2) }) }}</p>
             <p class="muted hint">{{ tr('heat.set_hint_wc') }}</p>
           } @else {
             <p class="muted hint">{{ tr('heat.set_hint_off') }}</p>
@@ -794,8 +793,8 @@ export class SettingsPage implements OnInit {
   saveTemp() {
     return (async () => {
       await this.put('temperature_series', this.t.series);
-      await this.put('temperature_limits', this.t.limits);
       await this.put('heating', { ...this.h, device: this.h.device || null });
+      await this.put('temperature_limits', this.t.limits);
       await this.put('failsafe', this.t.failsafe);
     })();
   }

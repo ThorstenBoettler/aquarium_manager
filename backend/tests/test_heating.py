@@ -17,7 +17,8 @@ T0 = 1_800_000_000.0  # feste Uhrzeit (epoch s)
 @pytest.fixture
 def heat(make_config):
     """Heizstab „heater“ geregelt auf 25,0 ± 0,2 °C; Schalten wird nur aufgezeichnet."""
-    make_config({"heating": {"device": "heater", "target_c": 25.0, "hysteresis_c": 0.2, "min_on_min": 2,
+    make_config({"temperature_limits": {"target": 25.0},
+                 "heating": {"device": "heater", "hysteresis_c": 0.2, "min_on_min": 2,
                              "min_off_min": 2, "max_on_min": 120, "waterchange_max_on_min": 480,
                              "waterchange_window_h": 12, "retry_after_min": 60, "manual_pause_min": 30}})
     from app.controls import get_controls
@@ -218,12 +219,20 @@ def test_einstellungen_pruefen(make_config):
     with pytest.raises(HTTPException) as e:
         _check("heating", {"device": "gibtsnicht"})
     assert "gibtsnicht" in str(e.value.detail)
+    _check("temperature_limits", {"min": 24, "max": 28, "target": 27.4})  # ohne Heizstab erlaubt
+    _check("heating", {"device": "heater"})
+    from app.config import write_override
+
+    write_override("heating", {"device": "heater"})
     with pytest.raises(HTTPException) as e:
-        _check("heating", {"device": "heater", "target_c": 27.4, "hysteresis_c": 0.2})
+        _check("temperature_limits", {"min": 24, "max": 28, "target": 27.4})
     assert "Freigabe" in str(e.value.detail)
     with pytest.raises(HTTPException):
         _check("heating", {"device": "heater", "hysteresis_c": 0})
-    assert _check("heating", {"device": "heater", "target_c": 25.5}).heater_key() == "heater"
+    with pytest.raises(HTTPException) as e2:
+        _check("temperature_limits", {"min": 24, "max": 28, "target": None})
+    assert "Solltemperatur" in str(e2.value.detail)
+    assert _check("heating", {"device": "heater"}).heater_key() == "heater"
     assert _check("heating", {"device": ""}).heater_key() is None
 
 
@@ -233,9 +242,21 @@ def test_einstellung_sofort_wirksam(make_config):
     from app.config import get_config, write_override
 
     assert get_config().heater_key() is None
-    write_override("heating", {"device": "heater", "target_c": 26})
+    write_override("heating", {"device": "heater"})
     assert _apply_hot("heating") is False  # kein Neustart nötig
-    assert get_config().heater_key() == "heater" and get_config().heating.target_c == 26
+    assert get_config().heater_key() == "heater"
+
+
+def test_alte_solltemperatur_wird_uebernommen(make_config):
+    """Bis 2.9.1 gab es heating.target_c zusätzlich zum Zielwert; jetzt zählt nur noch ein Wert."""
+    make_config({"temperature_limits": {"target": 25.5}, "heating": {"device": "heater", "target_c": 26.0}})
+    from app.config import get_config, section_value
+
+    cfg = get_config()
+    assert cfg.temperature_limits.target == 26.0
+    assert "target_c" not in section_value(cfg, "heating")
+    make_config({"temperature_limits": {"target": 25.5}, "heating": {"device": None, "target_c": 26.0}})
+    assert get_config().temperature_limits.target == 25.5  # ohne Heizstab bleibt der Zielwert
 
 
 def test_heizphasen_und_heizzeit(heat):

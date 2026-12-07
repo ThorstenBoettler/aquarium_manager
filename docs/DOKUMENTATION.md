@@ -371,9 +371,9 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
 | `WaterchangeCfg` | `trigger_id`, `active_id` |
 | `FailsafeCfg` | `enabled`, `device` (nur ohne Heizungsregelung, sonst gilt `heating.device`), `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
-| `HeatingCfg` | `device`, `target_c`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
+| `HeatingCfg` | `device`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
 | `SchedulerCfg` | `interval_s`, `external_overrides` |
-| `TemperatureLimits` | `min`, `max`, `target`, `warn_margin`, `stale_after_min` |
+| `TemperatureLimits` | `min`, `max`, `target` (Solltemperatur: Diagrammlinie und Sollwert der Heizungsregelung; ein altes `heating.target_c` wird beim Laden übernommen), `warn_margin`, `stale_after_min` |
 | `TankCfg`, `LocationCfg` | `volume_l`; `latitude`, `longitude` |
 | `TapwaterCfg` | `kh`, `gh`, `ph` |
 | `SaltCfg` | `name`, `grams`, `liters`, `delta_kh`, `delta_gh` |

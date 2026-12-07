@@ -2,6 +2,17 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.9.2]
+
+### Geändert
+- Zielwert und Solltemperatur sind jetzt ein Wert: „Solltemperatur (°C)“ unter Temperatur & Heizstab-Schutz →
+  Grenzwerte. Er ist die gestrichelte Linie im Diagramm und der Sollwert der Heizungsregelung. Das eigene Feld
+  „Solltemperatur“ bei der Heizungsregelung entfällt.
+- Übernahme: Wer in 2.9.0/2.9.1 schon einen Heizstab regeln ließ, behält dessen Solltemperatur (sie ersetzt den alten
+  Zielwert). Ohne Heizstab bleibt der Zielwert wie er war. In der config.yaml heißt der Wert `temperature_limits.target`
+  (`heating.target_c` wird noch gelesen und übernommen).
+- Wird ein Heizstab geregelt, muss eine Solltemperatur eingetragen sein.
+
 ## [2.9.1]
 
 ### Verbessert

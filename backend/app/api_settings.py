@@ -58,10 +58,12 @@ def _check(section: str, value: dict | None) -> object:
         raise HTTPException(422, _("Heizstab: Gerät „{d}“ existiert nicht in den Geräten. Erst die Rolle Heizstab entfernen oder ein anderes Gerät wählen.", d=cand.heating.device))
     if cand.failsafe.enabled and cand.failsafe_device() not in cand.devices:
         raise HTTPException(422, _("failsafe.device: Gerät „{d}“ existiert nicht in den Geräten.", d=cand.failsafe_device()))
-    hc = cand.heating
-    if hc.device and cand.failsafe.enabled and hc.target_c + hc.hysteresis_c >= cand.failsafe.release_temp:
+    hc, target = cand.heating, cand.temperature_limits.target
+    if hc.device and target is None:
+        raise HTTPException(422, _("Heizung: Für die Regelung wird eine Solltemperatur gebraucht (Temperatur > Grenzwerte)."))
+    if hc.device and cand.failsafe.enabled and target + hc.hysteresis_c >= cand.failsafe.release_temp:  # type: ignore[operator]
         raise HTTPException(422, _("Heizung: Soll plus Schaltabstand ({v:g} °C) muss unter der Freigabe-Temperatur der Sicherheitsabschaltung ({r:g} °C) liegen.",
-                                   v=round(hc.target_c + hc.hysteresis_c, 2), r=cand.failsafe.release_temp))
+                                   v=round(target + hc.hysteresis_c, 2), r=cand.failsafe.release_temp))
     if cand.failsafe.release_temp >= cand.failsafe.max_temp:
         raise HTTPException(422, _("failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“."))
     return cand
