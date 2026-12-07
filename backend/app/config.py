@@ -126,6 +126,30 @@ class FailsafeCfg(BaseModel):
     interval_s: int = 30
 
 
+class HeatingCfg(BaseModel):
+    """Temperaturgeführte Heizung: die App schaltet den Heizstab nach Soll-Temperatur statt nach Zeitplan.
+    Leeres `device` = aus (der Heizstab regelt wie bisher mit seinem eigenen Thermostat)."""
+    device: str | None = None                       # Schlüssel in "devices", das Gerät mit der Rolle Heizstab
+    target_c: float = Field(25.0, ge=15, le=35)     # Solltemperatur
+    hysteresis_c: float = Field(0.2, ge=0.05, le=2)  # unter Soll − Abstand an, über Soll + Abstand aus
+    min_on_min: float = Field(2, ge=0, le=60)       # Mindestlaufzeit (schont das Relais)
+    min_off_min: float = Field(2, ge=0, le=60)      # Mindestpause
+    manual_pause_min: int = Field(30, ge=1, le=1440)  # manuelles Schalten pausiert die Regelung so lange
+    no_data_min: int = Field(10, ge=2, le=240)      # so lange kein Messwert -> Heizstab aus und Alarm
+    max_on_min: int = Field(120, ge=10, le=1440)    # längste Laufzeit am Stück, danach aus und Alarm
+    # Nach einem Wasserwechsel (Modus beendet oder Wasserwechsel eingetragen) braucht frisches, kaltes Wasser länger:
+    # so viele Stunden gilt stattdessen das höhere Limit.
+    waterchange_max_on_min: int = Field(480, ge=10, le=2880)
+    waterchange_window_h: float = Field(12, ge=0, le=72)
+    retry_after_min: int = Field(60, ge=0, le=1440)  # nach Abschaltung wegen Laufzeit erneut versuchen (0 = nur von Hand)
+    interval_s: int = Field(30, ge=5, le=300)
+
+    @field_validator("device")
+    @classmethod
+    def _device(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
 class SchedulerCfg(BaseModel):
     interval_s: int = 30  # so oft wird Soll- mit Ist-Zustand abgeglichen
     # true: Schalten von außen (Shelly-App, Taster) übersteuert den Zeitplan bis zum nächsten Schaltpunkt.
@@ -183,6 +207,7 @@ class NotificationsCfg(BaseModel):
     waterchange_mode: bool = True  # Wasserwechsel-Modus länger als 2 Stunden aktiv
     connection: bool = True        # ioBroker oder InfluxDB länger nicht erreichbar
     supplies: bool = True          # Vorrat geht zur Neige (Futter, Dünger ...) oder läuft ab
+    heating: bool = True           # Heizungsregelung: kein Messwert oder Heizstab läuft zu lange
     reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
     all_clear: bool = True         # Entwarnung senden, sobald ein Alarm vorbei ist
@@ -213,6 +238,15 @@ class UpdatesCfg(BaseModel):
 
 
 class Config(BaseModel):
+    def heater_key(self) -> str | None:
+        """Gerät mit der Rolle Heizstab (nur wenn es auch in den Geräten existiert)."""
+        key = self.heating.device
+        return key if key and key in self.devices else None
+
+    def failsafe_device(self) -> str:
+        """Die Sicherheitsabschaltung gilt dem Heizstab der Regelung, sonst dem eigens eingestellten Gerät."""
+        return self.heater_key() or self.failsafe.device
+
     app: AppCfg = AppCfg()
     influx: InfluxCfg = InfluxCfg()
     iobroker: IoBrokerCfg = IoBrokerCfg()
@@ -221,6 +255,7 @@ class Config(BaseModel):
     feeding: FeedingCfg | None = None
     waterchange: WaterchangeCfg | None = None
     failsafe: FailsafeCfg = FailsafeCfg()
+    heating: HeatingCfg = HeatingCfg()
     scheduler: SchedulerCfg = SchedulerCfg()
     electricity_price_eur_kwh: float = 0.35
     tank: TankCfg = TankCfg()
@@ -274,6 +309,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "feeding": (("feeding",), False),
     "waterchange": (("waterchange",), False),
     "failsafe": (("failsafe",), False),
+    "heating": (("heating",), True),
     "scheduler": (("scheduler",), False),
     "updates": (("updates",), True),
 }

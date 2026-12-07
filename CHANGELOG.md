@@ -2,7 +2,36 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [2.8.0] – unveröffentlicht
+## [2.9.0] – unveröffentlicht
+
+### Neu: Heizstab nach Temperatur regeln
+- **Einstellungen → Temperatur & Heizstab-Schutz → Heizungsregelung:** Ein vorhandenes Gerät als Heizstab wählen
+  (genau eines). Die App schaltet es dann nach der Solltemperatur statt nur von Hand: unter Soll − Schaltabstand an,
+  über Soll + Schaltabstand aus, dazwischen bleibt der Zustand (Standard 25,0 ± 0,2 °C). Mindestlaufzeit und
+  Mindestpause (je 2 Min.) schonen das Relais. Ohne Auswahl bleibt alles wie bisher. Sofort wirksam, ohne Neustart.
+- Der Heizstab ist von Zeitplänen ausgenommen (alte Zeitpläne für ihn wirken nicht mehr, neue lassen sich nicht anlegen).
+- **Sicherheit:** Kommt länger als 10 Min. kein Messwert (Sensor oder InfluxDB weg), schaltet die App den Heizstab
+  aus und alarmiert; sobald wieder Werte kommen, regelt sie weiter. Läuft der Heizstab länger als 2 Std. am Stück,
+  wird er abgeschaltet und gesperrt, mit Alarm (Hinweis auf defekten Sensor oder Heizstab). Die Sperre endet, wenn
+  die Solltemperatur erreicht ist, nach einer Wartezeit (Standard 60 Min., 0 = nur von Hand) oder über
+  „Regelung fortsetzen“.
+- **Nach dem Wasserwechsel** braucht frisches Wasser länger: Für 12 Std. nach dem Wasserwechsel-Modus bzw. nach einem
+  eingetragenen Wasserwechsel gilt ein höheres Laufzeitlimit (Standard 8 Std.). Während der Wasserwechsel-Modus läuft,
+  schaltet die Regelung nicht (wie der Pumpenplan).
+- Die **Sicherheitsabschaltung** bei Übertemperatur gilt jetzt automatisch dem gewählten Heizstab und läuft im selben
+  Takt wie die Regelung (ein gemeinsamer Messwert). Soll + Schaltabstand muss unter ihrer Freigabe-Temperatur liegen.
+- **Von Hand schalten** (App, Shelly-App, Taster) pausiert die Regelung 30 Min. (einstellbar); die Laufzeitgrenze
+  gilt trotzdem. „Regelung fortsetzen“ beendet die Pause sofort (User und Admin).
+- **Anzeige:** Karte „Heizung“ auf Übersicht und Steuerung mit Zustand, Soll, Ist und Laufzeit. Im Temperaturverlauf
+  zeigen Streifen am unteren Rand, wann der Heizstab an war (bis 31 Tage). Im Schaltprotokoll heißt die Quelle „Regelung“.
+- Push: neue Kategorie „Heizungsregelung“ (kein Messwert, Heizstab läuft zu lange), mit Entwarnung.
+- Urlaubsmodus: Der Tagesbericht nennt die Heizzeit des Tages.
+- API: `GET /api/heating`, `GET /api/heating/periods`, `POST /api/heating/resume`; Einstellungen unter
+  `/api/settings/heating` (nur Admin). Keine Datenbankänderung (die Einstellungen liegen wie alle anderen in
+  `config_overrides`).
+- Empfehlung: Den Thermostat am Heizstab etwas über Soll stehen lassen, als zweite Absicherung.
+
+## [2.8.0] – 07.12.2026
 
 ### Neu: Urlaubsmodus
 - **Steuerung → Urlaub:** Zeitraum (von/bis) eintragen, optional mit Notiz wie „Nachbar schaut Mi vorbei“. Der

@@ -201,7 +201,8 @@ class Scheduler:
         self.status = {}
         for key, dev in self.cfg.devices.items():
             scheds = by_dev.get(key, [])
-            if not dev.schedulable or not any(sc.enabled for sc in scheds):
+            # Der Heizstab der Temperaturregelung folgt keinem Zeitplan
+            if not dev.schedulable or key == self.cfg.heater_key() or not any(sc.enabled for sc in scheds):
                 self.last_desired.pop(key, None)
                 self.override.discard(key)
                 continue

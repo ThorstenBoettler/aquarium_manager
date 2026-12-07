@@ -110,6 +110,9 @@ Anmeldung mit Benutzername und Passwort (mind. 8 Zeichen). Rollen: **Viewer** (n
 ### 2.11 Failsafe (optional)
 Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur oder fehlenden Messwerten (siehe 6.6). Ersetzt keinen Hardware-Schutz.
 
+### 2.12 Heizungsregelung (optional, ab 2.9.0)
+Ein Gerät mit der Rolle Heizstab (`heating.device`) wird nach Temperatur geschaltet statt nach Zeitplan, mit Schaltabstand, Mindestzeiten, Abschaltung bei fehlenden Messwerten und Laufzeitgrenze (nach Wasserwechsel höher). Siehe 6.6a.
+
 ---
 
 ## 3. Architektur
@@ -153,7 +156,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 1. `init_db()`: ausstehende Alembic-Migrationen anwenden (vorher Sicherung), Standard-Parameter einspielen.
 2. Gespeicherte Sprache laden.
 3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
-4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, bei aktivem Failsafe zusätzlich der Failsafe.
+4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat und die Heizungsregelung (enthält den Failsafe).
 5. Frontend-Dateien einhängen (falls ein Build vorhanden ist), sonst läuft nur die API.
 
 ### 3.4 Hintergrundtasks
@@ -165,7 +168,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 | `statelog.run` | 25 s | 6 Std. | Lücken im Schaltprotokoll aus dem ioBroker-Log füllen |
 | `Notifier.run` | 20 s | 60 s | Lage prüfen, Push senden, Wartung, tägliche Übersicht |
 | `api_supplies.run` | sofort | 60 s | Feste Gaben aus dem Vorrat abbuchen |
-| `Failsafe.run` | 5 s | `failsafe.interval_s` (Standard 30 s, mind. 5 s) | Übertemperatur prüfen, Heizstab abschalten |
+| `Heating.run` (ab 2.9.0) | 5 s | kleinerer Wert aus `heating.interval_s` und (bei aktivem Failsafe) `failsafe.interval_s`, mind. 5 s | Messwert einmal lesen, Failsafe prüfen, Heizstab regeln |
 
 Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, damit die Ereignisschleife frei bleibt. Jeder Task fängt Fehler selbst ab und läuft nach dem Intervall weiter.
 
@@ -292,7 +295,7 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 
 | Measurement | Tags | Field | Inhalt |
 |---|---|---|---|
-| `device_state` | `device`, `source` | `on` (0/1) | Schaltprotokoll: ein Punkt je Zustandswechsel. `device` ist der Geräteschlüssel, zusätzlich `feeding` und `waterchange`. `source`: `app`, `zeitplan`, `extern`, `failsafe`, `iobroker`, `unbekannt` |
+| `device_state` | `device`, `source` | `on` (0/1) | Schaltprotokoll: ein Punkt je Zustandswechsel. `device` ist der Geräteschlüssel, zusätzlich `feeding` und `waterchange`. `source`: `app`, `zeitplan`, `extern`, `failsafe`, `regelung` (Heizungsregelung), `iobroker`, `unbekannt` |
 | `water_values` | `parameter` | `value` | Wasserwerte; `parameter` ist der `key` aus `water_parameters`. Löschen über die Delete-API |
 | `price` | `kind` (`electricity`, `water`, `sewage`) | `value` | Preisverlauf bei dynamischen Preisen: ein Punkt je Preisänderung |
 
@@ -350,6 +353,7 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `feeding` | `feeding` | Neustart |
 | `waterchange` | `waterchange` | Neustart |
 | `failsafe` | `failsafe` | Neustart |
+| `heating` | `heating` | sofort |
 | `scheduler` | `scheduler` | Neustart |
 
 Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufenden Konfiguration. Für die übrigen bietet die App „Jetzt neu starten“ (`POST /api/system/restart`) an: Der Prozess beendet sich selbst (SIGTERM), systemd startet ihn wegen `Restart=always` neu, im Container Docker wegen `restart: unless-stopped`. Ohne beides (`info.supervised` falsch) bleibt der Dienst aus. Im Demo-Modus gibt es keinen Neustart.
@@ -366,7 +370,8 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `PumpCfg` | `name`, `speed_id`, `speed_min`, `speed_max`, `power`, `energy` |
 | `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
 | `WaterchangeCfg` | `trigger_id`, `active_id` |
-| `FailsafeCfg` | `enabled`, `device`, `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
+| `FailsafeCfg` | `enabled`, `device` (nur ohne Heizungsregelung, sonst gilt `heating.device`), `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
+| `HeatingCfg` | `device`, `target_c`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
 | `SchedulerCfg` | `interval_s`, `external_overrides` |
 | `TemperatureLimits` | `min`, `max`, `target`, `warn_margin`, `stale_after_min` |
 | `TankCfg`, `LocationCfg` | `volume_l`; `latitude`, `longitude` |
@@ -412,13 +417,23 @@ Zentrale Klasse `Controls` (Singleton über `get_controls()`):
 - **Pumpenplan** (`pump_plan.py`): `pump_percent()` sucht den zuletzt gültigen Schritt (bis zu 7 Tage zurück), `next_pump_change()` den nächsten, `day_curve()` liefert die Tageskurve fürs Diagramm. `tick_pump()` setzt die Drehzahl bei mehr als 1 % Abweichung; während Fütterung oder Wasserwechsel greift er nicht ein und stellt danach den Planwert wieder her. Übersteuerung wie bei Geräten.
 
 ### 6.6 `failsafe.py` – Übertemperatur-Schutz
-Nur aktiv bei `failsafe.enabled` und wenn `failsafe.device` in `devices` existiert. Alle `interval_s` Sekunden wird die letzte Temperatur gelesen:
+Nur aktiv bei `failsafe.enabled` und wenn das Gerät (`Config.failsafe_device()`: der Heizstab der Regelung, sonst `failsafe.device`) in `devices` existiert. Läuft seit 2.9.0 im Takt der Heizungsregelung, die den Messwert einmal liest und an `Failsafe.tick(last)` übergibt:
 - `temp ≥ max_temp` → ausgelöst (Grund `overtemp`).
 - Optional: kein Messwert oder älter als `off_if_no_data_min` → ausgelöst (Grund `no_data`).
 - Freigabe erst, wenn Messwerte vorliegen und `temp ≤ release_temp` (Hysterese).
 - Solange ausgelöst, wird das Gerät ausgeschaltet (Quelle `failsafe`, bei Misserfolg im nächsten Durchlauf erneut) und jedes „An“ aus App und Zeitplan wird abgelehnt.
 
 Der Schutz arbeitet nur, solange App, InfluxDB und ioBroker laufen, und ersetzt keinen Hardware-Schutz.
+
+### 6.6a `heating.py`, `api_heating.py` – Heizungsregelung (ab 2.9.0)
+`Heating.regulate(last, now)` arbeitet für `Config.heater_key()` (nur wenn `heating.device` in `devices` existiert) in dieser Reihenfolge:
+1. Zustand unbekannt (ioBroker weg) → nichts tun.
+2. Kein Messwert oder älter als `no_data_min` → ausschalten, Zustand `no_data` (Push `heating:no_data`).
+3. An und länger als das Limit am Stück an → ausschalten, Sperre `lock` (Push `heating:runtime`). „An seit“ kommt aus dem ioBroker-Zeitstempel `lc`. Limit = `max_on_min`, oder `waterchange_max_on_min`, solange der Wasserwechsel-Modus läuft, er vor weniger als `waterchange_window_h` Stunden endete oder ein Wasserwechsel so kurz zurück eingetragen ist. Die Sperre endet bei Soll erreicht, nach `retry_after_min` oder über `POST /api/heating/resume`.
+4. Failsafe ausgelöst, manuelle Pause (`note_change` bei Quelle `app`/`extern`, `manual_pause_min`) oder Wasserwechsel-Modus aktiv → nicht eingreifen.
+5. Zweipunktregler: aus und `temp < target − hysteresis` und mindestens `min_off_min` aus → an; an und `temp > target + hysteresis` und mindestens `min_on_min` an → aus. Quelle im Protokoll: `regelung`.
+
+`snapshot()` steht in `/api/controls` unter `heating`. `periods()` liefert Heizphasen aus dem Schaltprotokoll (bzw. ioBroker-Log) für `GET /api/heating/periods` (max. 31 Tage, Diagramm) und `on_seconds()` für den Urlaubsbericht. Zeitpläne ignorieren das Gerät (`schedules.compute_status`, `api_schedules._check_device`).
 
 ### 6.7 `events.py` und `statelog.py` – Schaltprotokoll
 `EventStore` (Protokoll `write`, `states_before`, `query`) mit `InfluxEventStore` (Measurement `device_state`) und `MemoryEventStore` (Demo, vorbefüllt mit einer Woche). Auswertung: `build_intervals()` macht aus Ereignissen Ein-Intervalle, `split_by_day()` summiert Stunden je lokalem Kalendertag.

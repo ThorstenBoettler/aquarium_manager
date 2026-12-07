@@ -113,6 +113,16 @@ class Notifier:
             why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=fs["temp"])
             out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why))
 
+        from .heating import get_heating
+
+        hs = get_heating().snapshot()
+        if hs and hs["state"] == "no_data" and hs["no_data_since"]:
+            out["heating:no_data"] = Alert("heating", _("Heizungsregelung: keine Messwerte"), _("Kein aktueller Temperaturwert. Der Heizstab bleibt aus, bis wieder Werte kommen. Sensor und InfluxDB prüfen."), level=2)
+        if hs and hs["lock"]:
+            lk = hs["lock"]
+            after = _(" Neuer Versuch um {t} Uhr.", t=datetime.fromtimestamp(lk["retry_at"] / 1000, ZoneInfo(cfg.app.timezone)).strftime("%H:%M")) if lk["retry_at"] else ""
+            out["heating:runtime"] = Alert("heating", _("Heizstab lief zu lange"), _("Der Heizstab war {n} Minuten am Stück an (Limit {m} Minuten) und wurde abgeschaltet. Sensor und Heizstab prüfen.", n=lk["run_min"], m=lk["limit_min"]) + after, level=2)
+
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
             out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
 
@@ -137,6 +147,10 @@ class Notifier:
             return (_("InfluxDB wieder erreichbar"), _("Temperatur und Stromdaten sind wieder abrufbar."), "/")
         if key == "down:iobroker":
             return (_("ioBroker wieder erreichbar"), _("Geräte können wieder gelesen und geschaltet werden."), "/steuerung")
+        if key == "heating:no_data":
+            return (_("Heizungsregelung läuft wieder"), _("Es kommen wieder Temperaturwerte, der Heizstab wird wieder geregelt."), "/")
+        if key == "heating:runtime":
+            return (_("Heizungsregelung läuft wieder"), _("Die Sperre des Heizstabs ist aufgehoben."), "/")
         if key == "failsafe":
             return (_("Sicherheitsabschaltung aufgehoben"), _("Der Heizstab ist wieder freigegeben."), "/")
         return None

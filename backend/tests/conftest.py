@@ -11,9 +11,9 @@ import yaml
 
 # Module mit Caches (lru_cache) oder globalen Singletons, die zwischen Tests zurückgesetzt werden
 _MODULES = ("config", "db", "water", "temperature", "power", "influx", "controls", "schedules", "failsafe", "prices",
-            "notifier", "costs", "auth")
+            "notifier", "costs", "auth", "heating")
 _SINGLETONS = {"controls": "_controls", "schedules": "_scheduler", "failsafe": "_failsafe", "prices": "_book",
-               "notifier": "_notifier"}
+               "notifier": "_notifier", "heating": "_heating"}
 
 
 def reset_state() -> None:

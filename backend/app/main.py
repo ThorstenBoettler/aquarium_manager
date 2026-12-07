@@ -13,9 +13,9 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api_control, api_costs, api_export, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_vacation, api_water, auth
+from . import api_control, api_costs, api_export, api_heating, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_vacation, api_water, auth
 from .db import get_setting, init_db, set_setting
-from .failsafe import get_failsafe
+from .heating import get_heating
 from .notifier import get_notifier
 from .schedules import get_scheduler
 from .controls import get_controls
@@ -36,17 +36,15 @@ async def lifespan(_: FastAPI):
         sched.note_change(key, on, source)
         api_supplies.note_change(key, on, source)  # Fütterung: Futterverbrauch abbuchen
 
+        get_heating().note_change(key, on, source)  # Heizstab von Hand geschaltet: Regelung pausiert
+
     ctl.on_change = on_change
     ctl.on_pump_change = sched.note_pump_change
     from . import statelog
 
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run()),
-             asyncio.create_task(api_supplies.run())]
-    if get_config().failsafe.enabled:
-        if get_config().failsafe.device not in get_config().devices:
-            log.error("Failsafe: Gerät %s nicht in devices – Failsafe inaktiv", get_config().failsafe.device)
-        else:
-            tasks.append(asyncio.create_task(get_failsafe().run()))
+             asyncio.create_task(api_supplies.run()),
+             asyncio.create_task(get_heating().run())]  # Heizungsregelung und Sicherheitsabschaltung
     yield
     for t in tasks:
         t.cancel()
@@ -186,6 +184,7 @@ app.include_router(api_pump.router)
 app.include_router(api_costs.router)
 app.include_router(api_export.router)
 app.include_router(api_vacation.router)
+app.include_router(api_heating.router)
 app.include_router(api_settings.router)
 
 

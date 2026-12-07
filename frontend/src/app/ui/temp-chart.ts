@@ -23,6 +23,8 @@ export class TempChart {
   points = input.required<Point[]>();
   limits = input<Limits | null>(null);
   compact = input(false);
+  /** Heizphasen [an, aus] in ms: als Streifen am unteren Rand */
+  heating = input<[number, number][]>([]);
 
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private theme = inject(ThemeService);
@@ -38,7 +40,7 @@ export class TempChart {
       this.render();
     });
     effect(() => {
-      this.points(); this.limits(); this.compact(); this.theme.mode();
+      this.points(); this.limits(); this.compact(); this.heating(); this.theme.mode();
       this.render();
     });
   }
@@ -62,6 +64,11 @@ export class TempChart {
     const pad = 0.3;
     const span = pts.length > 1 ? pts[pts.length - 1][0] - pts[0][0] : 0;
     const longSpan = span > 2 * 86400_000;
+    const yMin = Math.floor((lo - pad) * 2) / 2;
+    const yMax = Math.ceil((hi + pad) * 2) / 2;
+    const heat = this.heating();
+    const heatTop = yMin + (yMax - yMin) * (compact ? 0.08 : 0.05);
+    const heatColor = this.css('--warn');
 
     this.chart.setOption(
       {
@@ -72,7 +79,11 @@ export class TempChart {
           backgroundColor: this.css('--deep'),
           borderColor: edge,
           textStyle: { color: this.css('--text') },
-          formatter: (p: any) => `${dateFmt.format(p[0].value[0])}<br/><b>${fmt(p[0].value[1], 2)} °C</b>`,
+          formatter: (p: any) => {
+            const x = p[0].value[0];
+            const on = this.heating().some(([a, b]) => a <= x && x <= b);
+            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} °C</b>${on ? '<br/>' + tl('heat.chart_on') : ''}`;
+          },
         },
         xAxis: {
           type: 'time',
@@ -88,8 +99,8 @@ export class TempChart {
         yAxis: {
           type: 'value',
           show: !compact,
-          min: Math.floor((lo - pad) * 2) / 2,
-          max: Math.ceil((hi + pad) * 2) / 2,
+          min: yMin,
+          max: yMax,
           axisLabel: { color: muted, formatter: (v: number) => fmt(v, 1) },
           splitLine: { lineStyle: { color: edge, type: 'dashed' } },
         },
@@ -115,6 +126,11 @@ export class TempChart {
               ? { silent: true, itemStyle: { color: this.css('--band') }, data: [[{ yAxis: lim.min }, { yAxis: lim.max }]] }
               : undefined,
           },
+          ...(heat.length ? [{
+            type: 'line', data: [], silent: true, name: tl('heat.title'),
+            markArea: { silent: true, itemStyle: { color: heatColor, opacity: 0.75 },
+              data: heat.map(([a, b]) => [{ xAxis: a, yAxis: yMin }, { xAxis: b, yAxis: heatTop }]) },
+          }] : []),
         ],
       },
       true,

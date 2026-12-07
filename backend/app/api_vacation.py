@@ -194,12 +194,20 @@ async def build_report(v: Vacation, now: datetime | None = None) -> dict:
     except Exception:  # noqa: BLE001
         log.warning("Temperatur für den Urlaubsbericht nicht lesbar", exc_info=True)
     alarms = [a for a in _json(v.alarms) if a.get("t", 0) >= _ms(day_start)]
+    heating_s = None
+    try:
+        from .heating import on_seconds
+
+        heating_s = await on_seconds(day_start.replace(tzinfo=timezone.utc), now.replace(tzinfo=timezone.utc))
+    except Exception:  # noqa: BLE001
+        log.warning("Heizzeit für den Urlaubsbericht nicht lesbar", exc_info=True)
     return {
         "date": local.strftime("%Y-%m-%d"),
         "tmin": round(stats["min"], 1) if stats else None, "tmax": round(stats["max"], 1) if stats else None,
         "feedings": await feedings_between(day_start, now),
         "issues": device_issues(),
         "alarms": len(alarms),
+        "heating_s": heating_s,
     }
 
 
@@ -211,6 +219,9 @@ def report_text(r: dict) -> str:
         lines.append(_("Temperatur: keine Messwerte"))
     if r.get("feedings") is not None:
         lines.append(_("Fütterung heute nicht gelaufen") if r["feedings"] == 0 else _("Fütterung {n}× gelaufen", n=r["feedings"]))
+    if r.get("heating_s") is not None:
+        h, m = divmod(round(r["heating_s"] / 60), 60)
+        lines.append(_("Heizstab heute {h} h {m} min an", h=h, m=m) if h else _("Heizstab heute {m} min an", m=m))
     lines.append(_("Pumpe und Geräte normal") if not r["issues"] else _("Auffällig: {list}", list=", ".join(r["issues"])))
     lines.append(_("Alarme heute: {n}", n=r["alarms"]))
     return "\n".join(lines)

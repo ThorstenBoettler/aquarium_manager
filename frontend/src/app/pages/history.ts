@@ -43,14 +43,15 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
       <div class="chart-box">
         @if (data(); as d) {
           @if (d.points.length) {
-            <app-temp-chart [points]="d.points" [limits]="d.limits" />
+            <app-temp-chart [points]="d.points" [limits]="d.limits" [heating]="heating()" />
           } @else {
             <p class="muted empty">{{ tr('history.fuer_diesen_zeitraum_gibt') }}</p>
           }
         }
       </div>
       @if (data(); as d) {
-        <p class="muted small">{{ tr('history.jeder_punkt_ist_der', {p0: (windowText(d.window_s))}) }}</p>
+        <p class="muted small">{{ tr('history.jeder_punkt_ist_der', {p0: (windowText(d.window_s))}) }}
+          @if (heating().length) { <span class="legend"><span class="sw"></span>{{ tr('heat.legend') }}</span> }</p>
       }
     </section>
 
@@ -72,6 +73,8 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
     .custom input { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 44px; }
     .alert { padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .chart-box { height: min(52vh, 440px); min-height: 260px; }
+    .legend { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; }
+    .sw { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--warn); }
     .empty { display: grid; place-items: center; height: 100%; margin: 0; }
     .small { font-size: 0.85rem; margin: 10px 0 0; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
@@ -86,6 +89,7 @@ export class HistoryPage implements OnInit {
   ranges = RANGES;
   range = signal('24h');
   data = signal<History | null>(null);
+  heating = signal<[number, number][]>([]);
   error = signal('');
   fmtN = fmt;
   from = toLocalInput(new Date(Date.now() - 3 * 86400_000));
@@ -107,7 +111,12 @@ export class HistoryPage implements OnInit {
   private run(req: ReturnType<ApiService['history']>) {
     this.error.set('');
     req.subscribe({
-      next: (d) => this.data.set(d),
+      next: (d) => {
+        this.data.set(d);
+        this.heating.set([]);
+        this.api.heatingPeriods({ start: new Date(d.start).toISOString(), end: new Date(d.end).toISOString() })
+          .subscribe({ next: (r) => this.heating.set(r.periods), error: () => {} });
+      },
       error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
   }

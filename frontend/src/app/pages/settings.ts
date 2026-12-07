@@ -4,7 +4,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList } from '../core/api';
+import { ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList, fmt } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -86,6 +86,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           <div class="checks col">
             <label class="check"><input type="checkbox" name="nt" [(ngModel)]="notif.temperature" /> {{ tr('settings.temperatur_ausserhalb_des_bereichs') }}</label>
             <label class="check"><input type="checkbox" name="nf" [(ngModel)]="notif.failsafe" /> {{ tr('settings.sicherheitsabschaltung_des_heizstabs') }}</label>
+            <label class="check"><input type="checkbox" name="nh" [(ngModel)]="notif.heating" /> {{ tr('heat.notif') }}</label>
             <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
             <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
             <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label>
@@ -332,20 +333,52 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label>{{ tr('settings.messwert_veraltet_nach_min') }} <input type="number" name="lstale" [(ngModel)]="t.limits.stale_after_min" /></label>
           </div>
 
+          <h3>{{ tr('heat.set_title') }}</h3>
+          <div class="grid">
+            <label class="wide">{{ tr('heat.set_device') }}
+              <select name="hd" [(ngModel)]="h.device">
+                <option [ngValue]="null">{{ tr('heat.set_none') }}</option>
+                @for (r of devices; track r.key) { @if (!r.isNew) { <option [ngValue]="r.key">{{ r.name || r.key }}</option> } }
+              </select>
+            </label>
+          </div>
+          @if (h.device) {
+            <div class="grid">
+              <label>{{ tr('heat.set_target') }} <input type="number" step="0.1" name="htg" [(ngModel)]="h.target_c" /></label>
+              <label>{{ tr('heat.set_hyst') }} <input type="number" step="0.05" min="0.05" name="hhy" [(ngModel)]="h.hysteresis_c" /></label>
+              <label>{{ tr('heat.set_min_on') }} <input type="number" step="any" min="0" name="hmon" [(ngModel)]="h.min_on_min" /></label>
+              <label>{{ tr('heat.set_min_off') }} <input type="number" step="any" min="0" name="hmoff" [(ngModel)]="h.min_off_min" /></label>
+              <label>{{ tr('heat.set_pause') }} <input type="number" min="1" name="hpa" [(ngModel)]="h.manual_pause_min" /></label>
+              <label>{{ tr('heat.set_no_data') }} <input type="number" min="2" name="hnd" [(ngModel)]="h.no_data_min" /></label>
+              <label>{{ tr('heat.set_max_on') }} <input type="number" min="10" name="hmax" [(ngModel)]="h.max_on_min" /></label>
+              <label>{{ tr('heat.set_retry') }} <input type="number" min="0" name="hre" [(ngModel)]="h.retry_after_min" /></label>
+              <label>{{ tr('heat.set_wc_max') }} <input type="number" min="10" name="hwcm" [(ngModel)]="h.waterchange_max_on_min" /></label>
+              <label>{{ tr('heat.set_wc_window') }} <input type="number" step="any" min="0" name="hwcw" [(ngModel)]="h.waterchange_window_h" /></label>
+            </div>
+            <p class="muted hint">{{ tr('heat.set_hint', { lo: fmtN((h.target_c ?? 0) - (h.hysteresis_c ?? 0), 2), hi: fmtN((h.target_c ?? 0) + (h.hysteresis_c ?? 0), 2) }) }}</p>
+            <p class="muted hint">{{ tr('heat.set_hint_wc') }}</p>
+          } @else {
+            <p class="muted hint">{{ tr('heat.set_hint_off') }}</p>
+          }
+
           <h3>{{ tr('settings.failsafe_fuer_den_heizstab') }}</h3>
           <label class="check"><input type="checkbox" name="fs" [(ngModel)]="t.failsafe.enabled" /> {{ tr('settings.failsafe_aktivieren') }}</label>
           <div class="grid">
-            <label>{{ tr('log.geraet') }}
-              <select name="fsd" [(ngModel)]="t.failsafe.device">
-                @for (r of devices; track r.key) { <option [value]="r.key">{{ r.name || r.key }}</option> }
-              </select>
-            </label>
+            @if (h.device) {
+              <p class="muted wide">{{ tr('heat.fs_device', { d: devName(h.device) }) }}</p>
+            } @else {
+              <label>{{ tr('log.geraet') }}
+                <select name="fsd" [(ngModel)]="t.failsafe.device">
+                  @for (r of devices; track r.key) { <option [value]="r.key">{{ r.name || r.key }}</option> }
+                </select>
+              </label>
+            }
             <label>{{ tr('settings.abschalten_ab_c') }} <input type="number" step="any" name="fsmax" [(ngModel)]="t.failsafe.max_temp" /></label>
             <label>{{ tr('settings.freigabe_unter_c') }} <input type="number" step="any" name="fsrel" [(ngModel)]="t.failsafe.release_temp" /></label>
             <label>{{ tr('settings.auch_abschalten_wenn_kein') }} <input type="number" name="fsnd" [placeholder]="tr('settings.aus')" [(ngModel)]="t.failsafe.off_if_no_data_min" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.zusaetzliche_absicherung_ersetzt_keinen') }}</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTemp', secs: ['temperature_series', 'temperature_limits', 'failsafe'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTemp', secs: ['temperature_series', 'temperature_limits', 'heating', 'failsafe'] }" />
         }
       </section>
 
@@ -356,6 +389,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           @for (r of devices; track r.key; let i = $index) {
             <div class="dev">
               <div class="devhead"><strong>{{ r.name || tr('settings.neues_geraet') }}</strong>
+                @if (!r.isNew && r.key === h.device) { <span class="role">{{ tr('heat.role') }}</span> }
                 @if (removing() === r.key) {
                   <button type="button" class="link danger" (click)="removeDevice(i)">{{ tr('settings.wirklich_entfernen') }}</button>
                   <button type="button" class="link" (click)="removing.set(null)">{{ tr('control.abbrechen') }}</button>
@@ -369,7 +403,11 @@ const meter = (orig: any, measurement: string, unit?: string) => {
               <div class="testrow"><button type="button" class="link" (click)="testState('dev' + i, r.switch_id)">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('dev' + i)">{{ tests()['dev' + i] }}</span></div>
               <div class="checks">
                 <label class="check"><input type="checkbox" [name]="'c' + i" [(ngModel)]="r.confirm_off" /> {{ tr('settings.rueckfrage_beim_ausschalten') }}</label>
-                <label class="check"><input type="checkbox" [name]="'sc' + i" [(ngModel)]="r.schedulable" /> {{ tr('settings.zeitplaene_erlauben') }}</label>
+                @if (!r.isNew && r.key === h.device) {
+                  <span class="muted">{{ tr('heat.no_schedules') }}</span>
+                } @else {
+                  <label class="check"><input type="checkbox" [name]="'sc' + i" [(ngModel)]="r.schedulable" /> {{ tr('settings.zeitplaene_erlauben') }}</label>
+                }
               </div>
               <div class="grid">
                 <label class="wide">{{ tr('settings.leistung_in_w_measurement') }}<input [name]="'p' + i" [(ngModel)]="r.power" /></label>
@@ -556,6 +594,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
     .checks { display: flex; gap: 20px; flex-wrap: wrap; } .checks.col { flex-direction: column; gap: 0; }
     .dev { border-top: 1px solid var(--card-edge); padding: 14px 0 6px; margin-top: 14px; }
     .devhead { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
+    .role { font-size: 0.8rem; padding: 2px 9px; border-radius: 999px; background: var(--warn); color: #2a1a02; font-weight: 700; margin-right: auto; }
     .testrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
     .res { font-size: 0.88rem; color: var(--muted); } .res[data-ok='true'] { color: var(--accent); } .res[data-ok='false'] { color: var(--alarm); }
     .hint { font-size: 0.85rem; margin: 10px 0 0; }
@@ -618,7 +657,7 @@ export class SettingsPage implements OnInit {
   removing = signal<string | null>(null);
   tests = signal<Record<string, string>>({});
 
-  g: any = {}; t: any = { series: {}, limits: {}, failsafe: {} };
+  g: any = {}; t: any = { series: {}, limits: {}, failsafe: {} }; h: any = {};
   devices: DevRow[] = [];
   pump: any = {}; pumpOn = false; pumpPower = ''; pumpEnergy = ''; pumpUnit = 'Wh';
   feed: any = {}; feedOn = false; wc: any = {}; wcOn = false;
@@ -660,6 +699,8 @@ export class SettingsPage implements OnInit {
     });
   }
 
+  fmtN = fmt;
+  devName(key: string) { return this.devices.find((d) => d.key === key)?.name || key; }
   roleName(r: Role | string) { return t('auth.role_' + r); }
   ownSessions() { return this.sessions().filter((s) => s.user === this.session.user()?.username).length; }
 
@@ -674,6 +715,7 @@ export class SettingsPage implements OnInit {
     const s = structuredClone(d.sections);
     this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, psElec: s['price_sources'].electricity_id ?? '', psUnit: s['price_sources'].electricity_unit ?? 'EUR', psWater: s['price_sources'].water_id ?? '', psSewage: s['price_sources'].sewage_id ?? '', lat: s['location'].latitude, lon: s['location'].longitude };
     this.t = { series: s['temperature_series'], limits: s['temperature_limits'], failsafe: s['failsafe'] };
+    this.h = s['heating'] ?? {};
     this.devices = Object.entries<any>(s['devices']).map(([key, v]) => ({
       key, isNew: false, name: v.name, switch_id: v.switch_id, confirm_off: v.confirm_off, schedulable: v.schedulable,
       power: v.power?.measurement ?? '', energy: v.energy?.measurement ?? '', energy_unit: v.energy?.unit ?? 'Wh', state: v.state?.measurement ?? '', orig: v,
@@ -753,6 +795,7 @@ export class SettingsPage implements OnInit {
     return (async () => {
       await this.put('temperature_series', this.t.series);
       await this.put('temperature_limits', this.t.limits);
+      await this.put('heating', { ...this.h, device: this.h.device || null });
       await this.put('failsafe', this.t.failsafe);
     })();
   }

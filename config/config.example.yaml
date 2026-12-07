@@ -126,6 +126,21 @@ failsafe:
   release_temp: 27.5        # erst darunter ist er wieder freigegeben
   #off_if_no_data_min: 30   # optional: auch abschalten, wenn so lange kein Temperaturwert kommt
 
+# Heizstab nach Temperatur regeln (optional, ab 2.9.0, auch unter Einstellungen > Temperatur & Heizstab-Schutz).
+# Leeres device = aus: Der Heizstab regelt dann wie bisher mit seinem eigenen Thermostat.
+heating:
+  device:                   # Schlüssel aus "devices", z. B. heater (ist dann von Zeitplänen ausgenommen)
+  target_c: 25.0            # Solltemperatur
+  hysteresis_c: 0.2         # unter Soll - Abstand an, über Soll + Abstand aus
+  min_on_min: 2             # Mindestlaufzeit
+  min_off_min: 2            # Mindestpause
+  manual_pause_min: 30      # von Hand schalten pausiert die Regelung so lange
+  no_data_min: 10           # so lange kein Messwert -> Heizstab aus und Alarm
+  max_on_min: 120           # längste Laufzeit am Stück, danach aus, Sperre und Alarm
+  retry_after_min: 60       # Sperre endet danach von selbst (0 = nur von Hand bzw. wenn Soll erreicht)
+  waterchange_max_on_min: 480  # nach einem Wasserwechsel gilt dieses höhere Limit ...
+  waterchange_window_h: 12     # ... so viele Stunden lang (Modus beendet oder Wasserwechsel eingetragen)
+
 # ---------------------------------------------------------------- Preise von außen über ioBroker (optional)
 # Mit einem Datenpunkt übernimmt die App den aktuellen Preis (z. B. dynamischer Strompreis), schreibt jede Änderung in die
 # InfluxDB mit und bewertet Verbrauch stundengenau. Ohne Datenpunkt gelten die festen Preise von oben.
