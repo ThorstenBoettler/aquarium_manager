@@ -256,11 +256,15 @@ class Controls:
 
     # ----------------------------------------------------------- Ansicht
     def snapshot(self) -> dict:
+        from .heating import get_heating
+
         cfg = self.cfg
+        heater = cfg.heater_key()
         return {
             "devices": [
                 {"key": k, "name": d.name, "on": self.on.get(k), "confirm_off": d.confirm_off,
-                 "schedulable": d.schedulable, "changed": self.changed.get(k), "schedule": self._sched(k)}
+                 "schedulable": d.schedulable and k != heater, "heater": k == heater,
+                 "changed": self.changed.get(k), "schedule": self._sched(k)}
                 for k, d in cfg.devices.items()
             ],
             "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
@@ -269,6 +273,7 @@ class Controls:
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
             "waterchange": {"active": self.wc_active, "since": self.wc_changed} if cfg.waterchange else None,
             "failsafe": self._failsafe(),
+            "heating": get_heating().snapshot(),
             "iobroker_ok": self.io_ok,
             "log_error": self.log_error,
             "demo": cfg.app.demo,

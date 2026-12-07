@@ -61,6 +61,8 @@ def _check_device(key: str) -> None:
     dev = get_config().devices.get(key)
     if not dev or not dev.schedulable:
         raise HTTPException(400, _("Für dieses Gerät sind keine Zeitpläne vorgesehen (schedulable: true in der config.yaml)."))
+    if key == get_config().heater_key():
+        raise HTTPException(400, _("Der Heizstab wird nach Temperatur geregelt und hat keine Zeitpläne."))
 
 
 def _fill(s: Schedule, body: ScheduleIn) -> None:
@@ -80,7 +82,7 @@ async def list_schedules():
     ctl = get_controls()
     out = []
     for key, dev in get_config().devices.items():
-        if not dev.schedulable:
+        if not dev.schedulable or key == get_config().heater_key():
             continue
         st = sch.status.get(key)
         out.append({

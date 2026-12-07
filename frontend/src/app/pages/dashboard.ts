@@ -10,10 +10,11 @@ import { DeviceList } from '../ui/device-list';
 import { PowerNow } from '../ui/power-now';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
+import { HeatingCard } from '../ui/heating-card';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [TankGauge, TempChart, DeviceList, PowerNow, RouterLink],
+  imports: [TankGauge, TempChart, DeviceList, PowerNow, RouterLink, HeatingCard],
   template: `
     <h1>{{ tr('dashboard.uebersicht') }}</h1>
 
@@ -56,6 +57,7 @@ import { TempChart } from '../ui/temp-chart';
               {{ tr('dashboard.gemessen', {p0: (trendText(t.trend, t.trend_delta_per_h)), p1: (ageText(t.age_s))}) }}
             </p>
           </article>
+          <app-heating-card />
           <app-power-now />
           </div>
 
@@ -72,7 +74,8 @@ import { TempChart } from '../ui/temp-chart';
 
           <article class="card chart">
             <h2>{{ tr('dashboard.temperatur_heute') }}</h2>
-            <div class="chart-box"><app-temp-chart [points]="d.history_24h" [limits]="t.limits" [compact]="true" /></div>
+            @if (heating().length) { <p class="muted small legend"><span class="sw"></span>{{ tr('heat.legend') }}</p> }
+            <div class="chart-box"><app-temp-chart [points]="d.history_24h" [limits]="t.limits" [heating]="heating()" [compact]="true" /></div>
           </article>
         }
 
@@ -154,6 +157,8 @@ import { TempChart } from '../ui/temp-chart';
     dt { color: var(--muted); font-size: 0.9rem; }
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.6rem; }
     .chart-box { height: 200px; }
+    .legend { display: flex; align-items: center; gap: 6px; margin: -8px 0 8px; }
+    .sw { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--warn); }
     @media (max-width: 860px) {
       .grid { grid-template-columns: 1fr; grid-template-areas: 'tank' 'stats' 'reminders' 'supplies' 'chart' 'devices'; }
       dd { font-size: 1.25rem; }
@@ -169,6 +174,7 @@ export class Dashboard implements OnInit {
   remText = remText;
   supplyStatus = supplyStatus;
   data = signal<DashboardData | null>(null);
+  heating = signal<[number, number][]>([]);
   failed = signal(false);
   fmtN = fmt;
 
@@ -185,6 +191,7 @@ export class Dashboard implements OnInit {
       next: (d) => { this.data.set(d); this.failed.set(false); },
       error: () => this.failed.set(true),
     });
+    this.api.heatingPeriods({ range: '24h' }).subscribe({ next: (r) => this.heating.set(r.periods), error: () => this.heating.set([]) });
   }
 
   nextText(items: { name: string; state: string; due: number | null; never: boolean }[]) {

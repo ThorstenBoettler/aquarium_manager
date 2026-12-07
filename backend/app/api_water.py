@@ -288,6 +288,9 @@ def add_change(body: ChangeIn, request: Request):
         s.flush()
         book_water_change(s, row.id, row.time, bookings, user)
         cid = row.id
+    from .heating import get_heating
+
+    get_heating().note_waterchange()  # erhöhtes Laufzeitlimit des Heizstabs sofort berücksichtigen
     with session() as s:
         return _change_out(s.get(WaterChange, cid), supplies=water_change_bookings([cid]).get(cid))
 
@@ -302,6 +305,9 @@ def delete_change(cid: int):
 
         revert_water_change(s, cid)  # ausgebuchten Vorrat zurückbuchen
         s.delete(row)
+    from .heating import get_heating
+
+    get_heating().note_waterchange()
 
 
 @router.put("/settings")

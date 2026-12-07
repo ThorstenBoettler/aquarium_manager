@@ -36,14 +36,23 @@ export interface History {
 }
 export interface DeviceInfo {
   key: string; name: string; on: boolean | null; confirm_off: boolean; schedulable: boolean; changed: number | null;
+  heater?: boolean;
   schedule: { override: boolean; next_change: number | null; next_state: boolean | null } | null;
+}
+export type HeatingState = 'off' | 'unknown' | 'no_data' | 'locked' | 'failsafe' | 'pause' | 'waterchange' | 'heating' | 'idle';
+export interface HeatingInfo {
+  device: string; name: string; on: boolean | null; state: HeatingState; target: number; hysteresis: number;
+  temp: number | null; temp_at: number | null; pause_until: number | null; pause_min: number;
+  lock: { since: number; run_min: number; limit_min: number; retry_at: number | null } | null;
+  on_since: number | null; limit_min: number; extended: boolean; no_data_since: number | null;
 }
 export interface PumpInfo { name: string; speed: number | null; min: number; max: number }
 export interface FeedingInfo { active: boolean | null; remaining_s: number | null }
 export interface Controls {
   devices: DeviceInfo[]; pump: PumpInfo | null; feeding: FeedingInfo | null;
   waterchange: { active: boolean | null; since: number | null } | null;
-  failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null };
+  failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null; device?: string };
+  heating?: HeatingInfo | null;
   pump_schedule: { override: boolean; next_change: number | null; next_percent: number | null } | null;
   iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
 }
@@ -181,6 +190,10 @@ export class ApiService {
   dashboard(): Observable<Dashboard> { return this.http.get<Dashboard>('/api/dashboard'); }
   history(range: string): Observable<History> { return this.http.get<History>('/api/temperature/history', { params: { range } }); }
   controls(): Observable<Controls> { return this.http.get<Controls>('/api/controls'); }
+  heatingResume(): Observable<Controls> { return this.http.post<Controls>('/api/heating/resume', {}); }
+  heatingPeriods(p: { range: string } | { start: string; end: string }): Observable<{ periods: [number, number][]; available: boolean }> {
+    return this.http.get<{ periods: [number, number][]; available: boolean }>('/api/heating/periods', { params: p });
+  }
   setDevice(key: string, on: boolean): Observable<Controls> { return this.http.post<Controls>(`/api/devices/${key}/state`, { on }); }
   setPump(percent: number): Observable<Controls> { return this.http.post<Controls>('/api/pump/speed', { percent }); }
   waterchangeMode(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/waterchange', { start }); }

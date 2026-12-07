@@ -4,12 +4,13 @@ import { locale, t } from '../core/i18n';
 import { ControlStore } from '../core/controls';
 import { DeviceList } from '../ui/device-list';
 import { VacationCard } from '../ui/vacation-card';
+import { HeatingCard } from '../ui/heating-card';
 import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 @Component({
   selector: 'app-control',
-  imports: [DeviceList, RouterLink, VacationCard],
+  imports: [DeviceList, RouterLink, VacationCard, HeatingCard],
   template: `
     <h1>{{ tr('control.steuerung') }}</h1>
 
@@ -30,6 +31,8 @@ import { Session } from '../core/session';
           <h2>{{ tr('control.geraete') }}</h2>
           <app-device-list />
         </section>
+
+        @if (c.heating) { <app-heating-card /> }
 
         @if (c.pump; as p) {
           <section class="card pump">

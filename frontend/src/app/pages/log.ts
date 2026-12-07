@@ -9,6 +9,7 @@ const SOURCES: Record<string, { label: string; hint: string }> = {
   zeitplan: { label: 'src.schedule', hint: 'log.durch_einen_zeitplan_geschaltet' },
   extern: { label: 'src.extern', hint: 'log.von_aussen_geschaltet_z' },
   failsafe: { label: 'src.failsafe', hint: 'src.failsafe_hint' },
+  regelung: { label: 'src.heating', hint: 'src.heating_hint' },
   iobroker: { label: 'ioBroker-Log', hint: 'log.aus_dem_iobroker_log' },
   unbekannt: { label: 'src.unknown', hint: 'log.die_aenderung_geschah_waehrend' },
 };
