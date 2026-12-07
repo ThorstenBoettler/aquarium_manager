@@ -1,7 +1,7 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
-import { PhotoCache } from '../core/journal';
+import { PhotoCache, PhotoSource } from '../core/journal';
 
-/** Foto aus dem Tagebuch (lädt mit Anmeldung, siehe PhotoCache). */
+/** Foto aus dem Tagebuch oder Bestand (lädt mit Anmeldung, siehe PhotoCache). */
 @Component({
   selector: 'app-journal-photo',
   template: `
@@ -19,6 +19,7 @@ export class JournalPhotoView {
   private cache = inject(PhotoCache);
   photoId = input.required<number>();
   thumb = input(true);
+  source = input<PhotoSource>('journal');
   alt = input('');
   w = input<number | null>(null);
   h = input<number | null>(null);
@@ -27,9 +28,9 @@ export class JournalPhotoView {
 
   constructor() {
     effect(() => {
-      const id = this.photoId(), thumb = this.thumb();
+      const id = this.photoId(), thumb = this.thumb(), source = this.source();
       this.src.set(null); this.failed.set(false);
-      this.cache.url(id, thumb).then((u) => { if (this.photoId() === id) this.src.set(u); }).catch(() => this.failed.set(true));
+      this.cache.url(id, thumb, source).then((u) => { if (this.photoId() === id) this.src.set(u); }).catch(() => this.failed.set(true));
     });
   }
 }

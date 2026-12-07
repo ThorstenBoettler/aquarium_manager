@@ -16,14 +16,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import undefer
 
 from . import auth, photos
-from .db import JournalEntry, JournalPhoto, session
+from .db import JournalEntry, JournalPhoto, StockEvent, session
 from .i18n import _
 from .users import deleted_names
 
 router = APIRouter(prefix="/api/journal", dependencies=[Depends(auth.guard())])
 
 # Feste Kategorien (Schlüssel); eigene Kategorien sind freier Text
-CATEGORIES = ("observation", "medication", "offspring", "new_animal", "loss", "plants", "maintenance", "other")
+CATEGORIES = ("observation", "medication", "offspring", "new_animal", "departure", "loss", "plants", "maintenance", "other")
 MAX_PHOTOS = 12
 MAX_TAGS = 20
 
@@ -31,7 +31,7 @@ MAX_TAGS = 20
 def category_label(key: str) -> str:
     """Anzeigename einer Kategorie (für CSV und Push); eigene Kategorien stehen schon als Text da."""
     labels = {"observation": _("Beobachtung"), "medication": _("Medikament"), "offspring": _("Nachwuchs"),
-              "new_animal": _("Neuzugang"), "loss": _("Verlust"), "plants": _("Pflanzen"), "maintenance": _("Pflege"),
+              "new_animal": _("Neuzugang"), "departure": _("Abgang"), "loss": _("Verlust"), "plants": _("Pflanzen"), "maintenance": _("Pflege"),
               "other": _("Sonstiges")}
     return labels.get(key, key)
 
@@ -217,7 +217,11 @@ def update(entry_id: int, body: EntryIn):
 @router.delete("/{entry_id}")
 def delete(entry_id: int):
     with session() as s:
-        s.delete(_get(s, entry_id))
+        e = _get(s, entry_id)
+        # Veränderungen im Bestand bleiben, verlieren nur den Verweis auf den Eintrag
+        for ev in s.scalars(select(StockEvent).where(StockEvent.journal_id == e.id)):
+            ev.journal_id = None
+        s.delete(e)
     return {"ok": True}
 
 

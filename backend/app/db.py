@@ -258,6 +258,77 @@ class JournalPhoto(Base):
     thumb: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
+class StockPhoto(Base):
+    """Foto einer Bestandsgruppe oder eines Einzeltiers (verkleinert, JPEG). Beim Ersetzen entsteht eine neue Zeile."""
+    __tablename__ = "stock_photos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    width: Mapped[int]
+    height: Mapped[int]
+    size: Mapped[int]
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    thumb: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
+class StockGroup(Base):
+    """Bestand: eine Art bzw. Gruppe (z. B. „Neonsalmler“). `count` ist immer die Gesamtzahl; sie ändert sich nur über
+    StockEvent. Bei 0 wandert die Gruppe ins Archiv (`archived` gesetzt), ein Zugang holt sie zurück."""
+    __tablename__ = "stock_groups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    scientific: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="fish")  # fish, invertebrate, plant, coral, other
+    count: Mapped[int] = mapped_column(default=0)
+    introduced: Mapped[datetime] = mapped_column()  # Einsatzdatum (UTC, ohne Zeitzone)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    tag: Mapped[str] = mapped_column(String(30), default="")  # Schlagwort im Tagebuch, verbindet Einträge mit der Art
+    photo_id: Mapped[int | None] = mapped_column(ForeignKey("stock_photos.id", ondelete="SET NULL"), default=None)
+    archived: Mapped[datetime | None] = mapped_column(default=None, index=True)
+    user: Mapped[str] = mapped_column(String(40), default="")
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    updated: Mapped[datetime | None] = mapped_column(default=None)
+    animals: Mapped[list[StockAnimal]] = relationship(cascade="all, delete-orphan", order_by="StockAnimal.id", lazy="selectin",
+                                                      back_populates="group")
+    events: Mapped[list[StockEvent]] = relationship(cascade="all, delete-orphan", order_by="StockEvent.time, StockEvent.id",
+                                                    lazy="selectin", back_populates="group")
+
+
+class StockAnimal(Base):
+    """Einzeltier einer Gruppe (nur Fische und Wirbellose). `gone` gesetzt = abgegeben oder verstorben (Archiv)."""
+    __tablename__ = "stock_animals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("stock_groups.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    introduced: Mapped[datetime | None] = mapped_column(default=None)
+    sex: Mapped[str] = mapped_column(String(10), default="unknown")  # male, female, unknown
+    origin: Mapped[str] = mapped_column(String(20), default="")  # dealer, bred, trade oder leer
+    price: Mapped[float | None] = mapped_column(default=None)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    photo_id: Mapped[int | None] = mapped_column(ForeignKey("stock_photos.id", ondelete="SET NULL"), default=None)
+    gone: Mapped[datetime | None] = mapped_column(default=None)
+    gone_kind: Mapped[str] = mapped_column(String(20), default="")  # remove (abgegeben) oder loss (verstorben)
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    group: Mapped[StockGroup] = relationship(back_populates="animals")
+
+
+class StockEvent(Base):
+    """Veränderung der Anzahl: start (Einsatz), add (Zugang), offspring (Nachwuchs), remove (Abgang), loss (Verlust),
+    count (gezählt, setzt die Anzahl). `count_after` wird bei jeder Änderung aus allen Ereignissen neu berechnet."""
+    __tablename__ = "stock_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("stock_groups.id", ondelete="CASCADE"), index=True)
+    time: Mapped[datetime] = mapped_column(index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[int]  # immer positiv; bei „count“ die neue Anzahl
+    count_after: Mapped[int] = mapped_column(default=0)
+    animal_id: Mapped[int | None] = mapped_column(ForeignKey("stock_animals.id", ondelete="SET NULL"), default=None)
+    journal_id: Mapped[int | None] = mapped_column(ForeignKey("journal_entries.id", ondelete="SET NULL"), default=None)
+    note: Mapped[str] = mapped_column(Text, default="")
+    user: Mapped[str] = mapped_column(String(40), default="")
+    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    group: Mapped[StockGroup] = relationship(back_populates="events")
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
@@ -419,6 +490,32 @@ def init_db() -> None:
                 ):
                     s.add(JournalEntry(time=now - timedelta(days=days, hours=3), category=cat, title=title, text=text,
                                        tags=json.dumps(tags, ensure_ascii=False), user="admin", **extra))
+        with session() as s:
+            if not s.scalars(select(StockGroup)).first():
+                now = datetime.utcnow().replace(second=0, microsecond=0)
+
+                def demo_group(name, sci, kind, tag, start_days, start, changes=(), animals=()):
+                    g = StockGroup(name=name, scientific=sci, kind=kind, tag=tag, introduced=now - timedelta(days=start_days),
+                                   user="admin")
+                    g.events.append(StockEvent(time=g.introduced, kind="start", amount=start, user="admin"))
+                    for days, k, n in changes:
+                        g.events.append(StockEvent(time=now - timedelta(days=days), kind=k, amount=n, user="admin"))
+                    for a in animals:
+                        g.animals.append(StockAnimal(**a))
+                    c = 0
+                    for e in sorted(g.events, key=lambda e: e.time):
+                        c = e.amount if e.kind == "count" else c + e.amount if e.kind in ("start", "add", "offspring") else c - e.amount
+                        e.count_after = c
+                    g.count = c
+                    s.add(g)
+
+                demo_group("Neonsalmler", "Paracheirodon innesi", "fish", "Salmler", 160, 12, [(60, "loss", 1), (4, "loss", 1)])
+                demo_group("Skalar", "Pterophyllum scalare", "fish", "Skalar", 120, 4, [(30, "add", 2)], [
+                    {"name": "Skalar mit Fleck", "sex": "male", "origin": "dealer", "price": 14.9, "introduced": now - timedelta(days=120)},
+                    {"name": "Silberne Dame", "sex": "female", "origin": "trade", "introduced": now - timedelta(days=30)}])
+                demo_group("Amanogarnele", "Caridina multidentata", "invertebrate", "Garnelen", 9, 10, [(2, "offspring", 6)])
+                demo_group("Amazonas-Schwertpflanze", "Echinodorus grisebachii", "plant", "Pflanzen", 200, 3)
+                demo_group("Wasserpest", "Egeria densa", "plant", "Pflanzen", 200, 5, [(15, "count", 8)])
         with session() as s:
             if not s.scalars(select(Schedule)).first():
                 s.add(Schedule(device_key="light", name="Täglich", days="0,1,2,3,4,5,6",

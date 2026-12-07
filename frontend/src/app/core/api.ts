@@ -139,6 +139,32 @@ export interface JournalList {
 }
 export interface JournalQuery { category?: string; tag?: string; q?: string; start?: number; end?: number; limit?: number; offset?: number }
 export interface JournalMarker { id: number; t: number; title: string; category: string }
+export type StockKind = 'fish' | 'invertebrate' | 'plant' | 'coral' | 'other';
+export type StockEventKind = 'start' | 'add' | 'offspring' | 'remove' | 'loss' | 'count';
+export interface StockGroup {
+  id: number; name: string; scientific: string; kind: StockKind; count: number; introduced: number; notes: string; tag: string;
+  photo: number | null; archived: number | null; animals_active: number; animals_total: number; males: number; females: number;
+}
+export interface StockAnimal {
+  id: number; name: string; introduced: number | null; sex: 'male' | 'female' | 'unknown'; origin: '' | 'dealer' | 'bred' | 'trade' | null;
+  price: number | null; notes: string; photo: number | null; gone: number | null; gone_kind: 'remove' | 'loss' | null;
+}
+export interface StockEvent {
+  id: number; t: number; kind: StockEventKind; amount: number; count: number; note: string; animal_id: number | null; animal: string | null;
+  journal_id: number | null; user: string | null; user_deleted: boolean;
+}
+export interface StockDetail extends StockGroup {
+  animals: StockAnimal[]; events: StockEvent[]; history: { t: number; count: number }[]; journal: JournalEntry[];
+  user: string | null; user_deleted: boolean;
+}
+export interface StockList { groups: StockGroup[]; summary: Record<StockKind, { count: number; groups: number }> }
+export interface StockGroupDraft {
+  name: string; scientific: string; kind: StockKind; count?: number; introduced: number | null; notes: string; tag: string; journal?: boolean;
+}
+export interface StockEventDraft { kind: Exclude<StockEventKind, 'start'>; t: number | null; amount: number; animal_id: number | null; note: string; journal: boolean }
+export interface StockAnimalDraft {
+  name: string; introduced: number | null; sex: StockAnimal['sex']; origin: string; price: number | null; notes: string; added?: boolean; journal?: boolean;
+}
 export interface MaintenanceDraft { name: string; interval_days: number; note: string; enabled: boolean; pre_alert_days: number | null; last_done: number | null }
 export type SupplyMode = 'manual' | 'dose' | 'feeding' | 'waterchange';
 export type SupplyCategory = 'food' | 'fertilizer' | 'salt' | 'other';
@@ -269,6 +295,26 @@ export class ApiService {
   deleteJournalPhoto(id: number, photoId: number): Observable<JournalEntry> { return this.http.delete<JournalEntry>(`/api/journal/${id}/photos/${photoId}`); }
   journalPhoto(photoId: number, thumb: boolean): Observable<Blob> {
     return this.http.get(`/api/journal/photos/${photoId}`, { params: thumb ? { thumb: 'true' } : {}, responseType: 'blob' });
+  }
+  // Bestand
+  stock(): Observable<StockList> { return this.http.get<StockList>('/api/stock'); }
+  stockGroup(id: number): Observable<StockDetail> { return this.http.get<StockDetail>(`/api/stock/${id}`); }
+  createStock(b: StockGroupDraft): Observable<StockDetail> { return this.http.post<StockDetail>('/api/stock', b); }
+  updateStock(id: number, b: StockGroupDraft): Observable<StockDetail> { return this.http.put<StockDetail>(`/api/stock/${id}`, b); }
+  deleteStock(id: number): Observable<unknown> { return this.http.delete(`/api/stock/${id}`); }
+  stockEvent(id: number, b: StockEventDraft): Observable<StockDetail> { return this.http.post<StockDetail>(`/api/stock/${id}/events`, b); }
+  deleteStockEvent(id: number, eventId: number): Observable<StockDetail> { return this.http.delete<StockDetail>(`/api/stock/${id}/events/${eventId}`); }
+  createAnimal(id: number, b: StockAnimalDraft): Observable<StockDetail> { return this.http.post<StockDetail>(`/api/stock/${id}/animals`, b); }
+  updateAnimal(id: number, animalId: number, b: StockAnimalDraft): Observable<StockDetail> { return this.http.put<StockDetail>(`/api/stock/${id}/animals/${animalId}`, b); }
+  deleteAnimal(id: number, animalId: number): Observable<StockDetail> { return this.http.delete<StockDetail>(`/api/stock/${id}/animals/${animalId}`); }
+  /** Foto der Gruppe (animalId leer) oder eines Einzeltiers setzen bzw. entfernen (file null). */
+  stockPhoto(id: number, animalId: number | null, file: Blob | null): Observable<StockDetail> {
+    const url = animalId ? `/api/stock/${id}/animals/${animalId}/photo` : `/api/stock/${id}/photo`;
+    return file ? this.http.put<StockDetail>(url, file, { headers: { 'Content-Type': file.type || 'application/octet-stream' } })
+      : this.http.delete<StockDetail>(url);
+  }
+  stockPhotoBlob(photoId: number, thumb: boolean): Observable<Blob> {
+    return this.http.get(`/api/stock/photos/${photoId}`, { params: thumb ? { thumb: 'true' } : {}, responseType: 'blob' });
   }
   deleteMaintenanceLog(id: number, logId: number): Observable<MaintenanceTask> { return this.http.delete<MaintenanceTask>(`/api/maintenance/${id}/log/${logId}`); }
   waterParams(): Observable<WaterParam[]> { return this.http.get<WaterParam[]>('/api/water/parameters'); }

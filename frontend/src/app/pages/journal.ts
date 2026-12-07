@@ -27,7 +27,6 @@ const monthFmt = { format: (d: number) => dtf({ month: 'long', year: 'numeric' }
   selector: 'app-journal',
   imports: [FormsModule, NgTemplateOutlet, ExportButton, JournalPhotoView],
   template: `
-    <h1>{{ tr('jr.title') }}</h1>
     <p class="muted intro">{{ tr('jr.intro') }}</p>
 
     <div class="bar">

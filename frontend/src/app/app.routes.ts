@@ -14,7 +14,15 @@ export const routes: Routes = [
       { path: 'steuerung', loadComponent: () => import('./pages/control').then((m) => m.Control), title: 'title.control' },
       { path: 'zeitplaene', loadComponent: () => import('./pages/schedules').then((m) => m.SchedulesPage), title: 'title.schedules' },
       { path: 'vorrat', loadComponent: () => import('./pages/supplies').then((m) => m.SuppliesPage), title: 'title.supplies' },
-      { path: 'tagebuch', loadComponent: () => import('./pages/journal').then((m) => m.JournalPage), title: 'title.journal' },
+      {
+        path: 'tagebuch',
+        loadComponent: () => import('./pages/journal-shell').then((m) => m.JournalShell),
+        children: [
+          { path: '', loadComponent: () => import('./pages/journal').then((m) => m.JournalPage), title: 'title.journal' },
+          { path: 'bestand', loadComponent: () => import('./pages/stock').then((m) => m.StockPage), title: 'title.stock' },
+          { path: 'bestand/:id', loadComponent: () => import('./pages/stock-detail').then((m) => m.StockDetailPage), title: 'title.stock' },
+        ],
+      },
       { path: 'wartung', loadComponent: () => import('./pages/maintenance').then((m) => m.MaintenancePage), title: 'title.maintenance' },
       { path: 'einstellungen', loadComponent: () => import('./pages/settings').then((m) => m.SettingsPage), title: 'title.settings' },
       {
