@@ -1,3 +1,4 @@
+import { toU } from './units';
 import { HttpClient } from '@angular/common/http';
 import { locale } from './i18n';
 import { Injectable, inject, signal } from '@angular/core';
@@ -149,12 +150,15 @@ export type Role = 'viewer' | 'user' | 'admin';
 export interface Me { id: number; username: string; role: Role; must_change_password: boolean }
 export interface AuthStatus {
   authenticated: boolean; user: Me | null; role: Role | null; guest_access: boolean; auth_required: boolean; title: string; version?: string;
+  temp_unit?: 'C' | 'F';
 }
 export interface UserInfo { id: number; username: string; role: Role; active: boolean; must_change_password: boolean; created: number; last_login: number | null }
 export interface UserList { users: UserInfo[]; guest_access: boolean; roles: Role[]; min_password: number }
 
 /** Zahl im deutschen Format, z. B. 25,4 */
 export const fmtEur = (n: number) => n.toLocaleString(locale(), { style: 'currency', currency: 'EUR' });
+/** Temperatur (°C vom Server) in der gewählten Einheit formatiert, ohne Einheitenzeichen */
+export const fmtT = (c: number, digits = 1) => fmt(toU(c), digits);
 export const fmt = (n: number, digits = 1) =>
   n.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 

@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 log = logging.getLogger("aquarium.config")
 
@@ -33,7 +33,8 @@ class InfluxCfg(BaseModel):
 class TemperatureLimits(BaseModel):
     min: float = 24.0
     max: float = 27.0
-    target: float | None = 25.5  # Zielwert (gestrichelte Linie im Diagramm)
+    # Solltemperatur: gestrichelte Linie im Diagramm und (ab 2.9.2) Sollwert der Heizungsregelung
+    target: float | None = 25.5
     # Außerhalb min/max, aber innerhalb dieser Toleranz = "Warnung", darüber "Alarm"
     warn_margin: float = 0.5
     # Messwert älter als X Minuten gilt als veraltet
@@ -130,7 +131,6 @@ class HeatingCfg(BaseModel):
     """Temperaturgeführte Heizung: die App schaltet den Heizstab nach Soll-Temperatur statt nach Zeitplan.
     Leeres `device` = aus (der Heizstab regelt wie bisher mit seinem eigenen Thermostat)."""
     device: str | None = None                       # Schlüssel in "devices", das Gerät mit der Rolle Heizstab
-    target_c: float = Field(25.0, ge=15, le=35)     # Solltemperatur
     hysteresis_c: float = Field(0.2, ge=0.05, le=2)  # unter Soll − Abstand an, über Soll + Abstand aus
     min_on_min: float = Field(2, ge=0, le=60)       # Mindestlaufzeit (schont das Relais)
     min_off_min: float = Field(2, ge=0, le=60)      # Mindestpause
@@ -230,6 +230,11 @@ class NotificationsCfg(BaseModel):
         raise ValueError("E-Mail-Adresse oder https-Adresse erwartet")
 
 
+class DisplayCfg(BaseModel):
+    """Anzeige: Temperatureinheit. Gespeichert und gerechnet wird immer in °C, umgerechnet wird nur für die Anzeige."""
+    temperature_unit: str = Field("C", pattern="^(C|F)$")
+
+
 class UpdatesCfg(BaseModel):
     """Hinweis auf neue Versionen (Abfrage der GitHub-Releases, nur Admins sehen ihn)."""
     enabled: bool = True
@@ -238,6 +243,19 @@ class UpdatesCfg(BaseModel):
 
 
 class Config(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _one_target(cls, data: object) -> object:
+        """Bis 2.9.1 hatte die Heizungsregelung eine eigene Solltemperatur (heating.target_c). Seit 2.9.2 gibt es nur
+        noch temperature_limits.target. Ein alter Wert wird übernommen, wenn ein Heizstab geregelt wird."""
+        if isinstance(data, dict) and isinstance(data.get("heating"), dict) and "target_c" in data["heating"]:
+            heating = dict(data["heating"])
+            old = heating.pop("target_c")
+            data = {**data, "heating": heating}
+            if heating.get("device") and old is not None:
+                data["temperature_limits"] = {**(data.get("temperature_limits") or {}), "target": old}
+        return data
+
     def heater_key(self) -> str | None:
         """Gerät mit der Rolle Heizstab (nur wenn es auch in den Geräten existiert)."""
         key = self.heating.device
@@ -269,6 +287,7 @@ class Config(BaseModel):
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
     updates: UpdatesCfg = UpdatesCfg()
+    display: DisplayCfg = DisplayCfg()
 
 
 DEMO_DEVICES = {
@@ -312,6 +331,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "heating": (("heating",), True),
     "scheduler": (("scheduler",), False),
     "updates": (("updates",), True),
+    "display": (("display",), True),
 }
 _mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
 

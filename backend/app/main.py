@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api_control, api_costs, api_export, api_heating, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_vacation, api_water, auth
+from . import api_control, api_costs, api_export, api_heating, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
 from .heating import get_heating
 from .notifier import get_notifier
@@ -123,9 +123,9 @@ def dashboard():
             if stale:
                 alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
             if status == "alarm":
-                alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max)})
+                alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
             elif status == "warn":
-                alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max)})
+                alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
     except Exception:  # noqa: BLE001 - Dashboard soll nie komplett ausfallen
         log.exception("Temperaturabfrage fehlgeschlagen")
         alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})

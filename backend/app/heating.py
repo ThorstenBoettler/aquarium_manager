@@ -120,10 +120,11 @@ class Heating:
         now = now or time.time()
         cfg = get_config()
         hc = cfg.heating
+        target = cfg.temperature_limits.target
         key = cfg.heater_key()
         if last:
             self.temp, self.temp_at = round(last[1], 2), last[0]
-        if not key:
+        if not key or target is None:
             self.state, self.lock, self.pause_until, self.no_data_since = "off", None, None, None
             return
         ctl = get_controls()
@@ -162,8 +163,8 @@ class Heating:
             self.pause_until = None
         if self.lock:
             retry = hc.retry_after_min and now - self.lock["since"] >= hc.retry_after_min * 60
-            if temp >= hc.target_c or retry:
-                log.info("Sperre der Heizungsregelung aufgehoben (%s)", "Soll erreicht" if temp >= hc.target_c else "neuer Versuch")
+            if temp >= target or retry:
+                log.info("Sperre der Heizungsregelung aufgehoben (%s)", "Soll erreicht" if temp >= target else "neuer Versuch")
                 self.lock = None
             elif not paused:
                 self.state = "locked"
@@ -185,12 +186,12 @@ class Heating:
 
         # 4. Zweipunktregelung mit Schaltabstand, Mindestlaufzeit und Mindestpause
         want = on
-        if not on and temp < hc.target_c - hc.hysteresis_c and now - since >= hc.min_off_min * 60:
+        if not on and temp < target - hc.hysteresis_c and now - since >= hc.min_off_min * 60:
             want = True
-        elif on and temp > hc.target_c + hc.hysteresis_c and now - since >= hc.min_on_min * 60:
+        elif on and temp > target + hc.hysteresis_c and now - since >= hc.min_on_min * 60:
             want = False
         if want != on:
-            await self._switch(key, want, f"{temp:.2f} °C, Soll {hc.target_c:g} °C")
+            await self._switch(key, want, f"{temp:.2f} °C, Soll {target:g} °C")
         self.state = "heating" if want else "idle"
 
     async def tick(self) -> None:
@@ -223,7 +224,7 @@ class Heating:
     def snapshot(self) -> dict | None:
         cfg = get_config()
         key = cfg.heater_key()
-        if not key:
+        if not key or cfg.temperature_limits.target is None:
             return None
         hc = cfg.heating
         ctl = get_controls()
@@ -236,7 +237,7 @@ class Heating:
                     "limit_min": self.lock["limit_min"], "retry_at": int(retry_at * 1000) if retry_at else None}
         return {
             "device": key, "name": cfg.devices[key].name, "on": on, "state": self.state,
-            "target": hc.target_c, "hysteresis": hc.hysteresis_c, "pause_min": hc.manual_pause_min,
+            "target": cfg.temperature_limits.target, "hysteresis": hc.hysteresis_c, "pause_min": hc.manual_pause_min,
             "temp": round(self.temp, 1) if self.temp is not None else None, "temp_at": self.temp_at,
             "pause_until": int(self.pause_until * 1000) if self.pause_until and self.pause_until > now else None,
             "lock": lock,

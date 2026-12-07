@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import auth, push
+from . import auth, push, units
 from .config import get_config
 from .db import SupplyItem, SupplyLog, User, Vacation, session
 from .i18n import _
@@ -214,7 +214,7 @@ async def build_report(v: Vacation, now: datetime | None = None) -> dict:
 def report_text(r: dict) -> str:
     lines = []
     if r.get("tmin") is not None:
-        lines.append(_("Temperatur {lo:.1f}–{hi:.1f} °C", lo=r["tmin"], hi=r["tmax"]))
+        lines.append(_("Temperatur {lo:.1f}–{hi:.1f} °C", lo=units.t(r["tmin"]), hi=units.t(r["tmax"])))
     else:
         lines.append(_("Temperatur: keine Messwerte"))
     if r.get("feedings") is not None:
@@ -308,7 +308,7 @@ def summary_text(sm: dict) -> str:
     parts = [_("{n} Tage", n=max(1, round((sm["until"] - sm["start"]) / 86_400_000)))]
     st = sm["temperature"]["stats"]
     if st:
-        parts.append(_("Temperatur {lo:.1f}–{hi:.1f} °C", lo=st["min"], hi=st["max"]))
+        parts.append(_("Temperatur {lo:.1f}–{hi:.1f} °C", lo=units.t(st["min"]), hi=units.t(st["max"])))
     if sm["feedings"] is not None:
         parts.append(_("{n} Fütterungen", n=sm["feedings"]))
     parts.append(_("{n} Alarme", n=len(sm["alarm_list"])))

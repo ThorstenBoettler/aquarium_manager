@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.10.0]
+
+### Neu: Temperatur in °C oder °F
+- **Einstellungen → Allgemein → Temperatureinheit:** Grad Celsius oder Grad Fahrenheit. Gilt für alle Anzeigen
+  (Übersicht, Verlauf, Diagramme, Heizung, Urlaubsübersicht), für die Eingabefelder der Grenzwerte, Solltemperatur,
+  Toleranz, Schaltabstand, Sicherheitsabschaltung und Alarm-Hysterese, für Push-Nachrichten, Urlaubsberichte und den
+  CSV-Export der Temperatur. Sofort wirksam.
+- Gespeichert und gerechnet wird weiter in °C. Der Temperatursensor muss °C liefern.
+- Die Einheit steht in `/api/auth/status` (`temp_unit`), in der config.yaml unter `display.temperature_unit` (C oder F).
+
+### Geändert
+- Zielwert und Solltemperatur sind jetzt ein Wert: „Solltemperatur (°C)“ unter Temperatur & Heizstab-Schutz →
+  Grenzwerte. Er ist die gestrichelte Linie im Diagramm und der Sollwert der Heizungsregelung. Das eigene Feld
+  „Solltemperatur“ bei der Heizungsregelung entfällt.
+- Übernahme: Wer in 2.9.0/2.9.1 schon einen Heizstab regeln ließ, behält dessen Solltemperatur (sie ersetzt den alten
+  Zielwert). Ohne Heizstab bleibt der Zielwert wie er war. In der config.yaml heißt der Wert `temperature_limits.target`
+  (`heating.target_c` wird noch gelesen und übernommen).
+- Wird ein Heizstab geregelt, muss eine Solltemperatur eingetragen sein.
+
 ## [2.9.1]
 
 ### Verbessert

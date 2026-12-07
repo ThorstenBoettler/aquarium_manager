@@ -52,7 +52,12 @@ def set_lang(code: str | None) -> bool:
 
 def _(text: str, **params) -> str:
     out = _catalogs.get(_lang, {}).get(text, text)
-    return out.format(**params) if params else out
+    out = out.format(**params) if params else out
+    if "°C" in out:  # gewählte Temperatureinheit (Zahlen rechnen die Aufrufer um)
+        from .units import text as unit_text
+
+        out = unit_text(out)
+    return out
 
 
 def weekday(i: int) -> str:

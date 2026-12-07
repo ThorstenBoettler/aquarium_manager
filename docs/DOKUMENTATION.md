@@ -354,6 +354,7 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `waterchange` | `waterchange` | Neustart |
 | `failsafe` | `failsafe` | Neustart |
 | `heating` | `heating` | sofort |
+| `display` | `display` | sofort |
 | `scheduler` | `scheduler` | Neustart |
 
 Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufenden Konfiguration. Für die übrigen bietet die App „Jetzt neu starten“ (`POST /api/system/restart`) an: Der Prozess beendet sich selbst (SIGTERM), systemd startet ihn wegen `Restart=always` neu, im Container Docker wegen `restart: unless-stopped`. Ohne beides (`info.supervised` falsch) bleibt der Dienst aus. Im Demo-Modus gibt es keinen Neustart.
@@ -371,9 +372,10 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
 | `WaterchangeCfg` | `trigger_id`, `active_id` |
 | `FailsafeCfg` | `enabled`, `device` (nur ohne Heizungsregelung, sonst gilt `heating.device`), `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
-| `HeatingCfg` | `device`, `target_c`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
+| `DisplayCfg` (ab 2.10.0) | `temperature_unit` (`C`/`F`). Intern bleibt alles in °C; `units.py` rechnet Zahlen in Texten um, `i18n._` und das Frontend-`t()` tauschen „°C“ gegen „°F“. Frontend: `core/units.ts` (`toU`, `fromU`, `dU`, `fmtT`), Einheit aus `/api/auth/status` |
+| `HeatingCfg` | `device`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
 | `SchedulerCfg` | `interval_s`, `external_overrides` |
-| `TemperatureLimits` | `min`, `max`, `target`, `warn_margin`, `stale_after_min` |
+| `TemperatureLimits` | `min`, `max`, `target` (Solltemperatur: Diagrammlinie und Sollwert der Heizungsregelung; ein altes `heating.target_c` wird beim Laden übernommen), `warn_margin`, `stale_after_min` |
 | `TankCfg`, `LocationCfg` | `volume_l`; `latitude`, `longitude` |
 | `TapwaterCfg` | `kh`, `gh`, `ph` |
 | `SaltCfg` | `name`, `grams`, `liters`, `delta_kh`, `delta_gh` |

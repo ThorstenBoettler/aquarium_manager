@@ -1,6 +1,7 @@
 import { Component, computed, inject } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
-import { HeatingInfo, fmt } from '../core/api';
+import { HeatingInfo, fmtT } from '../core/api';
+import { uSym } from '../core/units';
 import { ControlStore } from '../core/controls';
 import { Session } from '../core/session';
 
@@ -17,8 +18,8 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
           <span class="badge" [class.on]="h.on">{{ h.on === null ? tr('device_list.status_unbekannt') : h.on ? tr('heat.badge_on') : tr('heat.badge_off') }}</span>
         </header>
         <dl>
-          <div><dt>{{ tr('heat.target') }}</dt><dd>{{ fmtN(h.target) }} °C</dd></div>
-          <div><dt>{{ tr('heat.actual') }}</dt><dd>{{ h.temp === null ? '–' : fmtN(h.temp) + ' °C' }}</dd></div>
+          <div><dt>{{ tr('heat.target') }}</dt><dd>{{ fmtN(h.target) }} {{ uSym() }}</dd></div>
+          <div><dt>{{ tr('heat.actual') }}</dt><dd>{{ h.temp === null ? '–' : fmtN(h.temp) + ' ' + uSym() }}</dd></div>
         </dl>
         <p class="state" role="status">{{ stateText(h) }}</p>
         @if (h.on && h.on_since) { <p class="muted small">{{ runText(h) }}</p> }
@@ -49,11 +50,12 @@ export class HeatingCard {
   protected readonly tr = t;
   store = inject(ControlStore);
   session = inject(Session);
-  fmtN = fmt;
+  fmtN = fmtT;
+  uSym = uSym;
   h = computed(() => this.store.data()?.heating ?? null);
 
   stateText(h: HeatingInfo): string {
-    const band = { lo: fmt(h.target - h.hysteresis, 1), hi: fmt(h.target + h.hysteresis, 1) };
+    const band = { lo: fmtT(h.target - h.hysteresis, 1), hi: fmtT(h.target + h.hysteresis, 1) };
     switch (h.state) {
       case 'heating': return tl('heat.s_heating', band);
       case 'idle': return tl('heat.s_idle', band);

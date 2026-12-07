@@ -1,3 +1,4 @@
+import { dFromU, dU, fromU, setTempUnit, toU } from '../core/units';
 import { NgTemplateOutlet } from '@angular/common';
 import { t, tl , locale } from '../core/i18n';
 import { Component, OnInit, inject, signal } from '@angular/core';
@@ -21,6 +22,14 @@ const meter = (orig: any, measurement: string, unit?: string) => {
   const m = measurement.trim();
   return m ? { ...(orig ?? {}), measurement: m, ...(unit ? { unit } : {}) } : null;
 };
+
+// Umrechnung für Temperaturfelder (Server speichert °C)
+const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
+const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+const absIn = (c: unknown) => { const n = num(c); return n === null ? null : round(toU(n), 2); };
+const absOut = (v: unknown) => { const n = num(v); return n === null ? null : round(fromU(n), 3); };
+const dIn = (c: unknown) => { const n = num(c); return n === null ? null : round(dU(n), 3); };
+const dOut = (v: unknown) => { const n = num(v); return n === null ? null : round(dFromU(n), 3); };
 
 @Component({
   selector: 'app-settings',
@@ -292,7 +301,11 @@ const meter = (orig: any, measurement: string, unit?: string) => {
             <label>{{ tr('settings.abwasserpreis_pro_m_optional') }} <input type="number" step="any" name="sprice" placeholder="z. B. 2,80" [(ngModel)]="g.sewagePrice" /></label>
             <label>{{ tr('settings.breitengrad') }} <input type="number" step="any" name="lat" placeholder="z. B. 51.26" [(ngModel)]="g.lat" /></label>
             <label>{{ tr('settings.laengengrad') }} <input type="number" step="any" name="lon" placeholder="z. B. 9.42" [(ngModel)]="g.lon" /></label>
+            <label>{{ tr('unit.label') }}
+              <select name="tunit" [(ngModel)]="g.unit"><option value="C">{{ tr('unit.c') }}</option><option value="F">{{ tr('unit.f') }}</option></select>
+            </label>
           </div>
+          <p class="muted hint">{{ tr('unit.hint') }}</p>
           <p class="muted hint">{{ tr('settings.wasser_und_abwasserpreis_zu') }}</p>
           <h3>{{ tr('settings.preise_von_aussen_ueber') }}</h3>
           <div class="grid">
@@ -308,7 +321,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           </div>
           <p class="muted hint">{{ tr('settings.mit_einem_datenpunkt_uebernimmt') }}</p>
           <p class="muted hint">{{ tr('settings.der_standort_wird_nur') }}</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'water', 'price_sources', 'location'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveGeneral', secs: ['tank', 'electricity', 'water', 'price_sources', 'location', 'display'] }" />
         }
       </section>
 
@@ -344,7 +357,6 @@ const meter = (orig: any, measurement: string, unit?: string) => {
           </div>
           @if (h.device) {
             <div class="grid">
-              <label>{{ tr('heat.set_target') }} <input type="number" step="0.1" name="htg" [(ngModel)]="h.target_c" /></label>
               <label>{{ tr('heat.set_hyst') }} <input type="number" step="0.05" min="0.05" name="hhy" [(ngModel)]="h.hysteresis_c" /></label>
               <label>{{ tr('heat.set_min_on') }} <input type="number" step="any" min="0" name="hmon" [(ngModel)]="h.min_on_min" /></label>
               <label>{{ tr('heat.set_min_off') }} <input type="number" step="any" min="0" name="hmoff" [(ngModel)]="h.min_off_min" /></label>
@@ -355,7 +367,7 @@ const meter = (orig: any, measurement: string, unit?: string) => {
               <label>{{ tr('heat.set_wc_max') }} <input type="number" min="10" name="hwcm" [(ngModel)]="h.waterchange_max_on_min" /></label>
               <label>{{ tr('heat.set_wc_window') }} <input type="number" step="any" min="0" name="hwcw" [(ngModel)]="h.waterchange_window_h" /></label>
             </div>
-            <p class="muted hint">{{ tr('heat.set_hint', { lo: fmtN((h.target_c ?? 0) - (h.hysteresis_c ?? 0), 2), hi: fmtN((h.target_c ?? 0) + (h.hysteresis_c ?? 0), 2) }) }}</p>
+            <p class="muted hint">{{ tr('heat.set_hint', { lo: fmtN((t.limits.target ?? 0) - (h.hysteresis_c ?? 0), 2), hi: fmtN((t.limits.target ?? 0) + (h.hysteresis_c ?? 0), 2), v: fmtN(t.limits.target ?? 0, 2) }) }}</p>
             <p class="muted hint">{{ tr('heat.set_hint_wc') }}</p>
           } @else {
             <p class="muted hint">{{ tr('heat.set_hint_off') }}</p>
@@ -713,9 +725,15 @@ export class SettingsPage implements OnInit {
 
   private fill(d: SettingsResponse) {
     const s = structuredClone(d.sections);
-    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, psElec: s['price_sources'].electricity_id ?? '', psUnit: s['price_sources'].electricity_unit ?? 'EUR', psWater: s['price_sources'].water_id ?? '', psSewage: s['price_sources'].sewage_id ?? '', lat: s['location'].latitude, lon: s['location'].longitude };
+    this.g = { volume: s['tank'].volume_l, price: s['electricity'].price_eur_kwh, waterPrice: s['water'].price_eur_m3, sewagePrice: s['water'].sewage_eur_m3, psElec: s['price_sources'].electricity_id ?? '', psUnit: s['price_sources'].electricity_unit ?? 'EUR', psWater: s['price_sources'].water_id ?? '', psSewage: s['price_sources'].sewage_id ?? '', lat: s['location'].latitude, lon: s['location'].longitude, unit: s['display']?.temperature_unit ?? 'C' };
+    setTempUnit(this.g.unit);
     this.t = { series: s['temperature_series'], limits: s['temperature_limits'], failsafe: s['failsafe'] };
     this.h = s['heating'] ?? {};
+    // Temperaturen kommen in °C und werden in der gewählten Einheit angezeigt und eingegeben
+    const L = this.t.limits, F = this.t.failsafe;
+    Object.assign(L, { min: absIn(L.min), max: absIn(L.max), target: absIn(L.target), warn_margin: dIn(L.warn_margin) });
+    Object.assign(F, { max_temp: absIn(F.max_temp), release_temp: absIn(F.release_temp) });
+    this.h.hysteresis_c = dIn(this.h.hysteresis_c);
     this.devices = Object.entries<any>(s['devices']).map(([key, v]) => ({
       key, isNew: false, name: v.name, switch_id: v.switch_id, confirm_off: v.confirm_off, schedulable: v.schedulable,
       power: v.power?.measurement ?? '', energy: v.energy?.measurement ?? '', energy_unit: v.energy?.unit ?? 'Wh', state: v.state?.measurement ?? '', orig: v,
@@ -725,6 +743,7 @@ export class SettingsPage implements OnInit {
     this.feedOn = !!s['feeding']; this.feed = s['feeding'] ?? { trigger_id: '', active_id: '', remaining_id: '' };
     this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '' };
     this.sched = s['scheduler']; this.tap = s['tapwater']; this.salt = s['salt']; this.salt2 = s['salt2'] ?? { name: 'Mineralsalz 2' }; this.notif = s['notifications'];
+    this.notif.hysteresis_c = dIn(this.notif.hysteresis_c);
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
     this.upd = { ...s['updates'] };
   }
@@ -789,14 +808,17 @@ export class SettingsPage implements OnInit {
       const id = (v: string) => (v ?? '').trim() || null;
       await this.put('price_sources', { electricity_id: id(this.g.psElec), electricity_unit: this.g.psUnit, water_id: id(this.g.psWater), sewage_id: id(this.g.psSewage) });
       await this.put('location', { latitude: this.g.lat, longitude: this.g.lon });
+      await this.put('display', { temperature_unit: this.g.unit });
+      setTempUnit(this.g.unit);
     })();
   }
   saveTemp() {
     return (async () => {
       await this.put('temperature_series', this.t.series);
-      await this.put('temperature_limits', this.t.limits);
-      await this.put('heating', { ...this.h, device: this.h.device || null });
-      await this.put('failsafe', this.t.failsafe);
+      const L = this.t.limits, F = this.t.failsafe;
+      await this.put('heating', { ...this.h, device: this.h.device || null, hysteresis_c: dOut(this.h.hysteresis_c) });
+      await this.put('temperature_limits', { ...L, min: absOut(L.min), max: absOut(L.max), target: absOut(L.target), warn_margin: dOut(L.warn_margin) });
+      await this.put('failsafe', { ...F, max_temp: absOut(F.max_temp), release_temp: absOut(F.release_temp) });
     })();
   }
   addDevice() {
@@ -824,7 +846,7 @@ export class SettingsPage implements OnInit {
   saveTap() {
     return (async () => { await this.put('tapwater', this.tap); await this.put('salt', this.salt); await this.put('salt2', this.salt2); })();
   }
-  saveNotif() { return this.put('notifications', this.notif); }
+  saveNotif() { return this.put('notifications', { ...this.notif, hysteresis_c: dOut(this.notif.hysteresis_c) }); }
 
   // ---- Angemeldete Geräte
   when(ms: number) { return new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); }

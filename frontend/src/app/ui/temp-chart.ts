@@ -6,6 +6,7 @@ import { LineChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, MarkAreaComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { Limits, Point, fmt } from '../core/api';
+import { tempUnit, toU, uSym } from '../core/units';
 import { ThemeService } from '../core/session';
 
 echarts.use([LineChart, GridComponent, TooltipComponent, MarkAreaComponent, DataZoomComponent, CanvasRenderer]);
@@ -40,7 +41,7 @@ export class TempChart {
       this.render();
     });
     effect(() => {
-      this.points(); this.limits(); this.compact(); this.heating(); this.theme.mode();
+      this.points(); this.limits(); this.compact(); this.heating(); this.theme.mode(); tempUnit();
       this.render();
     });
   }
@@ -51,8 +52,10 @@ export class TempChart {
 
   private render() {
     if (!this.chart) return;
-    const pts = this.points();
-    const lim = this.limits();
+    // Server liefert °C, angezeigt wird in der gewählten Einheit
+    const pts: Point[] = this.points().map(([t, v]) => [t, toU(v)]);
+    const raw = this.limits();
+    const lim = raw ? { ...raw, min: toU(raw.min), max: toU(raw.max), target: raw.target != null ? toU(raw.target) : raw.target } : null;
     const compact = this.compact();
     const accent = this.css('--accent');
     const muted = this.css('--muted');
@@ -82,7 +85,7 @@ export class TempChart {
           formatter: (p: any) => {
             const x = p[0].value[0];
             const on = this.heating().some(([a, b]) => a <= x && x <= b);
-            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} °C</b>${on ? '<br/>' + tl('heat.chart_on') : ''}`;
+            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}`;
           },
         },
         xAxis: {
@@ -120,7 +123,7 @@ export class TempChart {
             },
             markLine: lim?.target != null
               ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color: muted }, data: [{ yAxis: lim.target }],
-                  label: { show: !compact, color: muted, formatter: tl('format.target', { v: fmt(lim.target) + ' °C' }), position: 'insideEndTop' } }
+                  label: { show: !compact, color: muted, formatter: tl('format.target', { v: fmt(lim.target) + ' ' + uSym() }), position: 'insideEndTop' } }
               : undefined,
             markArea: lim
               ? { silent: true, itemStyle: { color: this.css('--band') }, data: [[{ yAxis: lim.min }, { yAxis: lim.max }]] }

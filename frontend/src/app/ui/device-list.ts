@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { dtf, locale, t, tl } from '../core/i18n';
-import { DeviceInfo, fmt } from '../core/api';
+import { DeviceInfo, fmtT } from '../core/api';
 import { ControlStore } from '../core/controls';
 import { Session } from '../core/session';
 
@@ -79,7 +79,7 @@ export class DeviceList {
 
   hint(d: DeviceInfo) {
     const h = this.store.data()?.heating;
-    if (d.heater && h) return tl('heat.device_hint', { v: fmt(h.target), n: h.pause_min });
+    if (d.heater && h) return tl('heat.device_hint', { v: fmtT(h.target), n: h.pause_min });
     const sc = d.schedule;
     if (!sc?.next_change) return sc ? tl('device_list.zeitplan_aktiv') : '';
     const t = new Date(sc.next_change);

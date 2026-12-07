@@ -1,6 +1,7 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, signal } from '@angular/core';
 import { DICTIONARIES, LANGUAGES, DEFAULT_LANG } from '../i18n';
+import { isF } from './units';
 
 export type Params = Record<string, string | number | null | undefined>;
 
@@ -52,7 +53,9 @@ function format(text: string, p?: Params): string {
 export function t(key: string, p?: Params): string {
   const code = lang();
   const text = DICTIONARIES[code]?.[key] ?? DICTIONARIES[DEFAULT_LANG]?.[key] ?? key;
-  return format(text, p);
+  const out = format(text, p);
+  // Gewählte Einheit (Zahlen rechnen die Aufrufer um); die Texte zur Einheitenwahl selbst bleiben wie sie sind
+  return isF() && out.includes('°C') && !key.startsWith('unit.') ? out.replaceAll('°C', '°F') : out;
 }
 
 /** Meldet die gewählte Sprache bei jeder API-Anfrage; das Backend übersetzt damit seine Meldungen. */

@@ -1,3 +1,4 @@
+import { setTempUnit } from './units';
 import { HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
@@ -31,6 +32,7 @@ export class Session {
   }
 
   apply(s: AuthStatus) {
+    setTempUnit(s.temp_unit);
     this.guestAccess.set(s.guest_access);
     this.user.set(s.user);
   }
