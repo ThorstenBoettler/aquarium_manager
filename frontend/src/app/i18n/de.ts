@@ -874,4 +874,9 @@ export const de: Record<string, string> = {
   'heat.notif': "Heizungsregelung (kein Messwert, Heizstab läuft zu lange)",
   'src.heating': "Regelung",
   'src.heating_hint': "Durch die Heizungsregelung (Temperatur)",
+  // Temperatureinheit (2.10.0)
+  'unit.label': "Temperatureinheit",
+  'unit.c': "Grad Celsius (°C)",
+  'unit.f': "Grad Fahrenheit (°F)",
+  'unit.hint': "Gilt für Anzeige, Eingaben, Push-Nachrichten und CSV-Export. Gespeichert wird weiter in °C, der Sensor muss °C liefern.",
 };

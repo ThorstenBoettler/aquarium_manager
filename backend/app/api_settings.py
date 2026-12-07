@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
-from . import auth, backup, updates
+from . import auth, backup, units, updates
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, write_override, _yaml_path,
 )
@@ -63,7 +63,7 @@ def _check(section: str, value: dict | None) -> object:
         raise HTTPException(422, _("Heizung: Für die Regelung wird eine Solltemperatur gebraucht (Temperatur > Grenzwerte)."))
     if hc.device and cand.failsafe.enabled and target + hc.hysteresis_c >= cand.failsafe.release_temp:  # type: ignore[operator]
         raise HTTPException(422, _("Heizung: Soll plus Schaltabstand ({v:g} °C) muss unter der Freigabe-Temperatur der Sicherheitsabschaltung ({r:g} °C) liegen.",
-                                   v=round(target + hc.hysteresis_c, 2), r=cand.failsafe.release_temp))
+                                   v=round(units.t(target + hc.hysteresis_c), 2), r=round(units.t(cand.failsafe.release_temp), 2)))
     if cand.failsafe.release_temp >= cand.failsafe.max_temp:
         raise HTTPException(422, _("failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“."))
     return cand

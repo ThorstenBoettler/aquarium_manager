@@ -874,4 +874,9 @@ export const en: Record<string, string> = {
   'heat.notif': "Heating control (no reading, heater runs too long)",
   'src.heating': "Control",
   'src.heating_hint': "By the heating control (temperature)",
+  // Temperatureinheit (2.10.0)
+  'unit.label': "Temperature unit",
+  'unit.c': "Degrees Celsius (°C)",
+  'unit.f': "Degrees Fahrenheit (°F)",
+  'unit.hint': "Applies to display, inputs, push messages and CSV export. Values are still stored in °C, and the sensor must deliver °C.",
 };

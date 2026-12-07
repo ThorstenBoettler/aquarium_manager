@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
-from . import auth, costs, power
+from . import auth, costs, power, units
 from .config import get_config
 from .controls import get_controls
 from .db import MaintenanceTask, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
@@ -69,7 +69,7 @@ async def temperature(range: str = "24h", start: datetime | None = None, end: da
         raise HTTPException(502, _("InfluxDB nicht erreichbar"))
     t = Table([_("Zeit"), _("Temperatur (°C)")])
     for ms, v in points:
-        t.add(t.time(ms), t.num(v, 2))
+        t.add(t.time(ms), t.num(units.t(v), 2))
     return t.response(_("temperatur"))
 
 

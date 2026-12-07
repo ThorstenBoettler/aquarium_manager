@@ -2,6 +2,7 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { tl } from '../core/i18n';
 import { locale, t } from '../core/i18n';
 import { ControlStore } from '../core/controls';
+import { fmtT } from '../core/api';
 import { DeviceList } from '../ui/device-list';
 import { VacationCard } from '../ui/vacation-card';
 import { HeatingCard } from '../ui/heating-card';
@@ -19,7 +20,7 @@ import { Session } from '../core/session';
       @if (!c.iobroker_ok) {
         <p class="alert alarm" role="alert">{{ tr('control.iobroker_ist_nicht_erreichbar') }}</p>
       }
-      @if (c.failsafe.tripped) { <p class="alert alarm" role="alert">{{ tr('control.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.release)}) }}</p> }
+      @if (c.failsafe.tripped) { <p class="alert alarm" role="alert">{{ tr('control.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (fmtT(c.failsafe.release))}) }}</p> }
       @if (c.log_error) { <p class="alert">{{ c.log_error }}</p> }
       @if (c.demo) { <p class="alert">{{ tr('control.demo_modus_es_werden') }}</p> }
     }
@@ -101,6 +102,7 @@ import { Session } from '../core/session';
 })
 export class Control implements OnInit {
   protected readonly tr = t;
+  protected readonly fmtT = fmtT;
   store = inject(ControlStore);
   session = inject(Session);
   private destroyRef = inject(DestroyRef);

@@ -1,5 +1,6 @@
 import { Component, computed, input } from '@angular/core';
-import { TempState, fmt } from '../core/api';
+import { TempState, fmtT } from '../core/api';
+import { uSym } from '../core/units';
 import { t } from '../core/i18n';
 
 /** Wassersäule: Der Füllstand zeigt, wo die Temperatur im Sollbereich liegt. */
@@ -61,7 +62,7 @@ export class TankGauge {
   max = input.required<number>();
   state = input<TempState>('ok');
 
-  text = computed(() => fmt(this.value()));
+  text = computed(() => fmtT(this.value()));
 
   private lo = computed(() => this.min() - 2);
   private hi = computed(() => this.max() + 2);
@@ -71,7 +72,7 @@ export class TankGauge {
   }
   top = computed(() => this.y(this.value()) - 8);
   marks = computed(() => [
-    { label: fmt(this.max(), 0) + ' °C', y: this.y(this.max()) },
-    { label: fmt(this.min(), 0) + ' °C', y: this.y(this.min()) },
+    { label: fmtT(this.max(), 0) + ' ' + uSym(), y: this.y(this.max()) },
+    { label: fmtT(this.min(), 0) + ' ' + uSym(), y: this.y(this.min()) },
   ]);
 }

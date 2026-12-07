@@ -190,6 +190,10 @@ notifications:
 
 # Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins
 # sehen ihn). Bei privatem Repository AQUARIUM_GITHUB_TOKEN in aquarium.env setzen oder enabled: false.
+# Anzeige: Temperatureinheit C oder F (gespeichert wird immer in °C, der Sensor muss °C liefern)
+display:
+  temperature_unit: C
+
 updates:
   enabled: true
   repo: ThorstenBoettler/aquarium_manager

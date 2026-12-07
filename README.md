@@ -165,6 +165,9 @@ Auf den Seiten Verlauf, Wasserwerte, Wasserwechsel, Protokoll, Kosten, Wartung u
 ### Preise und Kosten
 Feste Preise (Strom €/kWh, Wasser und Abwasser €/m³) stehen in den Einstellungen. Optional liefert ioBroker über Datenpunkte den aktuellen Preis (z. B. dynamischer Strompreis). Die App schreibt jede Änderung mit und bewertet Strom stundengenau und Wasserwechsel mit dem Preis zum Zeitpunkt des Wechsels. Dynamische Preise gelten erst ab dem Zeitpunkt, ab dem die App sie mitschreibt; davor und bei Ausfall gilt der feste Preis. Ohne dynamische Preise gilt der eingestellte Preis auch rückwirkend. Nicht enthalten: Salz, Aufbereiter und andere Betriebskosten.
 
+### Temperatureinheit
+Unter Einstellungen > Allgemein lässt sich zwischen °C und °F wählen. Anzeige, Eingaben, Push-Nachrichten und CSV-Export folgen der Auswahl, gespeichert wird weiter in °C (der Sensor muss °C liefern).
+
 ### Heizstab nach Temperatur regeln (optional, ab 2.9.0)
 Unter Einstellungen > Temperatur & Heizstab-Schutz > Heizungsregelung ein Gerät als Heizstab wählen. Die App schaltet es dann nach der Solltemperatur unter Grenzwerte (dieselbe wie die Linie im Diagramm) mit Schaltabstand (z. B. 25,5 ± 0,2 °C), mit Mindestlaufzeit und Mindestpause; das Gerät ist von Zeitplänen ausgenommen. Fehlen Messwerte, bleibt der Heizstab aus; läuft er zu lange am Stück (Standard 2 Std., nach einem Wasserwechsel 12 Std. lang bis 8 Std.), wird er abgeschaltet und gesperrt. Beides meldet ein Push-Alarm. Von Hand schalten pausiert die Regelung 30 Minuten, während des Wasserwechsel-Modus greift sie nicht ein. Die Sicherheitsabschaltung unten gilt dann automatisch diesem Gerät. Den Thermostat am Heizstab selbst etwas über Soll stehen lassen, als zweite Absicherung.
 

@@ -2,7 +2,8 @@ import { ExportButton } from '../ui/export-button';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { ApiService, History, fmt } from '../core/api';
+import { ApiService, History, fmt, fmtT } from '../core/api';
+import { uSym } from '../core/units';
 import { TempChart } from '../ui/temp-chart';
 
 const RANGES = [
@@ -57,9 +58,9 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
 
     @if (data()?.stats; as s) {
       <section class="stats">
-        <div class="card"><span class="muted">{{ tr('dashboard.tiefstwert') }}</span><strong>{{ fmtN(s.min) }} °C</strong></div>
-        <div class="card"><span class="muted">{{ tr('dashboard.mittelwert') }}</span><strong>{{ fmtN(s.avg) }} °C</strong></div>
-        <div class="card"><span class="muted">{{ tr('dashboard.hoechstwert') }}</span><strong>{{ fmtN(s.max) }} °C</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.tiefstwert') }}</span><strong>{{ fmtT(s.min) }} {{ uSym() }}</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.mittelwert') }}</span><strong>{{ fmtT(s.avg) }} {{ uSym() }}</strong></div>
+        <div class="card"><span class="muted">{{ tr('dashboard.hoechstwert') }}</span><strong>{{ fmtT(s.max) }} {{ uSym() }}</strong></div>
       </section>
     }
   `,
@@ -92,6 +93,8 @@ export class HistoryPage implements OnInit {
   heating = signal<[number, number][]>([]);
   error = signal('');
   fmtN = fmt;
+  fmtT = fmtT;
+  uSym = uSym;
   from = toLocalInput(new Date(Date.now() - 3 * 86400_000));
   to = toLocalInput(new Date());
 

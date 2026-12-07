@@ -1,6 +1,7 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiService, VacationSummary, fmt, fmtEur } from '../core/api';
+import { ApiService, VacationSummary, fmt, fmtEur, fmtT } from '../core/api';
+import { uSym } from '../core/units';
 import { dtf, t, tl } from '../core/i18n';
 import { TempChart } from '../ui/temp-chart';
 
@@ -20,8 +21,8 @@ const dayName = (iso: string) => dtf({ weekday: 'short', day: '2-digit', month: 
 
       <section class="tiles">
         <div class="card tile"><span class="muted">{{ tr('vac.temperature') }}</span>
-          <strong>{{ s.temperature.stats ? fmt(s.temperature.stats.min) + '–' + fmt(s.temperature.stats.max) + ' °C' : '–' }}</strong>
-          @if (s.temperature.stats) { <span class="muted sub">{{ tr('vac.avg', { v: fmt(s.temperature.stats.avg) }) }}</span> }</div>
+          <strong>{{ s.temperature.stats ? fmtT(s.temperature.stats.min) + '–' + fmtT(s.temperature.stats.max) + ' ' + uSym() : '–' }}</strong>
+          @if (s.temperature.stats) { <span class="muted sub">{{ tr('vac.avg', { v: fmtT(s.temperature.stats.avg) }) }}</span> }</div>
         @if (s.feedings !== null) {
           <div class="card tile"><span class="muted">{{ tr('vac.feedings') }}</span><strong>{{ s.feedings }}</strong></div>
         }
@@ -39,10 +40,10 @@ const dayName = (iso: string) => dtf({ weekday: 'short', day: '2-digit', month: 
         <section class="card">
           <h2>{{ tr('vac.daily_reports') }}</h2>
           <div class="table-wrap"><table>
-            <thead><tr><th>{{ tr('vac.day') }}</th><th>°C</th>@if (s.feedings !== null) { <th>{{ tr('vac.feedings') }}</th> }<th>{{ tr('vac.alarms') }}</th><th>{{ tr('vac.devices') }}</th></tr></thead>
+            <thead><tr><th>{{ tr('vac.day') }}</th><th>{{ uSym() }}</th>@if (s.feedings !== null) { <th>{{ tr('vac.feedings') }}</th> }<th>{{ tr('vac.alarms') }}</th><th>{{ tr('vac.devices') }}</th></tr></thead>
             <tbody>
               @for (r of s.reports; track r.date) {
-                <tr><td>{{ dayName(r.date) }}</td><td>{{ r.tmin !== null ? fmt(r.tmin) + '–' + fmt(r.tmax!) : '–' }}</td>
+                <tr><td>{{ dayName(r.date) }}</td><td>{{ r.tmin !== null ? fmtT(r.tmin) + '–' + fmtT(r.tmax!) : '–' }}</td>
                   @if (s.feedings !== null) { <td [class.bad]="r.feedings === 0">{{ r.feedings ?? '–' }}</td> }
                   <td [class.bad]="r.alarms">{{ r.alarms }}</td>
                   <td [class.bad]="r.issues.length">{{ r.issues.length ? r.issues.join(', ') : tr('vac.normal') }}</td></tr>
@@ -94,6 +95,8 @@ export class VacationSummaryPage {
   protected readonly when = when;
   protected readonly dayName = dayName;
   protected readonly fmt = fmt;
+  protected readonly fmtT = fmtT;
+  protected readonly uSym = uSym;
   protected readonly eur = fmtEur;
   private api = inject(ApiService);
   id = input.required<string>();

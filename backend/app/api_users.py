@@ -42,6 +42,7 @@ def auth_status(request: Request):
         "auth_required": not guest,  # Kompatibilität mit Oberflächen bis 1.9
         "title": get_config().app.title,
         "version": __version__,
+        "temp_unit": get_config().display.temperature_unit,  # Anzeige in °C oder °F
     }
 
 

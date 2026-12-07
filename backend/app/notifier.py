@@ -14,6 +14,7 @@ from .config import get_config
 from .controls import get_controls
 from .failsafe import get_failsafe
 from .temperature import get_provider
+from .units import t as tu
 
 log = logging.getLogger("aquarium.notifier")
 WC_LONG_S = 2 * 3600     # Wasserwechsel-Modus so lange aktiv, bevor gemeldet wird
@@ -91,9 +92,9 @@ class Notifier:
                     out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
                 self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
                 if self.temp_level == 2:
-                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max), level=2)
+                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
                 elif self.temp_level == 1:
-                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=value, lo=lim.min, hi=lim.max))
+                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
         except Exception:  # noqa: BLE001
             unknown |= {"temp", "temp:stale"}
             self.influx_down_since = self.influx_down_since or now
@@ -110,7 +111,7 @@ class Notifier:
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
-            why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=fs["temp"])
+            why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=round(tu(fs["temp"]), 1) if fs["temp"] is not None else "–")
             out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why))
 
         from .heating import get_heating
@@ -139,9 +140,9 @@ class Notifier:
         lim = get_config().temperature_limits
         v = self.temp_value
         if key == "temp" and v is not None:
-            return (_("Temperatur wieder normal"), _("{v:.1f} °C liegt wieder im Bereich {lo:g}–{hi:g} °C.", v=v, lo=lim.min, hi=lim.max), "/")
+            return (_("Temperatur wieder normal"), _("{v:.1f} °C liegt wieder im Bereich {lo:g}–{hi:g} °C.", v=tu(v), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), "/")
         if key == "temp:stale":
-            text = _("Der Sensor liefert wieder Messwerte ({v:.1f} °C).", v=v) if v is not None else _("Der Sensor liefert wieder Messwerte.")
+            text = _("Der Sensor liefert wieder Messwerte ({v:.1f} °C).", v=tu(v)) if v is not None else _("Der Sensor liefert wieder Messwerte.")
             return (_("Temperaturwerte kommen wieder"), text, "/")
         if key == "down:influx":
             return (_("InfluxDB wieder erreichbar"), _("Temperatur und Stromdaten sind wieder abrufbar."), "/")

@@ -1,6 +1,7 @@
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { t, tl } from '../core/i18n';
-import { ApiService, Dashboard as DashboardData, fmt } from '../core/api';
+import { ApiService, Dashboard as DashboardData, fmt, fmtT } from '../core/api';
+import { dU, uSym } from '../core/units';
 import { RouterLink } from '@angular/router';
 import { ControlStore } from '../core/controls';
 import { remText } from '../core/format';
@@ -23,7 +24,7 @@ import { HeatingCard } from '../ui/heating-card';
     }
     @if (controls.data(); as c) {
       @if (c.failsafe.tripped) {
-        <p class="alert alarm" role="alert">{{ tr('dashboard.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.reason === 'no_data' ? tr('dashboard.wegen_fehlender_temperaturwerte') : tr('dashboard.wegen_uebertemperatur') + fmtN(c.failsafe.temp ?? 0) + ' °C)'), p1: (fmtN(c.failsafe.release))}) }}</p>
+        <p class="alert alarm" role="alert">{{ tr('dashboard.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.reason === 'no_data' ? tr('dashboard.wegen_fehlender_temperaturwerte') : tr('dashboard.wegen_uebertemperatur') + fmtT(c.failsafe.temp ?? 0) + ' °C)'), p1: (fmtT(c.failsafe.release))}) }}</p>
       }
       @if (c.waterchange?.active) {
         <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">{{ tr('dashboard.wasserwechsel_modus_ist_aktiv', {p0: (longWc(c.waterchange?.since ?? null) ? tr('dashboard.seit_ueber_2_stunden') : '.')}) }} <a routerLink="/wasser/wechsel">{{ tr('dashboard.zum_wasserwechsel') }}</a></p>
@@ -51,7 +52,7 @@ import { HeatingCard } from '../ui/heating-card';
                 @case ('warn') { {{ tr('dashboard.knapp_ausserhalb_des_sollbereichs') }} }
                 @case ('alarm') { {{ tr('dashboard.weit_ausserhalb_des_sollbereichs') }} }
               }
-              <span class="muted">{{ tr('dashboard.bis_c', {p0: (fmtN(t.limits.min, 0)), p1: (fmtN(t.limits.max, 0))}) }}@if (t.limits.target != null) {{{ tr('dashboard.ziel_c', {p0: (fmtN(t.limits.target))}) }}})</span>
+              <span class="muted">{{ tr('dashboard.bis_c', {p0: (fmtT(t.limits.min, 0)), p1: (fmtT(t.limits.max, 0))}) }}@if (t.limits.target != null) {{{ tr('dashboard.ziel_c', {p0: (fmtT(t.limits.target))}) }}})</span>
             </p>
             <p class="muted small">
               {{ tr('dashboard.gemessen', {p0: (trendText(t.trend, t.trend_delta_per_h)), p1: (ageText(t.age_s))}) }}
@@ -65,9 +66,9 @@ import { HeatingCard } from '../ui/heating-card';
             <h2>{{ tr('dashboard.letzte_24_stunden') }}</h2>
             @if (t.stats_24h; as s) {
               <dl>
-                <div><dt>{{ tr('dashboard.tiefstwert') }}</dt><dd>{{ fmtN(s.min) }} °C</dd></div>
-                <div><dt>{{ tr('dashboard.mittelwert') }}</dt><dd>{{ fmtN(s.avg) }} °C</dd></div>
-                <div><dt>{{ tr('dashboard.hoechstwert') }}</dt><dd>{{ fmtN(s.max) }} °C</dd></div>
+                <div><dt>{{ tr('dashboard.tiefstwert') }}</dt><dd>{{ fmtT(s.min) }} {{ uSym() }}</dd></div>
+                <div><dt>{{ tr('dashboard.mittelwert') }}</dt><dd>{{ fmtT(s.avg) }} {{ uSym() }}</dd></div>
+                <div><dt>{{ tr('dashboard.hoechstwert') }}</dt><dd>{{ fmtT(s.max) }} {{ uSym() }}</dd></div>
               </dl>
             }
           </article>
@@ -177,6 +178,8 @@ export class Dashboard implements OnInit {
   heating = signal<[number, number][]>([]);
   failed = signal(false);
   fmtN = fmt;
+  fmtT = fmtT;
+  uSym = uSym;
 
   ngOnInit() {
     this.controls.watch(this.destroyRef);
@@ -204,7 +207,7 @@ export class Dashboard implements OnInit {
   trendText(trend: string, perHour: number) {
     if (trend === 'steady') return tl('dashboard.temperatur_stabil');
     const sign = perHour > 0 ? '+' : '−';
-    return tl(trend === 'rising' ? 'dash.rising' : 'dash.falling', { sign, v: fmt(Math.abs(perHour)) });
+    return tl(trend === 'rising' ? 'dash.rising' : 'dash.falling', { sign, v: fmt(dU(Math.abs(perHour))) });
   }
 
   ageText(s: number) {

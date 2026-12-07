@@ -230,6 +230,11 @@ class NotificationsCfg(BaseModel):
         raise ValueError("E-Mail-Adresse oder https-Adresse erwartet")
 
 
+class DisplayCfg(BaseModel):
+    """Anzeige: Temperatureinheit. Gespeichert und gerechnet wird immer in °C, umgerechnet wird nur für die Anzeige."""
+    temperature_unit: str = Field("C", pattern="^(C|F)$")
+
+
 class UpdatesCfg(BaseModel):
     """Hinweis auf neue Versionen (Abfrage der GitHub-Releases, nur Admins sehen ihn)."""
     enabled: bool = True
@@ -282,6 +287,7 @@ class Config(BaseModel):
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
     updates: UpdatesCfg = UpdatesCfg()
+    display: DisplayCfg = DisplayCfg()
 
 
 DEMO_DEVICES = {
@@ -325,6 +331,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "heating": (("heating",), True),
     "scheduler": (("scheduler",), False),
     "updates": (("updates",), True),
+    "display": (("display",), True),
 }
 _mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
 
