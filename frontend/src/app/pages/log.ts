@@ -10,6 +10,7 @@ const SOURCES: Record<string, { label: string; hint: string }> = {
   extern: { label: 'src.extern', hint: 'log.von_aussen_geschaltet_z' },
   failsafe: { label: 'src.failsafe', hint: 'src.failsafe_hint' },
   regelung: { label: 'src.heating', hint: 'src.heating_hint' },
+  szene: { label: 'src.scene', hint: 'src.scene_hint' },
   iobroker: { label: 'ioBroker-Log', hint: 'log.aus_dem_iobroker_log' },
   unbekannt: { label: 'src.unknown', hint: 'log.die_aenderung_geschah_waehrend' },
 };
@@ -89,7 +90,7 @@ import { userLabel } from '../core/user-label';
           <li>
             <span class="when muted">{{ dt(e.t) }}</span>
             <span class="what"><b>{{ e.name }}</b> {{ verb(e) }}</span>
-            <span class="src" [title]="tr(src(e.source).hint)">{{ tr(src(e.source).label) }}@if (e.user) { · {{ userLabel(e.user, e.user_deleted) }} }</span>
+            <span class="src" [title]="tr(src(e.source).hint)">{{ e.scene ? tr('src.scene_named', { name: e.scene }) : tr(src(e.source).label) }}@if (e.user) { · {{ userLabel(e.user, e.user_deleted) }} }</span>
           </li>
         }
       </ul>

@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { t, tl } from './i18n';
 import { Observable } from 'rxjs';
-import { ApiService, Controls } from './api';
+import { ApiService, Controls, SceneRun } from './api';
 
 @Injectable({ providedIn: 'root' })
 export class ControlStore {
@@ -31,6 +31,22 @@ export class ControlStore {
   feed(start: boolean) { this.run('feeding', this.api.feeding(start)); }
   resumeHeating() { this.run('heating', this.api.heatingResume()); }
   waterchange(start: boolean) { this.run('waterchange', this.api.waterchangeMode(start)); }
+
+  /** Szene auslösen bzw. beenden. Einzelne fehlgeschlagene Aktionen erscheinen als Fehlermeldung. */
+  scene(id: number, start: boolean, done?: () => void) {
+    const key = 'scene:' + id;
+    this.error.set('');
+    this.busy.update((b) => new Set(b).add(key));
+    const free = () => { this.busy.update((b) => { const n = new Set(b); n.delete(key); return n; }); done?.(); };
+    (start ? this.api.runScene(id) : this.api.stopScene(id)).subscribe({
+      next: (r: SceneRun) => {
+        this.apply(r.controls);
+        if (r.errors.length) this.error.set(r.errors.map((e) => e.error).filter((x, i, a) => a.indexOf(x) === i).join(' '));
+        free();
+      },
+      error: (e) => { this.error.set(e.error?.detail ?? tl('controls.der_befehl_konnte_nicht')); free(); this.load(); },
+    });
+  }
 
   private apply(c: Controls) {
     this.data.set(c);

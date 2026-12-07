@@ -2,6 +2,31 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.13.0]
+
+### Neu: Szenen
+- **Mehrere Geräte auf einmal schalten:** Szenen wie „Wartung“, „Nacht“ oder „Fotografieren“ mit Name, Symbol und
+  Aktionen: Geräte an oder aus, Strömungspumpe auf einen Wert, Wasserwechsel-Modus starten oder beenden, Fütterung
+  starten.
+- **Auslösen per Tipp** oben auf der Steuerungsseite (Kacheln über die ganze Breite, auf dem Handy zwei nebeneinander).
+  Schaltet eine Szene ein Gerät mit Rückfrage aus (z. B. Filter), fragt die Kachel vorher nach.
+- **Mit Dauer und Zurückstellen:** z. B. „Wartung 30 Min.“. Danach kommt der vorherige Zustand zurück, „Beenden“ geht
+  jederzeit. Geräte, die zwischendurch jemand anders geschaltet hat, bleiben so. Solange die Szene läuft, greifen
+  Zeitpläne und Pumpenplan bei ihren Geräten nicht ein. Laufende Szenen überstehen einen Neustart.
+- **Ohne Dauer** wirkt eine Szene wie Schalten von Hand: Zeitpläne gelten ab ihrem nächsten Schaltpunkt wieder.
+- **Automatisch auslösen:** bis zu sechs Zeiten je Szene, als Uhrzeit oder nach Sonnenauf-/untergang, mit Wochentagen
+  (z. B. „Nacht“ täglich um 22:00). Die Seite Zeitpläne zeigt die Szenen mit ihren Zeiten.
+- **Sicherheit:** Den Heizstab der Temperaturregelung kann eine Szene nur ausschalten. Die Regelung pausiert so lange
+  (die Heizungskarte zeigt, welche Szene) und übernimmt danach wieder. Die Sicherheitsabschaltung hat immer Vorrang.
+- **Schaltprotokoll:** Einträge zeigen die Szene und wer sie ausgelöst hat, das Zurückstellen als „Wartung (Ende)“.
+  Der CSV-Export hat dafür eine neue Spalte „Szene“.
+- **Rechte:** Ansehen dürfen alle, auslösen, anlegen und ändern User und Admin.
+- **Demo-Modus** mit Beispielszenen (Wartung, Nacht, Fotografieren, Urlaub). Der Urlaubsmodus bleibt eine eigene
+  Funktion.
+
+### Technik
+- Neue Tabelle `scenes` (Migration 0008), API unter `/api/scenes`.
+
 ## [2.12.0]
 
 ### Neu: Bestandsbuch

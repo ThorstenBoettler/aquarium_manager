@@ -55,7 +55,7 @@ class Controls:
         self.updated = 0.0
         self._prev: dict[str, bool] = {}
         self._seeded = False
-        self._actions: dict[str, tuple[float, str, bool]] = {}
+        self._actions: dict[str, tuple[float, str, bool, str | None, str | None]] = {}
         self._lock = asyncio.Lock()
         self.on_change = None  # Hook (key, on, source), vom Zeitplan gesetzt
 
@@ -143,17 +143,17 @@ class Controls:
         for key, on in known.items():
             if self._prev.get(key) != on:
                 self._prev[key] = on
-                source, user = self._pop_action(key, on) or ("extern", None)
-                await self._log(key, on, source, user)
+                source, user, scene = self._pop_action(key, on) or ("extern", None, None)
+                await self._log(key, on, source, user, scene)
                 if self.on_change:
                     self.on_change(key, on, source)
 
-    def _pop_action(self, key: str, on: bool) -> tuple[str, str | None] | None:
-        """(Quelle, Benutzer) des eigenen Befehls, der zu diesem Zustandswechsel passt."""
+    def _pop_action(self, key: str, on: bool) -> tuple[str, str | None, str | None] | None:
+        """(Quelle, Benutzer, Szene) des eigenen Befehls, der zu diesem Zustandswechsel passt."""
         act = self._actions.get(key)
         if act and time.time() - act[0] < ACTION_WINDOW_S and act[2] == on:
             del self._actions[key]
-            return act[1], act[3]
+            return act[1], act[3], act[4]
         return None
 
     def _log_failed(self, e: Exception) -> None:
@@ -163,10 +163,12 @@ class Controls:
               bucket=self.cfg.influx.app_bucket)
         )
 
-    async def _log(self, key: str, on: bool, source: str, user: str | None = None) -> None:
+    async def _log(self, key: str, on: bool, source: str, user: str | None = None, scene: str | None = None) -> None:
         ev = {"t": int(time.time() * 1000), "device": key, "on": on, "source": source}
         if user:
             ev["user"] = user
+        if scene:
+            ev["scene"] = scene
         try:
             await self.store.write(ev)
             self.log_error = None
@@ -191,13 +193,14 @@ class Controls:
             await asyncio.sleep(max(2, self.cfg.iobroker.poll_interval_s))
 
     # --------------------------------------------------------- Schreiben
-    async def set_device(self, key: str, on: bool, source: str = "app", user: str | None = None) -> None:
+    async def set_device(self, key: str, on: bool, source: str = "app", user: str | None = None,
+                         scene: str | None = None) -> None:
         dev = self.cfg.devices[key]
         from .failsafe import get_failsafe
 
         if on and source != "failsafe" and get_failsafe().blocks(key):
             raise Blocked(_("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden."))
-        self._actions[key] = (time.time(), source, on, user)
+        self._actions[key] = (time.time(), source, on, user, scene)
         await self.io.set(dev.switch_id, on)
         await asyncio.sleep(0.8)  # Shelly meldet den neuen Zustand meist < 1 s zurück
         await self.refresh()
@@ -228,27 +231,27 @@ class Controls:
             self.on_pump_change(value, "app")
         return value
 
-    async def feeding(self, start: bool, user: str | None = None) -> bool:
+    async def feeding(self, start: bool, user: str | None = None, source: str = "app", scene: str | None = None) -> bool:
         """Gibt False zurück, wenn nichts zu tun war (läuft bereits / läuft nicht)."""
         fd = self.cfg.feeding
         assert fd
         await self.refresh()
         if self.feed_active is not None and self.feed_active == start:
             return False
-        self._actions[FEEDING] = (time.time(), "app", start, user)
+        self._actions[FEEDING] = (time.time(), source, start, user, scene)
         await self.io.set(fd.trigger_id, start)
         await asyncio.sleep(0.8)
         await self.refresh()
         return True
 
-    async def waterchange(self, start: bool, user: str | None = None) -> bool:
+    async def waterchange(self, start: bool, user: str | None = None, source: str = "app", scene: str | None = None) -> bool:
         """Wasserwechsel-Modus starten/beenden. False, wenn nichts zu tun war."""
         wc = self.cfg.waterchange
         assert wc
         await self.refresh()
         if self.wc_active is not None and self.wc_active == start:
             return False
-        self._actions[WATERCHANGE] = (time.time(), "app", start, user)
+        self._actions[WATERCHANGE] = (time.time(), source, start, user, scene)
         await self.io.set(wc.trigger_id, start)
         await asyncio.sleep(0.8)
         await self.refresh()
@@ -274,6 +277,7 @@ class Controls:
             "waterchange": {"active": self.wc_active, "since": self.wc_changed} if cfg.waterchange else None,
             "failsafe": self._failsafe(),
             "heating": get_heating().snapshot(),
+            "scenes": self._scenes(),
             "iobroker_ok": self.io_ok,
             "log_error": self.log_error,
             "demo": cfg.app.demo,
@@ -286,6 +290,12 @@ class Controls:
 
         st = get_scheduler().pump_status
         return {"override": st["override"], "next_change": st["next_change"], "next_percent": st["next_percent"]} if st else None
+
+    @staticmethod
+    def _scenes() -> list[dict]:
+        from .scenes import running
+
+        return running()
 
     @staticmethod
     def _failsafe() -> dict:
@@ -313,7 +323,8 @@ class Controls:
         names = self.names()
         from .users import mark_deleted
 
-        out = [{**e, "user": e.get("user") or None, "name": names.get(e["device"], e["device"])} for e in reversed(evs)]
+        out = [{**e, "user": e.get("user") or None, "scene": e.get("scene") or None, "name": names.get(e["device"], e["device"])}
+               for e in reversed(evs)]
         return mark_deleted(out[:limit])
 
     async def timeline(self, start: datetime, stop: datetime) -> dict:

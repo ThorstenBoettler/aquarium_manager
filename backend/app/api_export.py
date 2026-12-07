@@ -24,7 +24,7 @@ MAX_TEMP_ROWS = 60_000  # 366 Tage in 10-Minuten-Schritten passen gerade hinein
 LOG_RANGES = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90),
               "1y": timedelta(days=365)}
 SOURCES = {"app": "App", "zeitplan": "Zeitplan", "extern": "Extern", "failsafe": "Failsafe", "iobroker": "ioBroker-Log",
-           "unbekannt": "Unbekannt"}
+           "unbekannt": "Unbekannt", "regelung": "Regelung", "szene": "Szene"}
 SUPPLY_KINDS = {"refill": "Nachgefüllt", "use": "Verbraucht", "set": "Bestand gesetzt", "wc": "Wasserwechsel",
                 "auto": "Automatisch"}
 CATEGORIES = {"food": "Futter", "fertilizer": "Dünger & Zusätze", "salt": "Salze & Wasseraufbereitung", "other": "Sonstiges"}
@@ -134,11 +134,11 @@ async def switch_log(range: str = "30d", device: str | None = None):
         log.exception("Export des Schaltprotokolls fehlgeschlagen")
         raise HTTPException(502, _("Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden."))
     names, gone = ctl.names(), deleted_names()
-    t = Table([_("Zeit"), _("Gerät"), _("Zustand"), _("Quelle"), _("Benutzer")])
+    t = Table([_("Zeit"), _("Gerät"), _("Zustand"), _("Quelle"), _("Szene"), _("Benutzer")])
     for e in sorted(evs, key=lambda e: e["t"], reverse=True):
         src = SOURCES.get(e["source"])
         t.add(t.time(e["t"]), names.get(e["device"], e["device"]), _("an") if e["on"] else _("aus"),
-              _(src) if src else e["source"], user_label(e.get("user"), gone))
+              _(src) if src else e["source"], e.get("scene") or "", user_label(e.get("user"), gone))
     return t.response(_("schaltprotokoll"))
 
 

@@ -4,7 +4,8 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { PumpSchedulesCard } from '../ui/pump-schedules';
-import { ApiService, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
+import { ApiService, Scene, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
+import { sceneIcon, timerText } from '../core/scenes';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
@@ -94,6 +95,30 @@ import { Session } from '../core/session';
     }
 
     <app-pump-schedules />
+
+    @if (scenes().length) {
+      <section class="card scenes">
+        <div class="head">
+          <h2>{{ tr('scn.title') }}</h2>
+          <a routerLink="/szenen">{{ tr(session.canEdit() ? 'scn.manage' : 'scn.show') }}</a>
+        </div>
+        <ul>
+          @for (s of scenes(); track s.id) {
+            <li class="line">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="sceneIcon(s.icon)" /></svg>
+              <div class="txt">
+                <strong>{{ s.name }}</strong>
+                <span class="muted">
+                  @for (tmr of s.timers; track $index) { @if ($index) { · } <span [class.struck]="!tmr.enabled">{{ timerText(tmr) }}</span> }
+                  @empty { {{ tr('scn.no_timer') }} }
+                </span>
+              </div>
+              @if (s.next_run) { <span class="muted next">{{ when(s.next_run) }}</span> }
+            </li>
+          }
+        </ul>
+      </section>
+    }
 
     <ng-template #editor>
       @if (draft(); as d) {
@@ -222,6 +247,13 @@ import { Session } from '../core/session';
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     .add { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
     code { font-size: 0.9em; }
+    .scenes .head a { color: var(--accent); font-size: 0.9rem; }
+    .scenes ul { margin: 0; }
+    .scenes li { justify-content: flex-start; }
+    .scenes .txt { flex: 1; min-width: 0; }
+    .scenes svg { width: 24px; height: 24px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .scenes .next { font-size: 0.85rem; text-align: right; }
+    .struck { text-decoration: line-through; }
   `,
 })
 export class SchedulesPage implements OnInit {
@@ -238,8 +270,14 @@ export class SchedulesPage implements OnInit {
   dayNames = DAYS;
   locationSet = signal(false);
   sun = signal<SunInfo | null>(null);
+  scenes = signal<Scene[]>([]);
+  protected readonly sceneIcon = sceneIcon;
+  protected readonly timerText = timerText;
 
-  ngOnInit() { this.load(); }
+  ngOnInit() {
+    this.load();
+    this.api.scenes().subscribe({ next: (o) => this.scenes.set(o.scenes), error: () => this.scenes.set([]) });
+  }
 
   load() {
     this.api.schedules().subscribe({

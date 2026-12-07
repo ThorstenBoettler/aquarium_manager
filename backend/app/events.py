@@ -15,7 +15,7 @@ from .config import get_config
 log = logging.getLogger("aquarium.events")
 MEASUREMENT = "device_state"
 
-Event = dict  # {"t": ms, "device": str, "on": bool, "source": str, "user": str (optional, Schalten in der App)}
+Event = dict  # {"t": ms, "device": str, "on": bool, "source": str, "user": str (optional), "scene": str (optional)}
 
 
 class EventStore(Protocol):
@@ -58,6 +58,8 @@ class InfluxEventStore:
         )
         if ev.get("user"):
             p = p.tag("user", ev["user"])
+        if ev.get("scene"):
+            p = p.tag("scene", ev["scene"])
         self.client.write_api(write_options=SYNCHRONOUS).write(bucket=self.cfg.app_bucket, record=p)
 
     async def write(self, ev: Event) -> None:
@@ -86,12 +88,13 @@ class InfluxEventStore:
         flux = self._flux_base(fmt(start), fmt(stop))
         if device:
             flux += f'|> filter(fn: (r) => r.device == "{device}") '
-        flux += '|> keep(columns: ["_time", "_value", "device", "source", "user"]) |> sort(columns: ["_time"])'
+        flux += '|> keep(columns: ["_time", "_value", "device", "source", "user", "scene"]) |> sort(columns: ["_time"])'
         out: list[Event] = []
         for table in self.client.query_api().query(flux):
             for rec in table.records:
                 out.append({"t": int(rec.get_time().timestamp() * 1000), "device": rec["device"],
-                            "on": bool(rec.get_value()), "source": rec["source"], "user": rec.values.get("user")})
+                            "on": bool(rec.get_value()), "source": rec["source"], "user": rec.values.get("user"),
+                            "scene": rec.values.get("scene")})
         out.sort(key=lambda e: e["t"])
         return out
 
