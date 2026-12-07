@@ -32,8 +32,6 @@ import { Session } from '../core/session';
           <app-device-list />
         </section>
 
-        @if (c.heating) { <app-heating-card /> }
-
         @if (c.pump; as p) {
           <section class="card pump">
             <h2>{{ p.name }}</h2>
@@ -53,6 +51,9 @@ import { Session } from '../core/session';
           </section>
         }
 
+        @if (c.heating || c.feeding) {
+        <div class="stack">
+        @if (c.heating) { <app-heating-card /> }
         @if (c.feeding; as f) {
           <section class="card feed" [class.active]="f.active">
             <h2>{{ tr('control.fuetterung') }}</h2>
@@ -65,6 +66,8 @@ import { Session } from '../core/session';
               @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button> }
             }
           </section>
+        }
+        </div>
         }
 
         <app-vacation-card />
@@ -80,6 +83,7 @@ import { Session } from '../core/session';
     .alert { margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--warn); }
     .alert.alarm { border-color: var(--alarm); }
     .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; margin-bottom: 18px; }
+    .stack { display: grid; gap: 18px; align-content: start; }
     .speed { display: flex; align-items: baseline; gap: 4px; margin: 10px 0 8px; font-family: var(--font-display); }
     .num { font-size: 3rem; font-weight: 700; letter-spacing: -0.03em; }
     .unit { font-size: 1.2rem; color: var(--muted); }
