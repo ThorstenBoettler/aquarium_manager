@@ -2,6 +2,32 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.12.0]
+
+### Neu: Bestandsbuch
+- **Reiter Bestand im Tagebuch:** Arten bzw. Gruppen wie „Neonsalmler“ mit Name, wissenschaftlichem Namen (optional), Typ
+  (Fisch, Wirbellose, Pflanze, Koralle, Sonstiges), Anzahl, Einsatzdatum, Notizen und Foto.
+- **Übersicht** als Kacheln mit Foto (ohne Foto ein Symbol für den Typ), filterbar nach Typ, mit Zusammenfassung wie
+  „42 Fische, 16 Wirbellose, 9 Arten“.
+- **Veränderungen:** Zugang, Nachwuchs, Abgang, Verlust und „Gezählt“ (setzt die Anzahl) mit Datum und Anzahl. Die Anzahl
+  wird automatisch angepasst, auch bei nachträglich eingetragenen Veränderungen. Jede Veränderung legt auf Wunsch einen
+  Tagebucheintrag an, der damit auch als Markierung in den Diagrammen erscheint. Zurücknehmen löscht diesen Eintrag mit.
+- **Archiv:** Ist eine Art ganz weg, wandert sie ins Archiv statt gelöscht zu werden. Ein neuer Zugang holt sie zurück.
+- **Einzeltiere** (optional bei Fischen und Wirbellosen): Name oder Kennung, Einsatzdatum, Geschlecht, Foto, Herkunft
+  (Händler, Nachzucht, Tausch), Kaufpreis und Notizen. Sie zählen zur Gesamtzahl, die nie kleiner sein kann als die Zahl
+  der aktiven Einzeltiere. Ein Abgang oder Verlust mit ausgewähltem Tier senkt die Anzahl um 1 und legt das Tier im
+  Archiv der Gruppe ab.
+- **Detailseite** je Art mit Verlauf der Anzahl, allen Veränderungen, Einzeltieren und allen Tagebucheinträgen mit dem
+  Schlagwort der Art (Standard: ihr Name, änderbar).
+- **Rechte:** Ansehen dürfen alle, ändern User und Admin.
+- **CSV-Export** des Bestands (Arten mit Einzeltieren) und der Veränderungen, auf der Seite und unter Einstellungen →
+  Daten exportieren. Fotos liegen wie im Tagebuch in der Datenbank und stecken damit in jeder Sicherung.
+- Tagebuch: neue Kategorie „Abgang“.
+
+### Technik
+- Neue Tabellen `stock_groups`, `stock_animals`, `stock_events` und `stock_photos` (Migration 0007), API unter `/api/stock`.
+- Das Tagebuch liegt jetzt unter einem Reiter „Einträge“; Links wie `/tagebuch?eintrag=…` bleiben gültig.
+
 ## [2.11.0]
 
 ### Neu: Tagebuch mit Fotos

@@ -12,7 +12,7 @@ from sqlalchemy import select
 from . import auth, costs, power, units
 from .config import get_config
 from .controls import get_controls
-from .db import JournalEntry, MaintenanceTask, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
+from .db import JournalEntry, MaintenanceTask, StockGroup, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
 from .export import Table, user_label
 from .temperature import PRESETS, get_provider
 from .users import deleted_names
@@ -169,6 +169,47 @@ def journal():
     for when, cat, title, text, tags, med, dose, days, n, user in rows:
         t.add(t.time(when), cat, title, text, tags, med, dose, t.num(days), t.num(n), user_label(user, gone))
     return t.response(_("tagebuch"))
+
+
+@router.get("/stock")
+def stock():
+    """Bestand: je Gruppe eine Zeile, darunter ihre Einzeltiere (ohne Fotos)."""
+    from .api_stock import kind_label, origin_label, sex_label
+
+    t = Table([_("Typ"), _("Name"), _("Wissenschaftlicher Name"), _("Einzeltier"), _("Anzahl"), _("Einsatzdatum"),
+               _("Geschlecht"), _("Herkunft"), _("Kaufpreis"), _("Status"), _("Abgang"), _("Schlagwort"), _("Notizen")])
+
+    def day(d: datetime | None) -> str:
+        return t.day(_utc(d).astimezone(t.tz).date()) if d else ""
+
+    with session() as s:
+        groups = list(s.scalars(select(StockGroup).order_by(StockGroup.archived.is_not(None), StockGroup.kind, StockGroup.name)))
+        for g in groups:
+            t.add(kind_label(g.kind), g.name, g.scientific, "", t.num(g.count), day(g.introduced), "", "", "",
+                  _("Archiv") if g.archived else _("aktiv"), day(g.archived), g.tag, g.notes)
+            for a in g.animals:
+                status = "" if a.gone is None else _("abgegeben") if a.gone_kind == "remove" else _("verstorben")
+                t.add(kind_label(g.kind), g.name, g.scientific, a.name, "", day(a.introduced), sex_label(a.sex),
+                      origin_label(a.origin), t.num(a.price, 2) if a.price is not None else "", status or _("aktiv"),
+                      day(a.gone), "", a.notes)
+    return t.response(_("bestand"))
+
+
+@router.get("/stock-events")
+def stock_events():
+    """Veränderungen im Bestand (Zugang, Nachwuchs, Abgang, Verlust, Zählung) mit Anzahl danach."""
+    from .api_stock import event_label
+
+    with session() as s:
+        rows = [(e.time, g.name, event_label(e.kind), e.amount, e.count_after,
+                 next((a.name for a in g.animals if a.id == e.animal_id), "") if e.animal_id else "", e.note, e.user)
+                for g in s.scalars(select(StockGroup)) for e in g.events]
+    gone = deleted_names()
+    t = Table([_("Zeit"), _("Name"), _("Veränderung"), _("Menge"), _("Anzahl danach"), _("Einzeltier"), _("Notiz"),
+               _("Benutzer")])
+    for when, name, kind, amount, after, animal, note, user in sorted(rows, key=lambda x: x[0], reverse=True):
+        t.add(t.time(when), name, kind, t.num(amount), t.num(after), animal, note, user_label(user, gone))
+    return t.response(_("bestand-veraenderungen"))
 
 
 # ------------------------------------------------------------ Strom & Kosten
