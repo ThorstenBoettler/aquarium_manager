@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
   (vorher z. B. „Längste Laufzeit am Stück“ nach oben verschoben).
 - Heizungsregelung: klarere Beschriftungen für die Laufzeit nach einem Wasserwechsel und den neuen Versuch nach einer
   Abschaltung (Deutsch und Englisch).
+- Steuerung: Kacheln neu angeordnet, ohne Lücke in der Mitte. Oben Geräte, Strömungspumpe und rechts Heizung mit
+  Fütterung darunter, der Urlaub steht in der zweiten Reihe links. Auf dem Handy bleibt alles untereinander.
 - CHANGELOG: hinter den Versionsnummern stehen kein Datum und kein „unveröffentlicht“ mehr.
 
 ## [2.9.0]
