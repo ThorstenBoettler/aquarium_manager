@@ -2,6 +2,20 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.14.1]
+
+### Behoben: App-Icon auf dem iPhone (iOS 27)
+- **„Zum Home-Bildschirm“ zeigt wieder das Aquarium-Icon** statt eines grauen Feldes mit dem Anfangsbuchstaben. iOS 27
+  lädt das Icon zwar vom Server, verwendet es im Dialog aber nicht. Das `apple-touch-icon` (180×180, RGB ohne
+  Transparenz) steckt deshalb jetzt als Data-URI direkt in der `index.html`.
+- Das Manifest wird weiterhin als `application/manifest+json` ausgeliefert; ein neuer Test sichert das ab.
+- Neues Skript `scripts/embed_apple_touch_icon.py` erzeugt die Zeile in `frontend/src/index.html` aus
+  `frontend/public/apple-touch-icon.png` neu (`--check` prüft nur). Ein Test schlägt fehl, wenn Icon und `index.html`
+  nicht zusammenpassen.
+- Die übrigen Icons (192, 512, maskable) und das Manifest bleiben für Android und Desktop unverändert.
+- **Nach dem Update auf dem iPhone:** App vom Home-Bildschirm löschen, unter Einstellungen → Apps → Safari → Erweitert →
+  Websitedaten die Adresse der App löschen und die App über „Zum Home-Bildschirm“ neu hinzufügen.
+
 ## [2.14.0]
 
 ### Neu: Funktionen ein- und ausschalten

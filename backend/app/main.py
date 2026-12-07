@@ -195,6 +195,17 @@ app.include_router(api_settings.router)
 
 
 # -------------------------------------------- Frontend (statische Dateien)
+def static_media_type(path: Path) -> str | None:
+    """Content-Type für Frontend-Dateien, None = Starlette rät anhand der Endung.
+
+    Das Manifest muss ``application/manifest+json`` sein (sonst nimmt iOS es nicht an); Pythons
+    mimetypes kennt die Endung .webmanifest je nach System nicht und liefert octet-stream.
+    """
+    if path.suffix == ".webmanifest":
+        return "application/manifest+json"
+    return None
+
+
 def _mount_frontend() -> None:
     root = Path(get_config().app.frontend_dir)
     if not root.is_absolute():
@@ -214,8 +225,7 @@ def _mount_frontend() -> None:
             headers = {"Cache-Control": "no-cache"}
             if re.search(r"-[A-Za-z0-9_]{8}\.(js|css)$", candidate.name):  # Dateien mit Hash im Namen
                 headers = {"Cache-Control": "public, max-age=31536000, immutable"}
-            media = "application/manifest+json" if candidate.suffix == ".webmanifest" else None
-            return FileResponse(candidate, media_type=media, headers=headers)
+            return FileResponse(candidate, media_type=static_media_type(candidate), headers=headers)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
