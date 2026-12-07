@@ -368,6 +368,13 @@ async def _finish(scene_id: int, user: str | None) -> dict:
 async def tick() -> None:
     """Abgelaufene Szenen beenden und Szenen mit Zeitplan auslösen (vom Zeitplan-Takt aufgerufen)."""
     global _last_tick
+    from . import features
+
+    if not features.on("scenes"):
+        _last_tick = None  # beim Wiedereinschalten keine verpassten Zeitpläne nachholen
+        if _running:
+            await features.stop_scenes()  # z. B. per config.yaml ausgeschaltet
+        return
     now_utc = datetime.utcnow()
 
     def due() -> tuple[list[int], list[tuple[int, list[dict]]]]:

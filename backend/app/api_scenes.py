@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
-from . import auth, scenes
+from . import auth, features, scenes
 from .config import get_config
 from .controls import get_controls
 from .db import Scene, session
 
-router = APIRouter(prefix="/api/scenes", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/scenes", dependencies=[Depends(auth.guard()), Depends(features.require("scenes"))])
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 MODES = ("fixed", "sunrise", "sunset")
 ICONS = ("scene", "wrench", "moon", "sun", "palm", "camera", "fish", "drop", "pause", "leaf", "bolt", "sparkle")

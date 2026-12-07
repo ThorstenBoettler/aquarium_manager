@@ -1,7 +1,8 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ApiService, JournalMarker } from './api';
 import { tl } from './i18n';
+import { Session } from './session';
 
 /** Feste Kategorien des Tagebuchs (Schlüssel wie im Backend); eigene Kategorien sind freier Text. */
 export const JOURNAL_CATEGORIES = ['observation', 'medication', 'offspring', 'new_animal', 'departure', 'loss', 'plants', 'maintenance', 'other'] as const;
@@ -31,15 +32,20 @@ const KEY = 'aq.journalMarkers';
 @Injectable({ providedIn: 'root' })
 export class JournalMarkers {
   private api = inject(ApiService);
-  readonly show = signal(read());
+  private session = inject(Session);
+  private readonly wanted = signal(read());
+  /** Tagebuch eingeschaltet: nur dann gibt es Markierungen und den Schalter. */
+  readonly available = computed(() => this.session.on('journal'));
+  readonly show = computed(() => this.wanted() && this.available());
 
   toggle() {
-    const v = !this.show();
-    this.show.set(v);
+    const v = !this.wanted();
+    this.wanted.set(v);
     try { localStorage.setItem(KEY, v ? '1' : '0'); } catch { /* egal */ }
   }
 
   load(start: number, end: number): Promise<JournalMarker[]> {
+    if (!this.available()) return Promise.resolve([]);
     return firstValueFrom(this.api.journalMarkers(start, end)).then((r) => r.markers).catch(() => []);
   }
 }

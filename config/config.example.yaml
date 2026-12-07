@@ -194,6 +194,16 @@ notifications:
 display:
   temperature_unit: C
 
+# Funktionen ein-/ausschalten (auch unter Einstellungen → Funktionen). Aus = ausgeblendet, Daten bleiben erhalten.
+features:
+  scenes: true
+  vacation: true
+  journal: true
+  stock: true
+  maintenance: true
+  supplies: true
+  export: true
+
 updates:
   enabled: true
   repo: ThorstenBoettler/aquarium_manager

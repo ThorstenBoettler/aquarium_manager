@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 
-from . import auth, costs, power, units
+from . import auth, costs, features, power, units
 from .config import get_config
 from .controls import get_controls
 from .db import JournalEntry, MaintenanceTask, StockGroup, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
@@ -18,7 +18,7 @@ from .temperature import PRESETS, get_provider
 from .users import deleted_names
 
 log = logging.getLogger("aquarium.export")
-router = APIRouter(prefix="/api/export", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/export", dependencies=[Depends(auth.guard()), Depends(features.require("export"))])
 
 MAX_TEMP_ROWS = 60_000  # 366 Tage in 10-Minuten-Schritten passen gerade hinein
 LOG_RANGES = {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30), "90d": timedelta(days=90),
@@ -110,14 +110,17 @@ def water_changes():
         rows = list(s.scalars(select(WaterChange).order_by(WaterChange.time.desc())))
     vol = get_config().tank.volume_l
     lookup, gone = costs.water_price_lookup(), deleted_names()
-    booked = water_change_bookings([c.id for c in rows])
-    t = Table([_("Zeit"), _("Liter"), _("Prozent"), _("Kosten (€)"), _("Ausgebucht aus dem Vorrat"), _("Notiz"), _("Benutzer")])
+    with_supplies = features.on("supplies")
+    booked = water_change_bookings([c.id for c in rows]) if with_supplies else {}
+    head = [_("Zeit"), _("Liter"), _("Prozent"), _("Kosten (€)"), _("Ausgebucht aus dem Vorrat"), _("Notiz"), _("Benutzer")]
+    t = Table(head if with_supplies else [h for i, h in enumerate(head) if i != 4])
     for c in rows:
         liters = c.liters or (vol * c.percent / 100 if c.percent and vol else None)
         per_m3 = lookup(_ms(c.time))
         cost = liters / 1000 * per_m3 if liters and per_m3 is not None else None
         used = ", ".join(f"{b['name']} {t.num(b['amount'])} {b['unit']}".strip() for b in booked.get(c.id, []))
-        t.add(t.time(c.time), t.num(c.liters), t.num(c.percent), t.num(cost, 2), used, c.note, user_label(c.user, gone))
+        row = [t.time(c.time), t.num(c.liters), t.num(c.percent), t.num(cost, 2), used, c.note, user_label(c.user, gone)]
+        t.add(*(row if with_supplies else row[:4] + row[5:]))
     return t.response(_("wasserwechsel"))
 
 
@@ -143,7 +146,7 @@ async def switch_log(range: str = "30d", device: str | None = None):
 
 
 # ------------------------------------------------------------ Wartung
-@router.get("/maintenance")
+@router.get("/maintenance", dependencies=[Depends(features.require("maintenance"))])
 def maintenance():
     with session() as s:
         tasks = list(s.scalars(select(MaintenanceTask)))
@@ -155,7 +158,7 @@ def maintenance():
     return t.response(_("wartung"))
 
 
-@router.get("/journal")
+@router.get("/journal", dependencies=[Depends(features.require("journal"))])
 def journal():
     """Tagebuch ohne Fotos (nur deren Anzahl)."""
     from .api_journal import category_label, tags_of
@@ -171,7 +174,7 @@ def journal():
     return t.response(_("tagebuch"))
 
 
-@router.get("/stock")
+@router.get("/stock", dependencies=[Depends(features.require("stock"))])
 def stock():
     """Bestand: je Gruppe eine Zeile, darunter ihre Einzeltiere (ohne Fotos)."""
     from .api_stock import kind_label, origin_label, sex_label
@@ -195,7 +198,7 @@ def stock():
     return t.response(_("bestand"))
 
 
-@router.get("/stock-events")
+@router.get("/stock-events", dependencies=[Depends(features.require("stock"))])
 def stock_events():
     """Veränderungen im Bestand (Zugang, Nachwuchs, Abgang, Verlust, Zählung) mit Anzahl danach."""
     from .api_stock import event_label
@@ -249,7 +252,7 @@ async def costs_daily(start: date | None = None, end: date | None = None):
 
 
 # ------------------------------------------------------------ Vorrat
-@router.get("/supplies")
+@router.get("/supplies", dependencies=[Depends(features.require("supplies"))])
 def supplies():
     """Alle Buchungen (Nachfüllen, Verbrauch, automatische Gaben, Wasserwechsel)."""
     with session() as s:
@@ -265,7 +268,7 @@ def supplies():
     return t.response(_("vorrat-buchungen"))
 
 
-@router.get("/supplies/stock")
+@router.get("/supplies/stock", dependencies=[Depends(features.require("supplies"))])
 def supplies_stock():
     """Aktueller Bestand mit Reichweite und Mindesthaltbarkeit."""
     from .api_supplies import evaluate

@@ -15,12 +15,12 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import undefer
 
-from . import auth, photos
+from . import auth, features, photos
 from .db import JournalEntry, JournalPhoto, StockEvent, session
 from .i18n import _
 from .users import deleted_names
 
-router = APIRouter(prefix="/api/journal", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/journal", dependencies=[Depends(auth.guard()), Depends(features.require("journal"))])
 
 # Feste Kategorien (Schlüssel); eigene Kategorien sind freier Text
 CATEGORIES = ("observation", "medication", "offspring", "new_animal", "departure", "loss", "plants", "maintenance", "other")

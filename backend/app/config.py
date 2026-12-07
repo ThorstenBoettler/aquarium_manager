@@ -242,6 +242,18 @@ class UpdatesCfg(BaseModel):
     interval_h: int = Field(12, ge=1, le=168)  # so oft wird höchstens nachgefragt
 
 
+class FeaturesCfg(BaseModel):
+    """Funktionen, die sich unter Einstellungen → Funktionen abschalten lassen. Aus = ausgeblendet, Schnittstellen
+    gesperrt, Hintergrundaufgaben ruhen; die Daten bleiben erhalten."""
+    scenes: bool = True       # Szenen (auch zeitgesteuerte)
+    vacation: bool = True     # Urlaubsmodus mit Statusbericht
+    journal: bool = True      # Tagebuch (und Markierungen in den Diagrammen)
+    stock: bool = True        # Bestandsbuch
+    maintenance: bool = True  # Wartungsaufgaben und -erinnerungen
+    supplies: bool = True     # Vorrat (Abbuchen, Einkaufsliste, Nachkauf-Hinweise)
+    export: bool = True       # CSV-Export (die Datenbank-Sicherung bleibt)
+
+
 class Config(BaseModel):
     @model_validator(mode="before")
     @classmethod
@@ -288,6 +300,7 @@ class Config(BaseModel):
     auth: AuthCfg = AuthCfg()
     updates: UpdatesCfg = UpdatesCfg()
     display: DisplayCfg = DisplayCfg()
+    features: FeaturesCfg = FeaturesCfg()
 
 
 DEMO_DEVICES = {
@@ -332,6 +345,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "scheduler": (("scheduler",), False),
     "updates": (("updates",), True),
     "display": (("display",), True),
+    "features": (("features",), True),
 }
 _mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
 

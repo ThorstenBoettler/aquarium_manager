@@ -12,14 +12,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from . import auth
+from . import auth, features
 from .config import get_config
 from .db import SupplyItem, SupplyLog, session
 from .i18n import _
 from .users import deleted_names
 
 log = logging.getLogger("aquarium.supplies")
-router = APIRouter(prefix="/api/supplies", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/supplies", dependencies=[Depends(auth.guard()), Depends(features.require("supplies"))])
 
 DAY_MS = 86_400_000
 RATE_WINDOW_DAYS = 30   # Durchschnittsverbrauch aus den letzten 30 Tagen
@@ -170,7 +170,7 @@ def note_change(key: str, on: bool, _source: str | None = None) -> None:
     """Hook für Statuswechsel (controls.on_change)."""
     from .controls import FEEDING
 
-    if key == FEEDING and on:
+    if key == FEEDING and on and features.on("supplies"):
         try:
             book_feeding()
         except Exception:  # noqa: BLE001
@@ -180,7 +180,8 @@ def note_change(key: str, on: bool, _source: str | None = None) -> None:
 async def run() -> None:
     while True:
         try:
-            await asyncio.to_thread(book_doses)
+            if features.on("supplies"):
+                await asyncio.to_thread(book_doses)
         except Exception:  # noqa: BLE001
             log.exception("Automatischer Verbrauch konnte nicht gebucht werden")
         await asyncio.sleep(60)

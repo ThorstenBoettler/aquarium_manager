@@ -361,4 +361,5 @@ MESSAGES = {
     "Szene nicht gefunden": "Scene not found",
     "Szene": "Scene",
     "Regelung": "Control",
+    "Diese Funktion ist ausgeschaltet.": "This feature is turned off.",
 }

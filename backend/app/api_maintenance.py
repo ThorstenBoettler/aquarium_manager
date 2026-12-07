@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import auth
+from . import auth, features
 from .db import MaintenanceLog, MaintenanceTask, session
 from .i18n import _
 from .users import deleted_names
 from .water import reminder
 
-router = APIRouter(prefix="/api/maintenance", dependencies=[Depends(auth.guard())])
+router = APIRouter(prefix="/api/maintenance", dependencies=[Depends(auth.guard()), Depends(features.require("maintenance"))])
 
 
 def _ms(dt: datetime) -> int:

@@ -1,4 +1,5 @@
-import { Component, DestroyRef, effect, inject } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject } from '@angular/core';
+import { NavItem, visibleNav } from '../core/features';
 import { t, tl, I18n } from '../core/i18n';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from '../core/api';
@@ -18,7 +19,7 @@ import { UpdateStore } from '../core/updates';
           <span>{{ api.title() }}</span>
         </a>
         <ul>
-          @for (item of items; track item.path) {
+          @for (item of items(); track item.path) {
             <li [class.desktop-only]="item.desktopOnly">
               <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: item.path === '/' }">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
@@ -124,19 +125,22 @@ export class Shell {
   private destroyRef = inject(DestroyRef);
   private router = inject(Router);
 
-  items: { path: string; label: string; icon: string; desktopOnly?: boolean }[] = [
+  private allItems: NavItem[] = [
     { path: '/', label: 'nav.overview', icon: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z' },
     { path: '/verlauf', label: 'nav.history', icon: 'M3 17l5-6 4 4 8-9' },
     { path: '/steuerung', label: 'nav.control', icon: 'M5 6h14M5 12h14M5 18h14M9 4v4M15 10v4M8 16v4' },
     { path: '/zeitplaene', label: 'nav.schedules', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', desktopOnly: true },
     { path: '/strom', label: 'nav.costs', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM14.6 9.4a3.2 3.2 0 0 0-2.6-1.3c-1.8 0-3.2 1.4-3.2 3.9s1.4 3.9 3.2 3.9a3.2 3.2 0 0 0 2.6-1.3M7.8 11h5M7.8 13h5' },
-    { path: '/vorrat', label: 'nav.supplies', icon: 'M7 3h10v4H7zM6 7h12l-1 14H7zM9 12h6M9 16h6' },
-    { path: '/tagebuch', label: 'nav.journal', icon: 'M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 17a2 2 0 0 1 2-2h12M9 7h5' },
-    { path: '/wartung', label: 'nav.maintenance', icon: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4z', desktopOnly: true },
+    { path: '/vorrat', label: 'nav.supplies', feature: 'supplies', icon: 'M7 3h10v4H7zM6 7h12l-1 14H7zM9 12h6M9 16h6' },
+    { path: '/tagebuch', label: 'nav.journal', feature: 'journal', icon: 'M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 17a2 2 0 0 1 2-2h12M9 7h5' },
+    { path: '/wartung', label: 'nav.maintenance', feature: 'maintenance', icon: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7 7.3 20l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4z', desktopOnly: true },
     { path: '/protokoll', label: 'nav.log', icon: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3', desktopOnly: true },
     { path: '/wasser', label: 'nav.water', icon: 'M12 3c3.5 4.5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-11z' },
     { path: '/einstellungen', label: 'nav.settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6', desktopOnly: true },
   ];
+
+  /** Menü ohne ausgeschaltete Funktionen. Tagebuch aus, Bestand an: Der Bestand bekommt den Menüpunkt des Tagebuchs. */
+  items = computed(() => visibleNav(this.allItems, (f) => this.session.on(f)));
 
   updates = inject(UpdateStore);
 

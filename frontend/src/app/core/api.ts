@@ -211,7 +211,13 @@ export interface Me { id: number; username: string; role: Role; must_change_pass
 export interface AuthStatus {
   authenticated: boolean; user: Me | null; role: Role | null; guest_access: boolean; auth_required: boolean; title: string; version?: string;
   temp_unit?: 'C' | 'F';
+  /** Eingeschaltete Funktionen (ab 2.14.0; fehlt bei älterem Server = alles an). */
+  features?: Partial<Features>;
 }
+export type Feature = 'scenes' | 'vacation' | 'journal' | 'stock' | 'maintenance' | 'supplies' | 'export';
+export type Features = Record<Feature, boolean>;
+export const FEATURES: Feature[] = ['scenes', 'vacation', 'journal', 'stock', 'maintenance', 'supplies', 'export'];
+export const ALL_FEATURES: Features = { scenes: true, vacation: true, journal: true, stock: true, maintenance: true, supplies: true, export: true };
 export interface UserInfo { id: number; username: string; role: Role; active: boolean; must_change_password: boolean; created: number; last_login: number | null }
 export interface UserList { users: UserInfo[]; guest_access: boolean; roles: Role[]; min_password: number }
 

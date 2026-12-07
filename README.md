@@ -22,6 +22,7 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 | Protokoll | Wann war was an: Zeitleiste, Laufzeiten, Ereignisse mit Quelle (App, Zeitplan, Extern, Sicherheit, ioBroker-Log) |
 | Wasser | Messwerte eintragen und auswerten, Sollbereiche, Wasserwechsel mit Kosten, Wasserwechsel-Modus, Salzrechner (auch mit zwei Salzen) |
 | Einstellungen | Datenpunkte, Preise, Grenzwerte, Standort, Benachrichtigungen und mehr, ohne `config.yaml` zu bearbeiten |
+| Funktionen | Szenen, Urlaub, Tagebuch, Bestand, Wartung, Vorrat und CSV-Export einzeln abschaltbar (Einstellungen → Funktionen), die Daten bleiben erhalten |
 | Export | Temperatur, Wasserwerte, Wasserwechsel, Schaltprotokoll, Wartung, Strom/Kosten, Vorrat, Tagebuch und Bestand als CSV-Datei für Excel (auf den Seiten und unter Einstellungen) |
 
 ## Voraussetzungen

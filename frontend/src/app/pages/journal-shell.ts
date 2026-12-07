@@ -1,17 +1,20 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
+import { Session } from '../core/session';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { t } from '../core/i18n';
 
-/** Tagebuch mit zwei Reitern: Einträge und Bestand. */
+/** Tagebuch mit zwei Reitern: Einträge und Bestand (Reiter nur, wenn beide Funktionen eingeschaltet sind). */
 @Component({
   selector: 'app-journal-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   template: `
-    <h1>{{ tr('jr.title') }}</h1>
-    <nav class="tabs" [attr.aria-label]="tr('jr.title')">
-      <a routerLink="/tagebuch" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ tr('st.tab_entries') }}</a>
-      <a routerLink="/tagebuch/bestand" routerLinkActive="on">{{ tr('st.title') }}</a>
-    </nav>
+    <h1>{{ tr(session.on('journal') ? 'jr.title' : 'st.title') }}</h1>
+    @if (session.on('journal') && session.on('stock')) {
+      <nav class="tabs" [attr.aria-label]="tr('jr.title')">
+        <a routerLink="/tagebuch" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ tr('st.tab_entries') }}</a>
+        <a routerLink="/tagebuch/bestand" routerLinkActive="on">{{ tr('st.title') }}</a>
+      </nav>
+    }
     <router-outlet />
   `,
   styles: `
@@ -24,4 +27,5 @@ import { t } from '../core/i18n';
 })
 export class JournalShell {
   protected readonly tr = t;
+  session = inject(Session);
 }

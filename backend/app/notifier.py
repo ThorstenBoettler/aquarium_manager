@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import push
+from . import features, push
 from .config import get_config
 from .controls import get_controls
 from .failsafe import get_failsafe
@@ -161,8 +161,11 @@ class Notifier:
         from . import api_vacation as vacation
 
         try:
-            await vacation.tick()  # Tagesbericht, Zusammenfassung nach dem Urlaub
-            self.on_vacation = await asyncio.to_thread(vacation.is_active)
+            if features.on("vacation"):
+                await vacation.tick()  # Tagesbericht, Zusammenfassung nach dem Urlaub
+                self.on_vacation = await asyncio.to_thread(vacation.is_active)
+            else:
+                self.on_vacation = False
         except Exception:  # noqa: BLE001
             log.exception("Urlaubsmodus: Durchlauf fehlgeschlagen")
         if not await asyncio.to_thread(push.subscription_count):
@@ -194,7 +197,7 @@ class Notifier:
 
     async def maintenance_due(self) -> None:
         """Wartungsaufgabe überfällig: einmal sofort melden (danach nur noch in der täglichen Übersicht)."""
-        if not get_config().notifications.reminders or self.on_vacation:
+        if not get_config().notifications.reminders or self.on_vacation or not features.on("maintenance"):
             return  # im Urlaub stumm, danach gesammelt (vacation.catch_up_reminders)
         from .api_maintenance import mark_notified
 
@@ -206,7 +209,7 @@ class Notifier:
 
     async def supplies_low(self) -> None:
         """Vorrat geht zur Neige oder läuft ab: einmal melden, erneut erst bei einer Verschärfung (danach in der Übersicht)."""
-        if not get_config().notifications.supplies:
+        if not get_config().notifications.supplies or not features.on("supplies"):
             return
         from .api_supplies import describe, mark_notified
 
@@ -231,7 +234,8 @@ class Notifier:
         try:
             # Im Urlaub ruhen Wasserwechsel-, Mess- und Wartungserinnerungen; die Einkaufsliste kommt weiter
             items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"] if ncfg.reminders and not self.on_vacation else []
-            supplies = [o for o in await asyncio.to_thread(attention_items) if o["state"] != "ok"] if ncfg.supplies else []
+            supplies = ([o for o in await asyncio.to_thread(attention_items) if o["state"] != "ok"]
+                        if ncfg.supplies and features.on("supplies") else [])
         except Exception:  # noqa: BLE001
             return
         self.last_digest = today

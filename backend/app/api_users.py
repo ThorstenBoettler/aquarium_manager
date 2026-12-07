@@ -43,6 +43,7 @@ def auth_status(request: Request):
         "title": get_config().app.title,
         "version": __version__,
         "temp_unit": get_config().display.temperature_unit,  # Anzeige in °C oder °F
+        "features": get_config().features.model_dump(),  # eingeschaltete Funktionen (Menü, Kacheln, Knöpfe)
     }
 
 

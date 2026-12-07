@@ -15,7 +15,7 @@ type Filter = StockKind | 'all' | 'archive';
   selector: 'app-stock',
   imports: [RouterLink, ExportButton, JournalPhotoView, StockGroupForm],
   template: `
-    <p class="muted intro">{{ tr('st.intro') }}</p>
+    <p class="muted intro">{{ tr(session.on('journal') ? 'st.intro' : 'st.intro_nojournal') }}</p>
 
     <div class="bar">
       @if (session.canEdit() && !adding()) { <button class="btn" type="button" (click)="adding.set(true)">{{ tr('st.add_group') }}</button> }

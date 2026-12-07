@@ -6,6 +6,7 @@ import { t, tl } from '../core/i18n';
 import { PhotoCache } from '../core/journal';
 import { ANIMAL_KINDS, STOCK_KINDS, dayInput, dayMs, errText, kindLabel } from '../core/stock';
 import { JournalPhotoView } from './journal-photo';
+import { Session } from '../core/session';
 
 interface Form { name: string; scientific: string; kind: StockKind; count: string; introduced: string; tag: string; notes: string; journal: boolean }
 
@@ -48,7 +49,7 @@ interface Form { name: string; scientific: string; kind: StockKind; count: strin
           @if (pending() || photoId()) { <button type="button" class="link danger" (click)="dropPhoto()">{{ tr('jr.remove_photo') }}</button> }
         </div>
       </div>
-      @if (!group()) {
+      @if (!group() && session.on('journal')) {
         <label class="check"><input type="checkbox" name="journal" [(ngModel)]="f.journal" /> {{ tr('st.make_journal') }}</label>
       }
       @if (progress()) { <p class="muted" role="status">{{ progress() }}</p> }
@@ -105,6 +106,7 @@ export class StockGroupForm implements OnInit {
   protected readonly today = dayInput(Date.now());
   private api = inject(ApiService);
   private photos = inject(PhotoCache);
+  session = inject(Session);
   /** Leer = neue Gruppe anlegen */
   group = input<StockDetail | null>(null);
   saved = output<StockDetail>();

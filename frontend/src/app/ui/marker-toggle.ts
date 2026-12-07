@@ -6,10 +6,12 @@ import { JournalMarkers } from '../core/journal';
 @Component({
   selector: 'app-marker-toggle',
   template: `
+    @if (jm.available()) {
     <button type="button" class="mt" [class.on]="jm.show()" [attr.aria-pressed]="jm.show()" (click)="jm.toggle()" [title]="tr('jr.markers_hint')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 17a2 2 0 0 1 2-2h12M9 7h5" /></svg>
       {{ tr('jr.markers') }}
     </button>
+    }
   `,
   styles: `
     :host { display: inline-flex; }
