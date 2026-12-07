@@ -169,6 +169,9 @@ notifications:
   connection_after_min: 10  # ioBroker/InfluxDB so lange nicht erreichbar, bevor gemeldet wird
   hysteresis_c: 0.3         # Temperaturalarm endet erst, wenn der Wert so weit wieder im Bereich liegt
   reminder_time: "09:00"    # tägliche Übersicht fälliger Aufgaben
+  vacation_report_time: "19:00"     # Urlaubsmodus: täglicher Statusbericht
+  vacation_repeat_hours: 2          # Urlaubsmodus: anhaltende Alarme öfter wiederholen
+  vacation_connection_after_min: 5  # Urlaubsmodus: Verbindungsalarm schneller
   # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection, supplies (true/false)
 
 # Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins

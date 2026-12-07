@@ -3,12 +3,13 @@ import { tl } from '../core/i18n';
 import { locale, t } from '../core/i18n';
 import { ControlStore } from '../core/controls';
 import { DeviceList } from '../ui/device-list';
+import { VacationCard } from '../ui/vacation-card';
 import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 @Component({
   selector: 'app-control',
-  imports: [DeviceList, RouterLink],
+  imports: [DeviceList, RouterLink, VacationCard],
   template: `
     <h1>{{ tr('control.steuerung') }}</h1>
 
@@ -62,6 +63,8 @@ import { Session } from '../core/session';
             }
           </section>
         }
+
+        <app-vacation-card />
       </div>
       <p class="muted"><a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a> · <a routerLink="/wartung">{{ tr('nav.maintenance') }}</a> · <a routerLink="/protokoll">{{ tr('control.schaltprotokoll') }}</a> · <a routerLink="/einstellungen">{{ tr('control.einstellungen') }}</a></p>
     } @else if (!store.failed()) {

@@ -58,6 +58,7 @@ class Notifier:
         self.influx_down_since: float | None = None
         self.temp_level = 0
         self.temp_value: float | None = None
+        self.on_vacation = False  # Urlaubsmodus: schnellere Alarme, Erinnerungen ruhen
 
     # ------------------------------------------------------------ Lage ermitteln
     async def gather(self) -> tuple[dict[str, Alert], set[str]]:
@@ -69,6 +70,8 @@ class Notifier:
         lim = cfg.temperature_limits
         ncfg = cfg.notifications
         down_after = ncfg.connection_after_min * 60
+        if self.on_vacation:
+            down_after = min(down_after, ncfg.vacation_connection_after_min * 60)
         ctl = get_controls()
         now = time.time()
         out: dict[str, Alert] = {}
@@ -140,18 +143,28 @@ class Notifier:
 
     # ------------------------------------------------------------ Versand
     async def tick(self) -> None:
+        from . import api_vacation as vacation
+
+        try:
+            await vacation.tick()  # Tagesbericht, Zusammenfassung nach dem Urlaub
+            self.on_vacation = await asyncio.to_thread(vacation.is_active)
+        except Exception:  # noqa: BLE001
+            log.exception("Urlaubsmodus: Durchlauf fehlgeschlagen")
         if not await asyncio.to_thread(push.subscription_count):
             return
         cfg = get_config().notifications
+        repeat_h = min(cfg.repeat_hours, cfg.vacation_repeat_hours) if self.on_vacation else cfg.repeat_hours
         active, unknown = await self.gather()
         now = time.time()
         for key, a in active.items():
             if not getattr(cfg, a.category, False):
                 continue
             prev = self.sent.get(key)
-            if prev is None or a.level > prev.level or now - prev.at >= cfg.repeat_hours * 3600:
+            if prev is None or a.level > prev.level or now - prev.at >= repeat_h * 3600:
                 await push.send_all(a.title, a.body, tag=key, url=a.url)
                 self.sent[key] = Sent(now, a.level, a.category)
+                if self.on_vacation:
+                    await asyncio.to_thread(vacation.record_alarm, a.title, a.body)
             elif a.level < prev.level:
                 prev.level = a.level  # Entschärft (z. B. Alarm -> Warnung): nicht melden, erneute Verschärfung schon
         for key in [k for k in self.sent if k not in active and k not in unknown]:
@@ -166,8 +179,8 @@ class Notifier:
 
     async def maintenance_due(self) -> None:
         """Wartungsaufgabe überfällig: einmal sofort melden (danach nur noch in der täglichen Übersicht)."""
-        if not get_config().notifications.reminders:
-            return
+        if not get_config().notifications.reminders or self.on_vacation:
+            return  # im Urlaub stumm, danach gesammelt (vacation.catch_up_reminders)
         from .api_maintenance import mark_notified
 
         for kind, name, days in await asyncio.to_thread(mark_notified):
@@ -201,7 +214,8 @@ class Notifier:
         from .api_water import reminders as water_reminders
 
         try:
-            items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"] if ncfg.reminders else []
+            # Im Urlaub ruhen Wasserwechsel-, Mess- und Wartungserinnerungen; die Einkaufsliste kommt weiter
+            items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"] if ncfg.reminders and not self.on_vacation else []
             supplies = [o for o in await asyncio.to_thread(attention_items) if o["state"] != "ok"] if ncfg.supplies else []
         except Exception:  # noqa: BLE001
             return
