@@ -214,6 +214,11 @@ Danach `systemctl restart aquarium`. Nur Proxys eintragen, die `X-Forwarded-For`
 ## Als App installieren
 iPhone/iPad (Safari): Teilen > „Zum Home-Bildschirm“. Android (Chrome): Menü > „App installieren“. Die App startet dann ohne Browserleiste.
 
+**iPhone zeigt nur einen Buchstaben statt des Icons?** Das passiert, wenn die App vor Version 2.14.1 hinzugefügt wurde
+oder Safari noch alte Daten hat. Nach dem Update: App vom Home-Bildschirm löschen, unter Einstellungen → Apps → Safari →
+Erweitert → Websitedaten die Adresse der App (z. B. `aquarium.heim.lan` oder die IP) löschen und die App über
+„Zum Home-Bildschirm“ neu hinzufügen.
+
 ## Sprachen
 Der Knopf „DE/EN“ in der Menüleiste (auf dem Handy oben rechts) wechselt die Sprache; die Wahl wird im Browser gemerkt, beim ersten Start gilt die Browsersprache. Die App meldet sie auch dem Server, damit Fehlermeldungen, Hinweise und Push-Nachrichten dieselbe Sprache nutzen. Namen, die du selbst vergibst (Geräte, Parameter, Zeitpläne, Wartungsaufgaben), werden nicht übersetzt.
 

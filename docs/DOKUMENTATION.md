@@ -702,6 +702,18 @@ Drei Interceptor: Anmelde-Token als `Authorization`-Header (bei 401 Abmeldung), 
 ### 8.4 PWA
 `manifest.webmanifest` und Icons machen die App installierbar; `sw.js` liefert die Offline-Hülle und zeigt Push-Nachrichten an (Klick öffnet die in der Nachricht genannte Seite). Service Worker und Push funktionieren nur über HTTPS oder `localhost`.
 
+**Icons:** `frontend/public/` enthält `icon-192.png`, `icon-512.png` und `icon-maskable-512.png` (im Manifest, für Android und Desktop) sowie `apple-touch-icon.png` (180×180, 8 Bit RGB, ohne Transparenz, denn iOS ignoriert transparente Icons). iOS 27 lädt das `apple-touch-icon` zwar vom Server (im Log Status 200 für den User-Agent „NetworkingExtension … iOS/27“), zeigt bei „Zum Home-Bildschirm“ aber trotzdem nur den Anfangsbuchstaben. Deshalb steht das Icon als Data-URI (`data:image/png;base64,…`) direkt im `href` des `apple-touch-icon`-Links in `frontend/src/index.html`. Das passiert bewusst in der Quelldatei und nicht nachträglich im Build, damit Build und Service Worker dieselbe Datei sehen. Nach einer Änderung am Icon `python3 scripts/embed_apple_touch_icon.py` ausführen; `tests/test_pwa_icons.py` schlägt fehl, wenn PNG und `index.html` nicht zusammenpassen.
+
+**Manifest-Content-Type:** Der Server liefert `manifest.webmanifest` als `application/manifest+json` aus (`static_media_type` in `main.py`). Ein Reverse Proxy, der nur weiterleitet (Caddy, Nginx Proxy Manager), übernimmt den Header. Liefert ein eigener nginx die Frontend-Dateien selbst aus, im `location`-Block für das Manifest `types { } default_type application/manifest+json;` setzen, **nicht** `add_header Content-Type …` (das ergibt einen doppelten Header, und `application/octet-stream` gewinnt):
+```nginx
+location = /manifest.webmanifest {
+    types { }
+    default_type application/manifest+json;
+}
+```
+
+**Nach dem Deploy auf dem iPhone:** App vom Home-Bildschirm löschen, unter Einstellungen → Apps → Safari → Erweitert → Websitedaten die Domain löschen und die App über „Zum Home-Bildschirm“ neu hinzufügen. Sonst bleibt das alte Ersatz-Icon.
+
 ### 8.5 Aktualisierung der Daten
 Der Gerätestatus wird alle 5 Sekunden abgefragt (solange eine Seite ihn nutzt), alle übrigen Daten beim Öffnen einer Seite bzw. nach Aktionen. Der Server verhindert zusätzliche Last durch kurze Caches (Strom 20 s, Kosten 120 s) und ein Lesen höchstens im Polling-Takt.
 
