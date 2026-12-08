@@ -1,4 +1,4 @@
 """Aquarien Manager – Backend."""
 
 # Muss zu frontend/package.json und CHANGELOG.md passen (prüft tests/test_version.py)
-__version__ = "2.14.1"
+__version__ = "2.15.0"

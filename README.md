@@ -30,15 +30,19 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 - Debian-LXC (oder anderer Linux-Rechner) mit Python 3.11+ und systemd, **oder** ein Rechner mit Docker (siehe [Installation mit Docker](#installation-mit-docker))
 - InfluxDB v2 mit der Temperatur (und optional Leistung/Energie der Geräte), Token mit Lesezugriff auf diese Buckets und Lese-/Schreibzugriff auf den Bucket `aquarium`
 - ioBroker mit REST-API-Adapter (Port 8093)
-- Zum Neubauen des Frontends: Node.js 20+ (das gebaute Frontend liegt dem Paket bei)
+- Zum Bauen des Frontends: Node.js 22.22+ oder 24.15+. `deploy/deploy.sh` lädt es bei Bedarf selbst nach `/opt/aquarium/node`; im Release-Zip liegt das Frontend schon gebaut bei
 
 ## Installation
 
-1. Projektordner in den LXC kopieren und entpacken, dann als root:
+1. Repository im LXC klonen (oder das Release-Zip entpacken) und alles in einem Schritt installieren:
    ```bash
-   bash deploy/install.sh
+   git clone https://github.com/ThorstenBoettler/aquarium_manager.git ~/aquarium_manager
+   cd ~/aquarium_manager && sudo bash deploy/deploy.sh
    ```
-   Das legt den Dienst `aquarium` an (Code in `/opt/aquarium`, Konfiguration in `/etc/aquarium`, Datenbank in `/var/lib/aquarium`) und startet ihn.
+   `deploy.sh` baut das Frontend (als Eigentümer des Ordners, nicht als root), installiert das Backend über
+   `deploy/install.sh` und legt den Dienst `aquarium` an (Code in `/opt/aquarium`, Konfiguration in `/etc/aquarium`,
+   Datenbank in `/var/lib/aquarium`). Ohne passendes Node.js lädt es Node einmalig nach `/opt/aquarium/node`.
+   Optionen: `--build` (Frontend immer neu bauen), `--skip-build` (vorhandenen Build verwenden).
 2. In `/etc/aquarium/aquarium.env` den Influx-Token eintragen (`INFLUX_TOKEN`).
 3. In `/etc/aquarium/config.yaml` mindestens eintragen: Influx-URL/Org/Bucket/Measurement der Temperatur, ioBroker-URL und die Datenpunkte der Geräte.
 4. `systemctl restart aquarium`. Die App ist unter `http://<LXC-IP>:8081` erreichbar.
@@ -46,7 +50,11 @@ Eine ausführliche technische Beschreibung (Architektur, Datenbankmodelle, Modul
 
 Alles Weitere (Datenpunkte, Preise, Grenzwerte, Benachrichtigungen) lässt sich danach unter **Einstellungen** ändern.
 
-**Update:** neues Paket entpacken und `bash deploy/install.sh` erneut ausführen. Wer per `git pull` aktualisiert, muss vorher `scripts/build_frontend.sh` ausführen; `install.sh` bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank migriert die App beim Start automatisch (Alembic). Vorher sichert `install.sh` sie nach `/var/lib/aquarium/backups/`, und die App legt vor jeder Migration eine weitere Sicherung dort ab. Ab 2.3.0 lassen sich Sicherungen unter Einstellungen → Sicherung auch selbst anlegen, herunterladen und wiederherstellen, und Admins sehen in der App einen Hinweis, sobald auf GitHub ein neueres Release liegt (bei privatem Repository nur mit `AQUARIUM_GITHUB_TOKEN` in `aquarium.env`, abschaltbar mit `updates.enabled: false`).
+**Update:**
+```bash
+cd ~/aquarium_manager && git pull && sudo bash deploy/deploy.sh
+```
+`deploy.sh` baut das Frontend nur neu, wenn sich die Quellen seit dem letzten Build geändert haben, installiert das Backend, startet den Dienst neu und wartet, bis die App antwortet. Aus dem Release-Zip genauso: entpacken, `sudo bash deploy/deploy.sh` (das Frontend liegt dort schon gebaut bei). `deploy/install.sh` allein installiert nur das Backend mit dem vorhandenen Build und bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank migriert die App beim Start automatisch (Alembic). Vorher sichert `install.sh` sie nach `/var/lib/aquarium/backups/`, und die App legt vor jeder Migration eine weitere Sicherung dort ab. Ab 2.3.0 lassen sich Sicherungen unter Einstellungen → Sicherung auch selbst anlegen, herunterladen und wiederherstellen, und Admins sehen in der App einen Hinweis, sobald auf GitHub ein neueres Release liegt (bei privatem Repository nur mit `AQUARIUM_GITHUB_TOKEN` in `aquarium.env`, abschaltbar mit `updates.enabled: false`).
 
 **Ausprobieren ohne InfluxDB und ioBroker (Demo):**
 ```bash
@@ -230,7 +238,7 @@ Der Knopf „DE/EN“ in der Menüleiste (auf dem Handy oben rechts) wechselt di
 Neue Texte im Code: Frontend `tr('bereich.schluessel')` im Template bzw. `tl('…')` in TypeScript, Backend `_("Deutscher Text")`.
 
 ## Frontend neu bauen
-Nur bei Änderungen am Frontend nötig, am besten auf dem PC (Node.js 20+): `scripts/build_frontend.sh`, danach den Projektordner wieder in den LXC kopieren und `bash deploy/install.sh` ausführen.
+Erledigt `sudo bash deploy/deploy.sh` automatisch. Von Hand (Node.js 22.22+ oder 24.15+): `scripts/build_frontend.sh`, danach `sudo bash deploy/install.sh`.
 
 ## Tests
 
@@ -248,7 +256,7 @@ cd frontend && npm ci && npx ng test --watch=false
 
 Änderungen stehen in `CHANGELOG.md`. Die Versionsnummer steht in `CHANGELOG.md`, `frontend/package.json` und `backend/app/__init__.py` (ein Test prüft den Gleichstand). Ein neues Release entsteht durch einen Tag `vX.Y.Z` auf `master`: Die Action
 „Release“ führt die Tests aus, baut das Frontend und hängt `aquarium-app-vX.Y.Z.zip` (inkl. `frontend/dist`, direkt mit
-`deploy/install.sh` installierbar) an das GitHub-Release. Außerdem baut sie das Docker-Image für amd64 und arm64 und
+`deploy/deploy.sh` installierbar) an das GitHub-Release. Außerdem baut sie das Docker-Image für amd64 und arm64 und
 veröffentlicht es als `ghcr.io/thorstenboettler/aquarium_manager` mit den Tags `X.Y.Z`, `X.Y` und `latest`
 (Workflow „Docker“, der bei Pull Requests mit geänderten Docker-Dateien das Image nur probeweise baut).
 
@@ -274,7 +282,7 @@ backend/    FastAPI (tests/: pytest; app/: config, auth, controls, schedules, pu
 frontend/   Angular (src/app/: core, ui, pages, i18n; Tests: *.spec.ts)
 config/     config.example.yaml, aquarium.env.example
 docs/       DOKUMENTATION.md
-deploy/     aquarium.service, install.sh
+deploy/     aquarium.service, deploy.sh (Komplettinstallation), install.sh (Backend + Dienst)
 docker/     entrypoint.sh (Start im Container); Dockerfile und docker-compose.yml im Hauptordner
 scripts/    build_frontend.sh, reset_password.sh
 ```

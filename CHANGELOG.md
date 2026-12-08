@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.15.0]
+
+### Neu: Installation und Update in einem Schritt
+- **`deploy/deploy.sh`** erledigt alles: Frontend bauen, Backend installieren, Dienst neu starten. Update aus Git:
+  `cd ~/aquarium_manager && git pull && sudo bash deploy/deploy.sh`.
+- **Kein root im Projektordner:** Das Frontend wird als Eigentümer des Ordners gebaut (also der Benutzer, der
+  `git pull` ausführt), nicht als root. Build-Ordner, die noch root gehören, gibt das Skript zurück.
+- **Nur bauen, wenn nötig:** Sind die Frontend-Quellen seit dem letzten Build unverändert (z. B. Release-Zip), entfällt
+  der Build. `--build` erzwingt ihn, `--skip-build` überspringt ihn.
+- **Node.js wird bei Bedarf mitgebracht:** Fehlt eine passende Version (Angular braucht 22.22+ oder 24.15+), lädt das
+  Skript Node.js von nodejs.org nach `/opt/aquarium/node` (Prüfsumme wird geprüft). Das System-Node bleibt unberührt.
+- Nach dem Neustart wartet das Skript, bis die App antwortet, und zeigt Version und Adresse. Bei einem Update mit
+  gestopptem Dienst startet es ihn; bei der Erstinstallation erst, nachdem die Konfiguration ausgefüllt ist.
+- `deploy/install.sh` bleibt unverändert und wird von `deploy.sh` aufgerufen.
+
 ## [2.14.1]
 
 ### Behoben: App-Icon auf dem iPhone (iOS 27)
