@@ -427,6 +427,8 @@ export interface SettingsResponse {
   sections: Record<string, any>;
   overridden: string[];
   restart_sections: string[];
+  /** Gespeicherte Abschnitte, die ungültig sind und deshalb nicht gelten (ab 2.16.0). */
+  invalid?: { section: string; error: string }[];
   info: {
     influx_url: string; influx_org: string; app_bucket: string; iobroker_url: string; auth_mode: string; timezone: string;
     db_path: string; config_file: string; demo: boolean; supervised: boolean; version?: string;

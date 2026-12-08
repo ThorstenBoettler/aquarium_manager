@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from . import auth, costs, features, power, units
 from .config import get_config
+from .api_control import check_log_device
 from .controls import get_controls
 from .db import JournalEntry, MaintenanceTask, StockGroup, SupplyItem, SupplyLog, WaterChange, WaterParameter, session
 from .export import Table, user_label
@@ -129,6 +130,7 @@ def water_changes():
 async def switch_log(range: str = "30d", device: str | None = None):
     if range not in LOG_RANGES:
         raise HTTPException(400, _("Unbekannter Bereich. Erlaubt: {r}", r=", ".join(LOG_RANGES)))
+    device = check_log_device(device)
     now = datetime.now(timezone.utc)
     ctl = get_controls()
     try:

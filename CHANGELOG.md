@@ -2,6 +2,36 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.16.0]
+
+### Robuster im Betrieb
+- **Push-Alarme kommen zuverlässiger an:** Ist ein einzelnes Gerät nicht erreichbar oder antwortet sein Push-Dienst
+  nicht, bekommen die übrigen Geräte die Nachricht trotzdem (vorher brach der Versand beim ersten Netzwerkfehler ab).
+  Jede Zustellung hat ein Zeitlimit von 10 Sekunden. Kommt ein Alarm bei keinem Gerät an (z. B. Internet weg), gilt er
+  nicht als gesendet, und die App versucht es alle 5 Minuten erneut. Alarme gehen mit hoher Dringlichkeit raus.
+- **ioBroker weg = Zustand unbekannt:** Ist ioBroker nicht erreichbar, zeigt die App Geräte, Pumpe, Fütterung und
+  Wasserwechsel-Modus als unbekannt, statt die letzten Werte stehen zu lassen. Heizungsregelung und Zeitpläne rechnen
+  dann nicht mehr mit einem veralteten Zustand.
+- **Eine ungültige Einstellung kostet nicht mehr alle:** Passt ein in der App gespeicherter Abschnitt nicht mehr (z. B.
+  nach einem Update mit strengeren Grenzen), gilt nur dieser Abschnitt nicht. Vorher fielen alle Einstellungen aus der
+  App weg und es galt nur noch `config.yaml`. Admins sehen oben unter Einstellungen, welcher Abschnitt betroffen ist.
+- **Datenbank im WAL-Modus:** Lesen und Schreiben blockieren sich nicht mehr gegenseitig, bei kurzen Sperren wartet die
+  App bis zu 15 Sekunden statt mit „database is locked“ abzubrechen. Neben `aquarium.db` liegen jetzt
+  `aquarium.db-wal` und `aquarium.db-shm`. Bei laufendem Dienst die `.db`-Datei nicht allein kopieren, sondern
+  Einstellungen → Sicherung verwenden; Sicherungen sind weiterhin einzelne, vollständige Dateien.
+- Beim Beenden wartet die App auf ihre Hintergrundaufgaben und schließt die Datenbank sauber.
+
+### Sicherheit
+- **Push nur an bekannte Dienste:** Push-Abos werden nur noch für die Dienste von Google (Chrome, Edge, Android),
+  Mozilla, Apple und Microsoft angenommen. Vorher hätte jeder mit Zugang zur App den Server Anfragen an beliebige
+  Adressen im Heimnetz schicken lassen können.
+- **InfluxDB-Abfragen abgesichert:** Gerätename (Schaltprotokoll, CSV-Export) und Parameter (Wasserwerte) aus der
+  Adresse werden geprüft und in Flux-Abfragen maskiert, ebenso der Bucket-Name. Unbekannte Werte ergeben 404.
+
+### Schneller
+- **Komprimierung:** Der Server liefert Seiten, Skripte und API-Antworten mit gzip aus. Das Start-JavaScript schrumpft
+  von gut 400 auf knapp 130 kB, die App lädt besonders auf dem Handy spürbar schneller.
+
 ## [2.15.0]
 
 ### Neu: Installation und Update in einem Schritt

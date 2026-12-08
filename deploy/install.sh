@@ -78,6 +78,9 @@ if path != ":memory:" and Path(path).is_file():
     target = backup(path, "vor-update")
     for p in (target.parent, *target.parent.iterdir()):  # der Dienst (User aquarium) muss dort selbst sichern können
         shutil.chown(p, "aquarium", "aquarium")
+    for p in (Path(path + "-wal"), Path(path + "-shm")):  # WAL-Dateien (ab 2.16.0) gehören ebenfalls dem Dienst
+        if p.exists():
+            shutil.chown(p, "aquarium", "aquarium")
     print(f"Datenbank gesichert: {target}")
 PY
 

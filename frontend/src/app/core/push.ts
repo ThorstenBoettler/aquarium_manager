@@ -56,7 +56,8 @@ export class PushService {
       await firstValueFrom(this.api.pushSubscribe({ endpoint: sub.endpoint, keys: { p256dh: json.keys!['p256dh'], auth: json.keys!['auth'] } }));
       await this.refresh();
     } catch (e) {
-      this.error.set(tl('push.aktivieren_fehlgeschlagen') + ((e as Error).message || 'unbekannter Fehler'));
+      const detail = (e as { error?: { detail?: unknown } }).error?.detail;  // Meldung des Servers, z. B. unbekannter Push-Dienst
+      this.error.set(tl('push.aktivieren_fehlgeschlagen') + (typeof detail === 'string' ? detail : (e as Error).message || 'unbekannter Fehler'));
     } finally {
       this.busy.set(false);
     }

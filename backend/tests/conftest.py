@@ -17,6 +17,9 @@ _SINGLETONS = {"controls": "_controls", "schedules": "_scheduler", "failsafe": "
 
 
 def reset_state() -> None:
+    from app import db
+
+    db.close()  # Verbindungen der vorigen Test-Datenbank schließen, bevor der Cache geleert wird
     for name in _MODULES:
         try:
             mod = importlib.import_module(f"app.{name}")

@@ -10,6 +10,7 @@ from typing import Protocol
 
 from .config import get_config
 from .db import DEFAULT_PARAMS
+from .influx import esc
 
 MEASUREMENT = "water_values"
 HISTORY_DAYS = 1095  # so weit zurück wird nach Werten gesucht
@@ -37,7 +38,7 @@ class InfluxWaterStore:
 
     def _base(self, start: str, stop: str = "now()") -> str:
         return (
-            f'from(bucket: "{self.cfg.app_bucket}") |> range(start: {start}, stop: {stop}) '
+            f'from(bucket: "{esc(self.cfg.app_bucket)}") |> range(start: {start}, stop: {stop}) '
             f'|> filter(fn: (r) => r._measurement == "{MEASUREMENT}" and r._field == "value") '
         )
 
@@ -61,7 +62,7 @@ class InfluxWaterStore:
         return out
 
     def series(self, key: str, start: datetime, stop: datetime) -> list[tuple[int, float]]:
-        flux = (self._base(_ts(start), _ts(stop)) + f'|> filter(fn: (r) => r.parameter == "{key}") '
+        flux = (self._base(_ts(start), _ts(stop)) + f'|> filter(fn: (r) => r.parameter == "{esc(key)}") '
                 '|> keep(columns: ["_time", "_value"]) |> sort(columns: ["_time"])')
         return [(int(r.get_time().timestamp() * 1000), float(r.get_value()))
                 for t in self.client.query_api().query(flux) for r in t.records]
@@ -78,7 +79,7 @@ class InfluxWaterStore:
     def entries(self, limit: int, key: str | None) -> list[dict]:
         flux = self._base(f"-{HISTORY_DAYS}d")
         if key:
-            flux += f'|> filter(fn: (r) => r.parameter == "{key}") '
+            flux += f'|> filter(fn: (r) => r.parameter == "{esc(key)}") '
         flux += (f'|> group() |> sort(columns: ["_time"], desc: true) |> limit(n: {int(limit)}) '
                  '|> keep(columns: ["_time", "_value", "parameter"])')
         return [{"key": r["parameter"], "t": int(r.get_time().timestamp() * 1000), "value": float(r.get_value())}
@@ -88,7 +89,7 @@ class InfluxWaterStore:
         start = datetime.fromtimestamp(t_ms / 1000, timezone.utc)
         self.client.delete_api().delete(
             start, start + timedelta(milliseconds=1),
-            f'_measurement="{MEASUREMENT}" AND parameter="{key}"',
+            f'_measurement="{MEASUREMENT}" AND parameter="{esc(key)}"',
             bucket=self.cfg.app_bucket, org=self.cfg.org,
         )
 

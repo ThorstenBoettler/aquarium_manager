@@ -163,7 +163,7 @@ Ein Gerät mit der Rolle Heizstab (`heating.device`) wird nach Temperatur gescha
                             Wasserwerte, Preise)      dynamische Preise)
 ```
 
-Ein Webpush-Dienst des Browsers (FCM, Mozilla, Apple) wird nur für ausgehende Benachrichtigungen angesprochen.
+Ein Webpush-Dienst des Browsers (FCM, Mozilla, Apple, Windows) wird nur für ausgehende Benachrichtigungen angesprochen.
 
 ### 3.2 Schichten im Backend
 
@@ -182,6 +182,8 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
 4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat und die Heizungsregelung (enthält den Failsafe).
 5. Frontend-Dateien einhängen (falls ein Build vorhanden ist), sonst läuft nur die API.
+
+Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach die Datenbankverbindungen (`db.close()`).
 
 ### 3.4 Hintergrundtasks
 
@@ -207,6 +209,8 @@ Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, 
 ### 4.1 SQLite (SQLAlchemy, `db.py`)
 
 Pfad: `app.db_path` (Standard `/var/lib/aquarium/aquarium.db`). Fremdschlüssel sind aktiv (`PRAGMA foreign_keys=ON`), abhängige Zeilen werden per `ON DELETE CASCADE` gelöscht.
+
+Ab 2.16.0 läuft die Datei im **WAL-Modus** (`PRAGMA journal_mode=WAL`, Wartezeit bei Sperren 15 s, `db.BUSY_TIMEOUT_S`): Lesen und Schreiben blockieren sich nicht gegenseitig. Daneben liegen `aquarium.db-wal` und `aquarium.db-shm`; bei laufendem Dienst ist die `.db`-Datei allein nicht vollständig. Sicherungen entstehen deshalb immer über die SQLite-Backup-API und werden danach auf `journal_mode=DELETE` gestellt (`migrate.standalone`), sind also eine einzelne, eigenständige Datei. Hochgeladene oder vorhandene Sicherungen öffnet `backup.py` nur lesend (`immutable=1`), damit dort keine `-wal`/`-shm`-Dateien entstehen.
 
 ```
 schedules 1──n schedule_slots          pump_profiles 1──n pump_steps
@@ -348,7 +352,7 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 
 ### 5.1 Schichten
 1. **`config.yaml`** (Pfad über `AQUARIUM_CONFIG`, im Betrieb `/etc/aquarium/config.yaml`): Grundkonfiguration, wird mit Pydantic-Modellen (`Config` in `config.py`) validiert.
-2. **Überschreibungen** aus der Einstellungsseite (`config_overrides`): ersetzen je **Abschnitt** den Wert aus der Datei. „Auf config.yaml zurücksetzen“ löscht die Überschreibung. Ungültige gespeicherte Werte werden beim Start ignoriert und protokolliert.
+2. **Überschreibungen** aus der Einstellungsseite (`config_overrides`): ersetzen je **Abschnitt** den Wert aus der Datei. „Auf config.yaml zurücksetzen“ löscht die Überschreibung. Ist ein gespeicherter Abschnitt ungültig (z. B. nach einem Update mit strengeren Grenzen), gilt nur dieser nicht, die übrigen bleiben wirksam (`config.valid_overrides`, ab 2.16.0; vorher fielen alle Überschreibungen weg). Der Fehler steht im Log, und Admins sehen ihn oben auf der Einstellungsseite (`GET /api/settings` → `invalid`), bis der Abschnitt neu gespeichert oder zurückgesetzt ist.
 3. **Umgebungsvariablen** (`aquarium.env`) für Geheimnisse, nie in der Datenbank:
 
 | Variable | Bedeutung |
@@ -425,18 +429,19 @@ Die kommentierte Vorlage mit allen Feldern ist `config/config.example.yaml`.
 ## 6. Backend-Module
 
 ### 6.1 `main.py` – Einstieg
-Erzeugt die FastAPI-App, verwaltet den Lebenszyklus (siehe 3.3) und enthält die Middleware für die Sprache, die öffentlichen Routen (`/api/auth/*`, `/api/health`), `GET /api/dashboard` und `GET /api/temperature/history`. Alle übrigen Router sind eingebunden. Das Frontend wird über eine Catch-all-Route ausgeliefert: Dateien mit Hash im Namen (`-XXXXXXXX.js/css`) bekommen `immutable`-Caching, alles andere `no-cache`; unbekannte Pfade fallen auf `index.html` zurück (SPA-Routing). Pfade unter `/api/` liefern 404.
+Erzeugt die FastAPI-App, verwaltet den Lebenszyklus (siehe 3.3) und enthält die Middleware für Komprimierung (gzip für Antworten ab 1 KB, wenn der Browser es anbietet; das Start-JavaScript schrumpft so von gut 400 auf knapp 130 kB) und Sprache, die öffentlichen Routen (`/api/auth/*`, `/api/health`), `GET /api/dashboard` und `GET /api/temperature/history`. Alle übrigen Router sind eingebunden. Das Frontend wird über eine Catch-all-Route ausgeliefert: Dateien mit Hash im Namen (`-XXXXXXXX.js/css`) bekommen `immutable`-Caching, alles andere `no-cache`; unbekannte Pfade fallen auf `index.html` zurück (SPA-Routing). Pfade unter `/api/` liefern 404.
 
 ### 6.2 `temperature.py` – Temperatur
 Schnittstelle `Provider` mit `last()`, `mean()`, `stats()` und `series()`. `InfluxProvider` baut Flux-Abfragen aus der `SeriesCfg`; `series()` nutzt `aggregateWindow(mean)`. `DemoProvider` erzeugt einen Tagesgang mit Heizzyklen. Der Trend im Dashboard ist die Differenz des Mittels der letzten 15 Minuten zum Mittel von vor 60–80 Minuten (≥ 0,1 °C = steigend, ≤ −0,1 °C = fallend).
 
 ### 6.3 `iobroker.py` – ioBroker-Zugriff
-`IoBroker` spricht die REST-API: Lesen über `GET /v1/state/<id>` (alle IDs parallel), Schreiben über `PATCH` mit `{"val": …, "ack": false}`, bei 404/405 Rückfall auf `GET …?value=…`. State-IDs werden vollständig URL-kodiert (wichtig für `#` bei Shelly). Nicht erreichbare IDs liefern `None`; erreichbar gilt die Verbindung, sobald mindestens eine ID antwortet. `DemoIoBroker` simuliert Geräte, Pumpe, Fütterung (10 Minuten) und Wasserwechsel im Speicher.
+`IoBroker` spricht die REST-API: Lesen über `GET /v1/state/<id>` (alle IDs parallel), Schreiben über `PATCH` mit `{"val": …, "ack": false}`, bei 404/405 Rückfall auf `GET …?value=…`. State-IDs werden vollständig URL-kodiert (wichtig für `#` bei Shelly). Nicht erreichbare oder unlesbare IDs liefern `None`; erreichbar gilt die Verbindung, sobald mindestens eine ID antwortet. `DemoIoBroker` simuliert Geräte, Pumpe, Fütterung (10 Minuten) und Wasserwechsel im Speicher.
 
 ### 6.4 `controls.py` – Gerätesteuerung und Protokollierung
 Zentrale Klasse `Controls` (Singleton über `get_controls()`):
 
 - **Polling** (`refresh`): liest alle konfigurierten Datenpunkte, aktualisiert Zustand von Geräten, Pumpe, Fütterung, Wasserwechsel-Modus und Preisen und erkennt Zustandswechsel. Ein Lock verhindert parallele Abfragen; `ensure_fresh()` liest bei Bedarf nach.
+- **ioBroker nicht erreichbar:** Antwortet keine ID, setzt `refresh` alle Zustände (Geräte, Pumpe, Fütterung, Wasserwechsel-Modus) auf unbekannt (`None`), statt die letzten Werte stehen zu lassen (ab 2.16.0). Zeitpläne lassen solche Geräte aus, die Heizungsregelung zeigt „unbekannt“ und rechnet nicht mit einem veralteten Zustand.
 - **Herkunft eines Wechsels:** Vor jedem Befehl merkt sich die App (`_actions`) Zeit, Quelle und Zielzustand. Taucht innerhalb von 30 s (`ACTION_WINDOW_S`) der passende Wechsel auf, gilt die Quelle des Befehls (`app`, `zeitplan`, `failsafe`), sonst `extern`. Beim ersten Durchlauf wird der Zustand mit dem letzten protokollierten verglichen; Abweichungen werden als `unbekannt` eingetragen, außer das Gerät hat einen ioBroker-Log (`state`), den `statelog` mit echter Zeit nachträgt.
 - **Schalten** (`set_device`): lehnt „An“ für das gesperrte Gerät ab, solange das Failsafe ausgelöst hat (`Blocked`, HTTP 409). Danach 0,8 s warten und neu lesen.
 - **Pumpe** (`set_speed`): begrenzt auf `speed_min`/`speed_max`. Eine von außen veränderte Drehzahl (mehr als 1 % Abweichung, kein eigener Befehl, keine laufende Fütterung/Wasserwechsel) wird dem Pumpenplan gemeldet.
@@ -526,7 +531,7 @@ Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederh
 
 **Tägliche Übersicht (`digest`):** einmal täglich ab `reminder_time` (lokal) eine Sammelmeldung aller nicht-„ok“-Aufgaben.
 
-**Push (`push.py`):** Web Push mit VAPID. Das Schlüsselpaar wird beim ersten Bedarf erzeugt und in `settings` abgelegt. Als Absender dient `notifications.contact` (E-Mail oder https-Adresse). `send_all()` sendet an alle Abonnements (TTL 1 Stunde) und entfernt ungültige.
+**Push (`push.py`):** Web Push mit VAPID. Das Schlüsselpaar wird beim ersten Bedarf erzeugt und in `settings` abgelegt. Als Absender dient `notifications.contact` (E-Mail oder https-Adresse). `send_all()` sendet an alle Abonnements (TTL 1 Stunde, Zeitlimit 10 s je Abonnement) und entfernt ungültige; ein Fehler bei einem Abonnement (Netz, Zeitüberschreitung) hält die übrigen nicht auf. Rückgabe ist die Zahl der Zustellungen. Alarme gehen mit `Urgency: high`. Erreicht ein Alarm kein Gerät, merkt sich der Notifier ihn nicht als gesendet und versucht es nach 5 Minuten erneut (`RETRY_S`). `/push/subscribe` nimmt nur https-Adressen bekannter Push-Dienste an (`push.PUSH_HOSTS`: FCM, Mozilla, Apple, Windows), sonst 422.
 
 ### 6.13 `api_maintenance.py` – Wartung
 Zustand je Aufgabe über die Fälligkeitslogik von 6.11. Mit Voralarm gilt *bald fällig* ab `pre_alert_days` Tagen vor der Fälligkeit (statt der 15-%-Regel), *überfällig* nach Ablauf. Beim Anlegen kann der Zeitpunkt der letzten Erledigung angegeben werden. `reminder_items()` liefert die Aufgaben in der gleichen Form wie die Messwert-Erinnerungen (Art `maintenance`), damit Übersicht, Menü-Badge und Push einheitlich arbeiten.
@@ -627,7 +632,7 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 | Methode | Pfad | Zweck |
 |---|---|---|
 | GET | `/push/config` | öffentlicher VAPID-Schlüssel, Zahl der Abonnements, ob dieses Gerät abonniert hat, ob eine Kontaktadresse gesetzt ist |
-| POST | `/push/subscribe` | Abonnement speichern |
+| POST | `/push/subscribe` | Abonnement speichern (nur bekannte Push-Dienste, sonst 422) |
 | POST | `/push/unsubscribe` | Abonnement entfernen |
 | POST | `/push/test` | Testnachricht senden |
 
@@ -646,7 +651,7 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 ### Einstellungen und System
 | Methode | Pfad | Zweck |
 |---|---|---|
-| GET | `/settings` | alle Abschnitte, überschriebene Abschnitte, Abschnitte mit Neustart, Systeminfos |
+| GET | `/settings` | alle Abschnitte, überschriebene Abschnitte, ungültige gespeicherte Abschnitte (`invalid`), Abschnitte mit Neustart, Systeminfos |
 | PUT | `/settings/{section}` | Abschnitt speichern (`{value}`); Antwort enthält `restart_required` |
 | DELETE | `/settings/{section}` | auf `config.yaml` zurücksetzen |
 | POST | `/settings/test-state` | ioBroker-Datenpunkt lesen |
@@ -737,7 +742,8 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 - **Anmeldung (`auth.py`, `users.py`):** Benutzerkonten mit Passwort (mind. 8 Zeichen). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz); Vergleich mit `hmac.compare_digest`, bei unbekanntem Namen wird ein Pseudo-Hash geprüft (gleiche Antwortzeit). Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage), signiert mit einem Schlüssel aus `AQUARIUM_SECRET_KEY`: ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Ein Token gilt nur für ein aktives, nicht gelöschtes Konto. **Rollen** prüft `auth.guard` als Router-Abhängigkeit: GET braucht die Lese-, alles andere die Schreibrolle des Routers, einzelne Endpunkte weichen per `@auth.min_role` ab. So ist jeder neue schreibende Endpunkt automatisch mindestens auf User beschränkt; `tests/test_users.py` prüft jede Route für jede Rolle. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
 - **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Gezählt wird je Geräte-IP (`auth.client_key`): Normalerweise ist das die IP der Verbindung. Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, liest die App `X-Forwarded-For` von rechts und nimmt den ersten Eintrag, der kein vertrauenswürdiger Proxy ist; weiter links stehende (vom Gerät fälschbare) Einträge werden nie verwendet. Ein Proxy im selben LXC auf `127.0.0.1` braucht keinen Eintrag, weil uvicorn `X-Forwarded-For` von localhost schon selbst auswertet (Standard `--forwarded-allow-ips 127.0.0.1`).
 - **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
-- **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`_esc`).
+- **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`influx.esc`, auch Bucket, Gerät und Parameter). Gerätenamen und Parameter-Schlüssel aus der URL prüft der Server vorher gegen die Konfiguration bzw. das Muster `[a-z0-9_]` (sonst 404).
+- **Push:** Abonnements nur zu bekannten Push-Diensten über https, damit der Server keine beliebigen Adressen im Netz anspricht.
 - **Statische Dateien:** Pfade werden aufgelöst und müssen innerhalb des Frontend-Ordners liegen.
 - **Dienst:** läuft als eigener Benutzer `aquarium` (siehe `deploy/aquarium.service`).
 

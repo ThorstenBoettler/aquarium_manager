@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import logging
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
@@ -13,6 +14,11 @@ from .db import PushSubscription, Setting, session
 
 log = logging.getLogger("aquarium.push")
 _keys: tuple[str, str] | None = None
+SEND_TIMEOUT_S = 10  # je Abo; ohne Timeout könnte ein hängender Push-Dienst die Benachrichtigungen blockieren
+# Push-Dienste der Browser (Chrome/Edge/Opera/Samsung: Google bzw. Microsoft, Firefox: Mozilla, Safari: Apple).
+# Abo-Adressen anderer Server werden abgelehnt: der Server schickt dorthin bei jedem Alarm eine Anfrage.
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "push.apple.com",
+              "notify.windows.com")
 
 
 def get_vapid() -> tuple[str, str]:
@@ -38,6 +44,26 @@ def get_vapid() -> tuple[str, str]:
     return _keys
 
 
+def endpoint_allowed(endpoint: str) -> bool:
+    """Nur https-Adressen der bekannten Push-Dienste (Host gleich oder Unterdomain eines Eintrags in PUSH_HOSTS)."""
+    try:
+        url = urlsplit(endpoint.strip())
+        port = url.port
+    except ValueError:
+        return False
+    host = (url.hostname or "").lower().rstrip(".")
+    if url.scheme != "https" or port not in (None, 443) or url.username or url.password:
+        return False
+    return any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+
+
+def _host(endpoint: str) -> str:
+    try:
+        return urlsplit(endpoint).hostname or "?"
+    except ValueError:
+        return "?"
+
+
 def _select(endpoint: str | None = None, user_id: int | None = None):  # noqa: ANN202
     stmt = select(PushSubscription)
     if endpoint is not None:
@@ -52,33 +78,39 @@ def subscription_count(endpoint: str | None = None, user_id: int | None = None) 
         return len(list(s.scalars(_select(endpoint, user_id))))
 
 
-def _send_one(sub: dict, payload: str) -> int | None:
-    """Sendet eine Nachricht. Gibt den HTTP-Status bei Fehlern zurück (404/410 = Abo ungültig), sonst None."""
+def _send_one(sub: dict, payload: str, urgency: str = "normal") -> int | None:
+    """Sendet eine Nachricht. Gibt None bei Erfolg zurück, sonst den HTTP-Status (404/410 = Abo ungültig) bzw. 0 bei
+    Netzwerkfehlern. Wirft nie: ein nicht erreichbarer Push-Dienst darf die übrigen Abos nicht aufhalten."""
     from py_vapid import Vapid01
     from pywebpush import WebPushException, webpush
 
-    pem, _ = get_vapid()
     try:
+        pem, _ = get_vapid()
         webpush(subscription_info=sub, data=payload, vapid_private_key=Vapid01.from_pem(pem.encode()),
-                vapid_claims={"sub": get_config().notifications.contact}, ttl=3600)
+                vapid_claims={"sub": get_config().notifications.contact}, ttl=3600, timeout=SEND_TIMEOUT_S,
+                headers={"Urgency": urgency})
         return None
     except WebPushException as e:
         status = getattr(e.response, "status_code", None)
-        log.warning("Push fehlgeschlagen (%s): %s", status, e)
+        log.warning("Push an %s fehlgeschlagen (%s): %s", _host(sub["endpoint"]), status, e)
         return status or 0
+    except Exception as e:  # noqa: BLE001 - Netzwerkfehler, Timeout, kaputtes Abo
+        log.warning("Push an %s fehlgeschlagen: %s: %s", _host(sub["endpoint"]), type(e).__name__, e)
+        return 0
 
 
 async def send_all(title: str, body: str, tag: str = "aquarium", url: str = "/", endpoint: str | None = None,
-                   user_id: int | None = None) -> int:
+                   user_id: int | None = None, urgency: str = "normal") -> int:
     """Sendet an alle Abonnements (oder nur an `endpoint` bzw. die Geräte von `user_id`). Ungültige Abonnements werden
-    entfernt. Gibt die Zahl erfolgreicher Zustellungen zurück."""
+    entfernt. Gibt die Zahl erfolgreicher Zustellungen zurück. `urgency` = "high" für Alarme (Handys stellen sie dann
+    auch im Energiesparmodus sofort zu)."""
     with session() as s:
         subs = [(x.id, {"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}})
                 for x in s.scalars(_select(endpoint, user_id))]
     payload = json.dumps({"title": title, "body": body, "tag": tag, "url": url})
     ok, dead = 0, []
     for sid, sub in subs:
-        status = await asyncio.to_thread(_send_one, sub, payload)
+        status = await asyncio.to_thread(_send_one, sub, payload, urgency)
         if status is None:
             ok += 1
         elif status in (404, 410):

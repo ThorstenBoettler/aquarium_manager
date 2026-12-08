@@ -417,6 +417,9 @@ def _apply_defaults(s: Session) -> None:
         s.add(Setting(key="water_defaults_version", value=DEFAULTS_VERSION))
 
 
+BUSY_TIMEOUT_S = 15
+
+
 @lru_cache
 def _factory() -> sessionmaker[Session]:
     path = get_config().app.db_path
@@ -424,16 +427,34 @@ def _factory() -> sessionmaker[Session]:
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     else:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+        # timeout: so lange (s) auf eine Sperre warten, bevor „database is locked“ kommt
+        engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_S})
 
     @event.listens_for(engine, "connect")
     def _fk(dbapi_conn, _):  # noqa: ANN001
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
+        if path != ":memory:":
+            # WAL: Lesen blockiert Schreiben nicht und umgekehrt (z. B. Foto-Upload während der Hintergrundtakte).
+            # Neben der Datenbank liegen dann zusätzlich -wal und -shm; Sicherungen bleiben einzelne Dateien.
+            dbapi_conn.execute("PRAGMA journal_mode=WAL")
 
     from .migrate import upgrade
 
     upgrade(engine, path)
     return sessionmaker(engine, expire_on_commit=False)
+
+
+def close() -> None:
+    """Offene Verbindungen schließen (beim Beenden der App). SQLite übernimmt dabei den Inhalt der -wal-Datei in die
+    Datenbank, die danach wieder für sich allein vollständig ist."""
+    if not _factory.cache_info().currsize:
+        return
+    engine = _factory().kw["bind"]
+    # Nur bei einer Datei: dispose() schließt dort nur freie Verbindungen, eine gerade benutzte (z. B. ein noch laufender
+    # Hintergrund-Thread aus asyncio.to_thread) bleibt unberührt. Bei :memory: teilen sich alle Threads EINE Verbindung
+    # (StaticPool); sie während einer Abfrage zu schließen lässt SQLite abstürzen, und zu sichern gibt es dort nichts.
+    if not isinstance(engine.pool, StaticPool):
+        engine.dispose()
 
 
 @contextmanager
