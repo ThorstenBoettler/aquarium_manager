@@ -755,7 +755,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 
 | Komponente | Demo-Variante |
 |---|---|
-| Datenbank | SQLite im Speicher (`:memory:`), Beispiel-Zeitplan „Täglich“ und Wasserwechsel der letzten Monate |
+| Datenbank | `db_path: ":memory:"`: Wegwerf-Datei im Temp-Ordner (beim Beenden gelöscht; eine echte In-Memory-Datenbank vertrüge keine gleichzeitigen Zugriffe aus mehreren Threads), Beispiel-Zeitplan „Täglich“ und Wasserwechsel der letzten Monate |
 | Temperatur | `DemoProvider` (Tagesgang und Heizzyklen) |
 | ioBroker | `DemoIoBroker` (Geräte `heater`, `filter`, `light`, `uvc`, Pumpe, Fütterung, Wasserwechsel) |
 | Schaltprotokoll | `MemoryEventStore` mit einer simulierten Woche |

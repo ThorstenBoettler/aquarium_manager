@@ -20,6 +20,7 @@ def reset_state() -> None:
     from app import db
 
     db.close()  # Verbindungen der vorigen Test-Datenbank schließen, bevor der Cache geleert wird
+    db._remove_temp()  # und ihre Wegwerf-Datei (db_path :memory:) löschen
     for name in _MODULES:
         try:
             mod = importlib.import_module(f"app.{name}")

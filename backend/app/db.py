@@ -1,8 +1,11 @@
 """SQLite (SQLAlchemy): Zeitpläne. Später: Wasserwerte-Definitionen, Wasserwechsel, Erinnerungen."""
 from __future__ import annotations
 
+import atexit
 import json
 import logging
+import shutil
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -10,7 +13,6 @@ from pathlib import Path
 
 from sqlalchemy import ForeignKey, LargeBinary, String, Text, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from .config import get_config
 
@@ -418,25 +420,43 @@ def _apply_defaults(s: Session) -> None:
 
 
 BUSY_TIMEOUT_S = 15
+_temp_dirs: list[str] = []
+
+
+def _temp_file() -> str:
+    """Datei für `db_path: ":memory:"` (Demo-Modus, Tests), wird beim Beenden gelöscht.
+
+    Eine echte In-Memory-Datenbank müssten sich alle Threads über EINE Verbindung teilen. Greifen zwei gleichzeitig
+    darauf zu (Anfrage im Threadpool, Hintergrundtakt per asyncio.to_thread), wirft sqlite3 InterfaceError oder stürzt
+    ab. Mit einer Datei hat jeder Thread seine eigene Verbindung, und SQLite regelt den gleichzeitigen Zugriff."""
+    d = tempfile.mkdtemp(prefix="aquarium-demo-")
+    _temp_dirs.append(d)
+    return str(Path(d) / "aquarium.db")
+
+
+@atexit.register
+def _remove_temp() -> None:
+    while _temp_dirs:
+        shutil.rmtree(_temp_dirs.pop(), ignore_errors=True)
 
 
 @lru_cache
 def _factory() -> sessionmaker[Session]:
     path = get_config().app.db_path
-    if path == ":memory:":
-        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    else:
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-        # timeout: so lange (s) auf eine Sperre warten, bevor „database is locked“ kommt
-        engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_S})
+    temp = path == ":memory:"
+    file = _temp_file() if temp else path
+    Path(file).parent.mkdir(parents=True, exist_ok=True)
+    # timeout: so lange (s) auf eine Sperre warten, bevor „database is locked“ kommt
+    engine = create_engine(f"sqlite:///{file}", connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_S})
 
     @event.listens_for(engine, "connect")
     def _fk(dbapi_conn, _):  # noqa: ANN001
         dbapi_conn.execute("PRAGMA foreign_keys=ON")
-        if path != ":memory:":
-            # WAL: Lesen blockiert Schreiben nicht und umgekehrt (z. B. Foto-Upload während der Hintergrundtakte).
-            # Neben der Datenbank liegen dann zusätzlich -wal und -shm; Sicherungen bleiben einzelne Dateien.
-            dbapi_conn.execute("PRAGMA journal_mode=WAL")
+        # WAL: Lesen blockiert Schreiben nicht und umgekehrt (z. B. Foto-Upload während der Hintergrundtakte).
+        # Neben der Datenbank liegen dann zusätzlich -wal und -shm; Sicherungen bleiben einzelne Dateien.
+        dbapi_conn.execute("PRAGMA journal_mode=WAL")
+        if temp:
+            dbapi_conn.execute("PRAGMA synchronous=OFF")  # Wegwerf-Datenbank: kein Warten auf die Platte
 
     from .migrate import upgrade
 
@@ -447,14 +467,10 @@ def _factory() -> sessionmaker[Session]:
 def close() -> None:
     """Offene Verbindungen schließen (beim Beenden der App). SQLite übernimmt dabei den Inhalt der -wal-Datei in die
     Datenbank, die danach wieder für sich allein vollständig ist."""
-    if not _factory.cache_info().currsize:
-        return
-    engine = _factory().kw["bind"]
-    # Nur bei einer Datei: dispose() schließt dort nur freie Verbindungen, eine gerade benutzte (z. B. ein noch laufender
-    # Hintergrund-Thread aus asyncio.to_thread) bleibt unberührt. Bei :memory: teilen sich alle Threads EINE Verbindung
-    # (StaticPool); sie während einer Abfrage zu schließen lässt SQLite abstürzen, und zu sichern gibt es dort nichts.
-    if not isinstance(engine.pool, StaticPool):
-        engine.dispose()
+    # dispose() schließt nur freie Verbindungen; eine gerade benutzte (z. B. ein noch laufender Hintergrund-Thread aus
+    # asyncio.to_thread) bleibt unberührt und wird beim Zurückgeben geschlossen.
+    if _factory.cache_info().currsize:
+        _factory().kw["bind"].dispose()
 
 
 @contextmanager
