@@ -30,8 +30,12 @@ def ensure_bucket() -> None:
         pass
 
 
-def _esc(v: str) -> str:
+def esc(v: str) -> str:
+    """Wert für eine Zeichenkette in einer Flux-Abfrage maskieren (Backslash und Anführungszeichen)."""
     return v.replace("\\", "\\\\").replace('"', '\\"')
+
+
+_esc = esc
 
 
 def meter_flux(m, start: str, stop: str) -> str:  # noqa: ANN001

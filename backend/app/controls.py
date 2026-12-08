@@ -85,6 +85,7 @@ class Controls:
             self.io_ok = reachable
             self.updated = time.time()
             if not reachable:
+                self._mark_unknown()
                 return
             get = lambda name: states.get(ids.get(name, ""))  # noqa: E731
 
@@ -123,6 +124,16 @@ class Controls:
                 if st is not None:
                     await get_prices().update(kind, st.get("val"))
             await self._detect_changes(known)
+
+    def _mark_unknown(self) -> None:
+        """ioBroker nicht erreichbar: Zustände sind unbekannt. Die alten Werte stehen zu lassen hieße, dass Regelung,
+        Zeitpläne und Anzeige mit veralteten Zuständen weiterarbeiten (z. B. „Heizstab läuft seit Stunden“)."""
+        for key in self.cfg.devices:
+            self.on[key] = None
+        self.pump_speed = None
+        self._pump_prev = None
+        self.feed_active, self.feed_remaining = None, None
+        self.wc_active = None
 
     async def _detect_changes(self, known: dict[str, bool]) -> None:
         if not self._seeded:

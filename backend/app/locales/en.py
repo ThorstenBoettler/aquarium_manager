@@ -362,4 +362,6 @@ MESSAGES = {
     "Szene": "Scene",
     "Regelung": "Control",
     "Diese Funktion ist ausgeschaltet.": "This feature is turned off.",
+    # Robustheit (2.16.0)
+    "Unbekannter Push-Dienst. Benachrichtigungen funktionieren mit Chrome, Edge, Firefox und Safari.": "Unknown push service. Notifications work with Chrome, Edge, Firefox and Safari.",
 }

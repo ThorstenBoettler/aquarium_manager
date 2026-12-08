@@ -301,6 +301,9 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
       }
 
     @if (data(); as d) {
+      @if (d.invalid?.length) {
+        <p class="warnbox" role="alert">{{ tr('settings.ungueltig', { list: invalidText(d.invalid!) }) }}</p>
+      }
       <!-- ------------------------------------------------------ Funktionen -->
       <section class="card">
         <button type="button" class="head" (click)="toggle('features')" [attr.aria-expanded]="open() === 'features'"><h2>{{ tr('feat.title') }}</h2>
@@ -734,6 +737,8 @@ export class SettingsPage implements OnInit {
   readonly featureList = FEATURES;
   feat: Features = { ...ALL_FEATURES };
   featuresOn() { return FEATURES.filter((f) => this.session.on(f)).length; }
+
+  invalidText(items: { section: string; error: string }[]) { return items.map((i) => `${i.section} (${i.error})`).join('; '); }
 
   ngOnInit() {
     // Konfiguration nur für Admins; alle anderen sehen Konto, Benachrichtigungen dieses Geräts und ihre Geräte

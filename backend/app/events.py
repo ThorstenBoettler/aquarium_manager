@@ -66,8 +66,10 @@ class InfluxEventStore:
         await asyncio.to_thread(self._write, ev)
 
     def _flux_base(self, start: str, stop: str) -> str:
+        from .influx import esc
+
         return (
-            f'from(bucket: "{self.cfg.app_bucket}") |> range(start: {start}, stop: {stop}) '
+            f'from(bucket: "{esc(self.cfg.app_bucket)}") |> range(start: {start}, stop: {stop}) '
             f'|> filter(fn: (r) => r._measurement == "{MEASUREMENT}" and r._field == "on") '
         )
 
@@ -83,11 +85,18 @@ class InfluxEventStore:
     async def states_before(self, when: datetime) -> dict[str, bool]:
         return await asyncio.to_thread(self._states_before, when)
 
+    def query_flux(self, start: str, stop: str, device: str | None) -> str:
+        """Abfrage der Ereignisse; `device` wird maskiert (kommt aus der Anfrage, siehe api_control.log_events)."""
+        from .influx import esc
+
+        flux = self._flux_base(start, stop)
+        if device:
+            flux += f'|> filter(fn: (r) => r.device == "{esc(device)}") '
+        return flux
+
     def _query(self, start: datetime, stop: datetime, device: str | None) -> list[Event]:
         fmt = lambda d: d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
-        flux = self._flux_base(fmt(start), fmt(stop))
-        if device:
-            flux += f'|> filter(fn: (r) => r.device == "{device}") '
+        flux = self.query_flux(fmt(start), fmt(stop), device)
         flux += '|> keep(columns: ["_time", "_value", "device", "source", "user", "scene"]) |> sort(columns: ["_time"])'
         out: list[Event] = []
         for table in self.client.query_api().query(flux):

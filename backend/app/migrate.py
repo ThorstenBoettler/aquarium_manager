@@ -46,6 +46,12 @@ def current_revision(engine: Engine) -> str | None:
         return MigrationContext.configure(conn).get_current_revision()
 
 
+def standalone(con: sqlite3.Connection) -> None:
+    """Kopie einer Datenbank im WAL-Modus auf das klassische Journal umstellen: Die Sicherung ist dann eine einzelne,
+    in sich vollständige Datei (ohne -wal/-shm daneben), die sich überall öffnen und herunterladen lässt."""
+    con.execute("PRAGMA journal_mode=DELETE")
+
+
 def backup(path: str | Path, reason: str = "vor-migration", keep: int = KEEP_BACKUPS) -> Path:
     """Konsistente Kopie per SQLite-Backup-API (auch bei laufender App sicher). Ältere Sicherungen derselben Art
     werden auf `keep` begrenzt."""
@@ -58,9 +64,10 @@ def backup(path: str | Path, reason: str = "vor-migration", keep: int = KEEP_BAC
     while target.exists():  # zwei Sicherungen in derselben Sekunde
         n += 1
         target = folder / f"{src.stem}-{reason}-{stamp:%Y%m%d-%H%M%S}-{n}{src.suffix}"
-    s, t = sqlite3.connect(src), sqlite3.connect(target)
+    s, t = sqlite3.connect(src, timeout=30), sqlite3.connect(target)
     try:
         s.backup(t)
+        standalone(t)
     finally:
         t.close()
         s.close()

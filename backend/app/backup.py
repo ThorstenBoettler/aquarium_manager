@@ -112,7 +112,8 @@ def inspect_file(path: Path) -> str | None:
         if f.read(16) != b"SQLite format 3\x00":
             raise BackupError(_("Die Datei ist keine SQLite-Datenbank."))
     try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # immutable: Datei nur lesen, ohne Sperren und ohne -wal/-shm daneben anzulegen (auch bei einer Kopie im WAL-Modus)
+        con = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
         try:
             ok = con.execute("PRAGMA quick_check").fetchone()
             tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -141,9 +142,10 @@ def _migrated_copy(source: Path) -> Path:
     """Kopie der Sicherung im Sicherungsordner, auf den Datenbankstand dieser Version gebracht."""
     tmp = folder() / ".wiederherstellung.tmp"
     tmp.unlink(missing_ok=True)
-    s, t = sqlite3.connect(f"file:{source}?mode=ro", uri=True), sqlite3.connect(tmp)
+    s, t = sqlite3.connect(f"file:{source}?mode=ro&immutable=1", uri=True), sqlite3.connect(tmp)
     try:
         s.backup(t)
+        migrate.standalone(t)
     finally:
         t.close()
         s.close()

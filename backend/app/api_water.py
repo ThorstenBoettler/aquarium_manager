@@ -174,8 +174,19 @@ async def add_values(body: ValuesIn):
     return {"saved": len(body.values), "t": int(when.timestamp() * 1000)}
 
 
+KEY_RE = re.compile(r"^[a-z0-9_]{1,60}$")  # Form der Parameter-Schlüssel (siehe _slug)
+
+
+def _check_key(key: str | None) -> str | None:
+    """Schlüssel aus der Anfrage, bevor er in eine InfluxDB-Abfrage geht."""
+    if key is not None and not KEY_RE.match(key):
+        raise HTTPException(404, _("Parameter nicht gefunden"))
+    return key
+
+
 @router.put("/values/{key}/{t}")
 async def edit_value(key: str, t: int, body: ValueEdit):
+    _check_key(key)
     when = _check_time(body.t or t)
     store = get_store()
     await _store(store.delete, key, t)
@@ -185,7 +196,7 @@ async def edit_value(key: str, t: int, body: ValueEdit):
 
 @router.delete("/values/{key}/{t}", status_code=204)
 async def delete_value(key: str, t: int):
-    await _store(get_store().delete, key, t)
+    await _store(get_store().delete, _check_key(key), t)
 
 
 @router.get("/values/{key}")
@@ -208,7 +219,7 @@ async def values(key: str, range: str = "90d"):
 
 @router.get("/entries")
 async def entries(key: str | None = None, limit: int = Query(10, ge=1, le=200)):
-    rows = await _store(get_store().entries, limit, key)
+    rows = await _store(get_store().entries, limit, _check_key(key or None))
     names = {p.key: p.name for p in await asyncio.to_thread(_load_params)}
     return [{**r, "name": names.get(r["key"], r["key"])} for r in rows]
 

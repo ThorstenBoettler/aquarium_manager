@@ -40,6 +40,8 @@ def push_config(endpoint: str | None = None):
 @router.post("/subscribe", status_code=201)
 def subscribe(body: SubscribeIn, request: Request):
     """Push für dieses Gerät – jede Rolle, auch Gäste. Das Abo gehört dem angemeldeten Benutzer."""
+    if not push.endpoint_allowed(body.endpoint):
+        raise HTTPException(422, _("Unbekannter Push-Dienst. Benachrichtigungen funktionieren mit Chrome, Edge, Firefox und Safari."))
     ua = (request.headers.get("user-agent") or "")[:200]
     uid = auth.user_of(request).user_id
     with session() as s:

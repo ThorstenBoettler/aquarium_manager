@@ -157,8 +157,10 @@ def test_upload_fremde_datenbank_und_neuere_version(client, tmp_path):
     assert r.status_code == 422 and "keine Datenbank des Aquarien Managers" in r.json()["detail"]
 
     neu = tmp_path / "neu.db"
-    neu.write_bytes(c.db.read_bytes())
-    con = sqlite3.connect(neu)
+    src, con = sqlite3.connect(c.db), sqlite3.connect(neu)
+    src.backup(con)  # die laufende Datenbank ist im WAL-Modus: nur über die Backup-API vollständig kopierbar
+    src.close()
+    con.execute("PRAGMA journal_mode=DELETE")
     con.execute("UPDATE alembic_version SET version_num = '9999_zukunft'")
     con.commit()
     con.close()

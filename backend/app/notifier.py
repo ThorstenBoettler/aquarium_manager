@@ -18,6 +18,7 @@ from .units import t as tu
 
 log = logging.getLogger("aquarium.notifier")
 WC_LONG_S = 2 * 3600     # Wasserwechsel-Modus so lange aktiv, bevor gemeldet wird
+RETRY_S = 5 * 60         # Alarm konnte keinem Gerät zugestellt werden: so lange bis zum nächsten Versuch
 
 
 @dataclass
@@ -54,6 +55,7 @@ def temp_level(value: float, lim, prev: int, hysteresis: float) -> int:  # noqa:
 class Notifier:
     def __init__(self) -> None:
         self.sent: dict[str, Sent] = {}
+        self.retry_at: dict[str, float] = {}  # Alarme ohne Zustellung: nächster Versuch (epoch s)
         self.last_digest: str | None = None
         self.io_down_since: float | None = None
         self.influx_down_since: float | None = None
@@ -174,15 +176,24 @@ class Notifier:
         repeat_h = min(cfg.repeat_hours, cfg.vacation_repeat_hours) if self.on_vacation else cfg.repeat_hours
         active, unknown = await self.gather()
         now = time.time()
+        for key in [k for k in self.retry_at if k not in active]:
+            del self.retry_at[key]  # erledigt, bevor eine Zustellung geklappt hat
         for key, a in active.items():
             if not getattr(cfg, a.category, False):
                 continue
             prev = self.sent.get(key)
             if prev is None or a.level > prev.level or now - prev.at >= repeat_h * 3600:
-                await push.send_all(a.title, a.body, tag=key, url=a.url)
-                self.sent[key] = Sent(now, a.level, a.category)
-                if self.on_vacation:
+                if now < self.retry_at.get(key, 0):
+                    continue  # letzter Versuch ist gerade erst gescheitert
+                if self.on_vacation and key not in self.retry_at:
                     await asyncio.to_thread(vacation.record_alarm, a.title, a.body)
+                if not await push.send_all(a.title, a.body, tag=key, url=a.url, urgency="high"):
+                    # Kein Gerät erreicht (Push-Dienst oder Internet weg): nicht als gemeldet merken, bald erneut
+                    log.warning("Alarm %s konnte keinem Gerät zugestellt werden, neuer Versuch in %d Min.", key, RETRY_S // 60)
+                    self.retry_at[key] = now + RETRY_S
+                    continue
+                self.retry_at.pop(key, None)
+                self.sent[key] = Sent(now, a.level, a.category)
             elif a.level < prev.level:
                 prev.level = a.level  # Entschärft (z. B. Alarm -> Warnung): nicht melden, erneute Verschärfung schon
         for key in [k for k in self.sent if k not in active and k not in unknown]:

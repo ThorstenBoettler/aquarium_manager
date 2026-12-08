@@ -16,8 +16,10 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
 from . import auth, backup, features, units, updates
+from . import config
 from .config import (
-    SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, write_override, _yaml_path,
+    SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, valid_overrides, write_override,
+    _yaml_path,
 )
 from .controls import get_controls
 
@@ -51,7 +53,7 @@ def _check(section: str, value: dict | None) -> object:
         if bad:
             raise HTTPException(422, _("Ungültiger Geräte-Schlüssel: {k} (nur a-z, 0-9 und _, mit Buchstabe beginnen)", k=", ".join(bad)))
     try:
-        cand = build_config({**read_overrides(), section: value})
+        cand = build_config({**valid_overrides(), section: value})
     except ValidationError as e:
         raise HTTPException(422, detail=_errors(e))
     if cand.heating.device and cand.heating.device not in cand.devices:
@@ -73,7 +75,7 @@ def _apply_hot(section: str) -> bool:
     """Sofort wirksame Abschnitte in die laufende Konfiguration übernehmen. Gibt zurück, ob ein Neustart nötig ist."""
     path, hot = SECTIONS[section]
     if hot:
-        live, fresh = get_config(), build_config()
+        live, fresh = get_config(), build_config(valid_overrides())
         setattr(live, path[0], getattr(fresh, path[0]))
     return not hot
 
@@ -86,9 +88,12 @@ def _supervised() -> bool:
 @router.get("/settings")
 def get_settings():
     cfg = get_config()
+    valid_overrides()  # aktualisiert invalid_sections
     return {
         "sections": {name: section_value(cfg, name) for name in SECTIONS},
         "overridden": sorted(read_overrides()),
+        # gespeicherte Abschnitte, die nicht (mehr) gültig sind und deshalb nicht gelten
+        "invalid": [{"section": k, "error": v} for k, v in sorted(config.invalid_sections.items())],
         "restart_sections": [n for n, (_, hot) in SECTIONS.items() if not hot],
         "info": {
             "influx_url": cfg.influx.url, "influx_org": cfg.influx.org, "app_bucket": cfg.influx.app_bucket,

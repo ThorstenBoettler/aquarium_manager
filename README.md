@@ -56,6 +56,8 @@ cd ~/aquarium_manager && git pull && sudo bash deploy/deploy.sh
 ```
 `deploy.sh` baut das Frontend nur neu, wenn sich die Quellen seit dem letzten Build geändert haben, installiert das Backend, startet den Dienst neu und wartet, bis die App antwortet. Aus dem Release-Zip genauso: entpacken, `sudo bash deploy/deploy.sh` (das Frontend liegt dort schon gebaut bei). `deploy/install.sh` allein installiert nur das Backend mit dem vorhandenen Build und bricht ab, wenn der Frontend-Build älter als der Quellcode ist (erzwingen mit `AQUARIUM_SKIP_BUILD_CHECK=1`). Die installierte Version steht unter Einstellungen → System. `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten, die Datenbank migriert die App beim Start automatisch (Alembic). Vorher sichert `install.sh` sie nach `/var/lib/aquarium/backups/`, und die App legt vor jeder Migration eine weitere Sicherung dort ab. Ab 2.3.0 lassen sich Sicherungen unter Einstellungen → Sicherung auch selbst anlegen, herunterladen und wiederherstellen, und Admins sehen in der App einen Hinweis, sobald auf GitHub ein neueres Release liegt (bei privatem Repository nur mit `AQUARIUM_GITHUB_TOKEN` in `aquarium.env`, abschaltbar mit `updates.enabled: false`).
 
+**Datenbank sichern:** Ab 2.16.0 läuft die Datenbank im WAL-Modus, neben `aquarium.db` liegen `aquarium.db-wal` und `aquarium.db-shm`. Bei laufendem Dienst ist die `.db`-Datei allein nicht vollständig. Für eine Kopie Einstellungen → Sicherung verwenden (oder den Dienst vorher stoppen); die Sicherungen dort sind einzelne, vollständige Dateien.
+
 **Ausprobieren ohne InfluxDB und ioBroker (Demo):**
 ```bash
 cd backend
@@ -89,7 +91,7 @@ die Installation per `install.sh` bleibt unverändert bestehen. Im Container gel
 |---|---|
 | `config/config.yaml` | Konfiguration (im Container `/etc/aquarium/config.yaml`) |
 | `aquarium.env` | Geheimnisse, als Umgebungsvariablen übergeben |
-| `data/` | Datenbank, `secret_key`, `backups/` (im Container `/var/lib/aquarium`), in Backups aufnehmen |
+| `data/` | Datenbank, `secret_key`, `backups/` (im Container `/var/lib/aquarium`), in Backups aufnehmen (bei laufendem Container nur zusammen mit `aquarium.db-wal`/`-shm`, besser die Sicherung aus der App) |
 
 **Update:** `docker compose pull && docker compose up -d`. Die Datenbank migriert die App beim Start wie gewohnt und
 legt vorher eine Sicherung in `data/backups/` ab. Bestimmte Version statt `latest`: z. B.
@@ -201,6 +203,8 @@ Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was 
 - **Push und die Offline-Hülle der PWA funktionieren nur über HTTPS** (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` sind sie nicht möglich, die App läuft aber normal.
 - **iPhone/iPad:** iOS 16.4 oder neuer; die App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
 - Die Push-Schlüssel entstehen beim ersten Aufruf und liegen in der Datenbank. Wird die Datenbank gelöscht, Push auf den Geräten neu aktivieren.
+- Push läuft über den Dienst des Browsers: Google (Chrome, Edge, Android), Mozilla (Firefox), Apple (Safari, iPhone) und Microsoft (Windows). Andere Adressen nimmt der Server nicht an.
+- Erreicht ein Alarm kein einziges Gerät (z. B. Internet weg), versucht die App es alle 5 Minuten erneut, bis er zugestellt ist.
 
 ### HTTPS einrichten
 Am einfachsten mit einem Reverse Proxy im selben LXC, z. B. Caddy:
@@ -269,7 +273,9 @@ Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`) · API-Dokum
 | „InfluxDB nicht erreichbar“ | URL, Token oder Netzwerk prüfen |
 | „Keine Temperaturdaten gefunden“ | Bucket, Measurement, Field oder Tags der Temperatur stimmen nicht |
 | „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
-| „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten |
+| „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten. Solange gelten alle Gerätezustände als unbekannt |
+| „Einige gespeicherte Einstellungen sind ungültig …“ (Einstellungen) | Ein in der App gespeicherter Abschnitt passt nicht mehr (z. B. nach einem Update mit strengeren Grenzen) und gilt deshalb nicht, die übrigen schon. Abschnitt prüfen und neu speichern oder zurücksetzen |
+| „Unbekannter Push-Dienst“ | Der Browser nutzt einen Push-Dienst, den die App nicht kennt |
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |
 | Stromverbrauch um Faktor 1000 falsch | `unit` (`Wh`/`kWh`) beim Energiezähler stimmt nicht |
 | Push-Schalter nicht verfügbar | Seite läuft über HTTP statt HTTPS |

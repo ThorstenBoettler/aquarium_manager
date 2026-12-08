@@ -175,6 +175,30 @@ def test_disabled_category_sends_nothing(env):  # noqa: ANN001
     assert env.run() == []
 
 
+def test_alarm_ohne_zustellung_wird_wiederholt(env, monkeypatch):  # noqa: ANN001
+    """Erreicht ein Alarm kein Gerät, gilt er nicht als gemeldet: neuer Versuch nach RETRY_S statt nach repeat_hours."""
+    from app import notifier, push
+
+    delivered = [0]
+    attempts: list[tuple[str, object]] = []
+
+    async def send_all(title, body, tag="aquarium", url="/", **kw):  # noqa: ANN001, ANN003, ANN202
+        attempts.append((tag, kw.get("urgency")))
+        return delivered[0]
+
+    monkeypatch.setattr(push, "send_all", send_all)
+    env.prov.value = 28.0
+    env.run()
+    assert attempts == [("temp", "high")]       # Alarme mit hoher Dringlichkeit
+    env.run()
+    assert len(attempts) == 1                    # Wartezeit bis zum nächsten Versuch
+    delivered[0] = 1
+    env.run(notifier.RETRY_S)
+    assert len(attempts) == 2
+    env.run()
+    assert len(attempts) == 2                    # jetzt zugestellt: erst nach repeat_hours wieder
+
+
 def test_settings_validation(make_config):  # noqa: ANN001
     from pydantic import ValidationError
 

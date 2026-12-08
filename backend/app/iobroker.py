@@ -46,7 +46,7 @@ class IoBroker:
         reachable = False
         for state_id, res in zip(ids, results):
             if isinstance(res, Exception):
-                if not isinstance(res, httpx.HTTPError):
+                if not isinstance(res, (httpx.HTTPError, ValueError)):  # ValueError: Antwort ist kein JSON
                     raise res
                 log.warning("ioBroker: %s nicht lesbar: %s", state_id, res)
                 out[state_id] = None

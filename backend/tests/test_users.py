@@ -267,7 +267,7 @@ def test_push_jede_rolle_fuer_eigenes_geraet(app_client):
     from app import db
 
     c = app_client
-    sub = {"endpoint": "https://push.example/v1", "keys": {"p256dh": "k", "auth": "a"}}
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/v1", "keys": {"p256dh": "k", "auth": "a"}}
     assert c.post("/api/push/subscribe", json=sub, headers=c.headers_by_role["viewer"]).status_code == 201
     with db.session() as s:
         row = s.scalars(db.select(db.PushSubscription)).one()
@@ -282,7 +282,7 @@ def test_loeschen_behaelt_protokoll_und_sperrt_namen(app_client):
     c = app_client
     admin, user = c.headers_by_role["admin"], c.headers_by_role["user"]
     uid = user_id(c, "ein-user")
-    c.post("/api/push/subscribe", json={"endpoint": "https://push.example/u", "keys": {"p256dh": "k", "auth": "a"}}, headers=user)
+    c.post("/api/push/subscribe", json={"endpoint": "https://fcm.googleapis.com/fcm/send/u", "keys": {"p256dh": "k", "auth": "a"}}, headers=user)
     wc = c.post("/api/water/changes", json={"t": None, "liters": 50, "percent": None, "note": ""}, headers=user).json()
     assert wc["user"] == "ein-user" and wc["user_deleted"] is False
     task = c.post("/api/maintenance", json={"name": "UV", "interval_days": 90, "note": "", "enabled": True,

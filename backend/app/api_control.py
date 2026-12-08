@@ -113,9 +113,17 @@ async def log_timeline(range: str = "24h"):
         raise HTTPException(502, _("Das Schaltprotokoll konnte nicht aus der InfluxDB gelesen werden."))
 
 
+def check_log_device(device: str | None) -> str | None:
+    """Gerätefilter des Schaltprotokolls: nur bekannte Schlüssel (Geräte, Fütterung, Wasserwechsel)."""
+    if device and device not in get_controls().names():
+        raise HTTPException(404, _("Unbekanntes Gerät"))
+    return device or None
+
+
 @router.get("/log/events")
 async def log_events(range: str = "7d", device: str | None = None, limit: int = Query(200, ge=1, le=1000)):
     start, stop = _range(range)
+    device = check_log_device(device)
     try:
         return await get_controls().events(start, stop, device, limit)
     except Exception:  # noqa: BLE001

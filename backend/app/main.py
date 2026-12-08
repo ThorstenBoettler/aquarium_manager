@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -51,9 +52,16 @@ async def lifespan(_: FastAPI):
     yield
     for t in tasks:
         t.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    from .db import close
+
+    close()
 
 
 app = FastAPI(title="Aquarium", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+# Antworten komprimieren, wenn der Browser es kann: Die Oberfläche (JavaScript) schrumpft auf etwa ein Viertel,
+# was über Mobilfunk oder VPN spürbar ist. Ein Proxy davor, der selbst komprimiert, stört nicht.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
 @app.middleware("http")

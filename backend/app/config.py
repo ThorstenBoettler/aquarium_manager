@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import ipaddress
+from contextlib import closing
 import json
 import logging
 import os
@@ -389,7 +390,7 @@ def read_overrides(data: dict | None = None) -> dict[str, object]:
     if not Path(path).exists():
         return {}
     try:
-        with sqlite3.connect(path) as con:
+        with closing(sqlite3.connect(path)) as con:
             rows = con.execute("SELECT section, value FROM config_overrides").fetchall()
         return {sec: json.loads(val) for sec, val in rows if sec in SECTIONS}
     except sqlite3.Error:  # Tabelle existiert noch nicht
@@ -402,7 +403,8 @@ def write_override(section: str, value: object, reset: bool = False) -> None:
         _mem_overrides.pop(section, None) if reset else _mem_overrides.__setitem__(section, value)
         return
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(path) as con:
+    # closing(): der Kontextmanager von sqlite3 schreibt nur fest, schließen muss man selbst
+    with closing(sqlite3.connect(path, timeout=15)) as con, con:
         con.execute("CREATE TABLE IF NOT EXISTS config_overrides (section TEXT PRIMARY KEY, value TEXT NOT NULL)")
         if reset:
             con.execute("DELETE FROM config_overrides WHERE section = ?", (section,))
@@ -461,15 +463,46 @@ def build_config(overrides: dict[str, object] | None = None) -> Config:
     return _finish(Config.model_validate(merged), merged)
 
 
+# Gespeicherte Abschnitte, die beim letzten Laden ungültig waren (Abschnitt -> Fehlertext); Anzeige unter System
+invalid_sections: dict[str, str] = {}
+
+
+def error_text(e: ValidationError) -> str:
+    """Kurze Fehlerbeschreibung („feld.unterfeld: Meldung; …“) für Log und Oberfläche."""
+    return "; ".join(f"{'.'.join(str(x) for x in err['loc'])}: {err['msg'].replace('Value error, ', '')}"
+                     for err in e.errors())
+
+
+def valid_overrides() -> dict[str, object]:
+    """Gespeicherte Einstellungen, die zusammen mit der config.yaml gültig sind.
+
+    Passt ein Abschnitt nicht (z. B. nach einem Update mit strengeren Regeln), wird nur dieser übergangen und in
+    `invalid_sections` vermerkt; alle anderen gelten weiter. Bis 2.15 fielen dann alle Einstellungen aus der App weg,
+    auch die Rolle Heizstab."""
+    overrides = read_overrides()
+    try:
+        build_config(overrides)
+        invalid_sections.clear()
+        return overrides
+    except ValidationError:
+        pass
+    good: dict[str, object] = {}
+    bad: dict[str, str] = {}
+    for section, value in overrides.items():
+        try:
+            build_config({**good, section: value})
+            good[section] = value
+        except ValidationError as e:
+            bad[section] = error_text(e)
+            log.error("Gespeicherte Einstellung „%s“ ist ungültig und wird ignoriert: %s", section, bad[section])
+    invalid_sections.clear()
+    invalid_sections.update(bad)
+    return good
+
+
 @lru_cache
 def get_config() -> Config:
-    data = _env_paths(raw_yaml())
-    overrides = read_overrides(data)
-    try:
-        return build_config(overrides)
-    except ValidationError as e:
-        log.error("Gespeicherte Einstellungen sind ungültig und werden ignoriert: %s", e)
-        return build_config({})
+    return build_config(valid_overrides())
 
 
 @lru_cache
