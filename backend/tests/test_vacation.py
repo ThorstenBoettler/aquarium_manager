@@ -208,7 +208,7 @@ def test_notifier_im_urlaub(client, monkeypatch):
     """Im Urlaub: Wartungserinnerungen ruhen, Verbindungsalarm und Wiederholung kommen früher, Alarme werden mitgeschrieben."""
     from types import SimpleNamespace
 
-    from app import api_maintenance, api_vacation, api_water, notifier, push
+    from app import api_maintenance, api_vacation, api_water, notifier, push, temperature
     from app.db import Vacation, session
 
     from .test_notifier import FakeProvider
@@ -228,7 +228,7 @@ def test_notifier_im_urlaub(client, monkeypatch):
     async def vac_tick(when=None) -> None:  # noqa: ANN001
         return None
 
-    monkeypatch.setattr(notifier, "get_provider", lambda: prov)
+    monkeypatch.setattr(temperature, "get_provider", lambda: prov)
     monkeypatch.setattr(notifier, "get_controls", lambda: ctl)
     monkeypatch.setattr(notifier.time, "time", lambda: clock[0])
     monkeypatch.setattr(push, "subscription_count", lambda *a, **k: 1)

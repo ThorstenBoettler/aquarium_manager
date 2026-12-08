@@ -209,6 +209,7 @@ class NotificationsCfg(BaseModel):
     connection: bool = True        # ioBroker oder InfluxDB länger nicht erreichbar
     supplies: bool = True          # Vorrat geht zur Neige (Futter, Dünger ...) oder läuft ab
     heating: bool = True           # Heizungsregelung: kein Messwert oder Heizstab läuft zu lange
+    system: bool = True            # App selbst: Hintergrundaufgabe hängt, automatische Sicherung fehlgeschlagen
     reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
     all_clear: bool = True         # Entwarnung senden, sobald ein Alarm vorbei ist
@@ -234,6 +235,60 @@ class NotificationsCfg(BaseModel):
 class DisplayCfg(BaseModel):
     """Anzeige: Temperatureinheit. Gespeichert und gerechnet wird immer in °C, umgerechnet wird nur für die Anzeige."""
     temperature_unit: str = Field("C", pattern="^(C|F)$")
+
+
+class TemperatureSourceCfg(BaseModel):
+    """Ersatzquelle für die Temperatur: Liefert die InfluxDB nichts (Ausfall oder veralteter Wert), liest die App den
+    Sensor direkt aus diesem ioBroker-Datenpunkt. Gilt für Heizungsregelung, Sicherheitsabschaltung, Alarme und Übersicht."""
+    fallback_state: str | None = None
+
+    @field_validator("fallback_state")
+    @classmethod
+    def _state(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+class HeartbeatCfg(BaseModel):
+    """Lebenszeichen nach außen: Solange alle Hintergrundaufgaben laufen, meldet sich die App regelmäßig bei einem
+    externen Wächter (healthchecks.io, Uptime Kuma „Push“ …) und/oder schreibt die Uhrzeit in einen ioBroker-Datenpunkt.
+    Bleibt das Lebenszeichen aus (App abgestürzt, hängt, LXC aus), schlägt der Wächter Alarm."""
+    url: str | None = None             # wird per GET aufgerufen
+    iobroker_state: str | None = None  # bekommt die aktuelle Zeit in ms
+    interval_s: int = Field(60, ge=30, le=600)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("Adresse muss mit http:// oder https:// beginnen")
+        return v
+
+    @field_validator("iobroker_state")
+    @classmethod
+    def _state(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
+
+class BackupCfg(BaseModel):
+    """Tägliche automatische Sicherung der Datenbank (Einstellungen → Sicherung)."""
+    auto: bool = True
+    time: str = Field("03:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    keep_days: int = Field(7, ge=1, le=90)    # die letzten n Tage je eine Sicherung
+    keep_weeks: int = Field(4, ge=0, le=52)   # dazu je Woche die letzte, so viele Wochen zurück
+    copy_to: str | None = None                # zusätzlich hierhin kopieren (z. B. eingehängte NAS-Freigabe)
+
+    @field_validator("copy_to")
+    @classmethod
+    def _copy_to(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not v.startswith("/"):
+            raise ValueError("Bitte einen absoluten Pfad angeben, z. B. /mnt/nas/aquarium")
+        return v.rstrip("/") or "/"
 
 
 class UpdatesCfg(BaseModel):
@@ -302,6 +357,9 @@ class Config(BaseModel):
     updates: UpdatesCfg = UpdatesCfg()
     display: DisplayCfg = DisplayCfg()
     features: FeaturesCfg = FeaturesCfg()
+    temperature_source: TemperatureSourceCfg = TemperatureSourceCfg()
+    heartbeat: HeartbeatCfg = HeartbeatCfg()
+    backup: BackupCfg = BackupCfg()
 
 
 DEMO_DEVICES = {
@@ -347,6 +405,9 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "updates": (("updates",), True),
     "display": (("display",), True),
     "features": (("features",), True),
+    "temperature_source": (("temperature_source",), True),
+    "heartbeat": (("heartbeat",), True),
+    "backup": (("backup",), True),
 }
 _mem_overrides: dict[str, object] = {}  # Demo-Modus (Datenbank im Speicher)
 

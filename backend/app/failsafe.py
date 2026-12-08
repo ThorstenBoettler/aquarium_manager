@@ -4,13 +4,12 @@ Läuft im selben Takt wie die Heizungsregelung (heating.py) und teilt sich mit i
 Heizstab der Regelung gewählt, gilt die Abschaltung diesem Gerät (failsafe.device wird dann nicht verwendet)."""
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 
 from .config import get_config
 from .controls import get_controls
-from .temperature import get_provider
+from .temperature import current
 
 log = logging.getLogger("aquarium.failsafe")
 
@@ -45,11 +44,10 @@ class Failsafe:
         """Ein Durchlauf. `last` = schon gelesener Messwert (ts_ms, °C) bzw. None ohne Wert; ohne Angabe wird gelesen."""
         c = self.cfg
         if last is False:
-            last = None
-            try:
-                last = await asyncio.to_thread(get_provider().last)
-            except Exception as e:  # noqa: BLE001 - Influx nicht erreichbar = keine Daten
-                log.warning("Failsafe: Temperatur nicht lesbar: %s", e)
+            reading = await current()
+            last = reading.point
+            if reading.influx_error and last is None:
+                log.warning("Failsafe: Temperatur nicht lesbar: %s", reading.influx_error)
         age_min = (time.time() - last[0] / 1000) / 60 if last else None
         if last:
             self.temp = round(last[1], 1)

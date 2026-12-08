@@ -2,6 +2,46 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.17.0]
+
+### Neu: Ausfälle bemerken
+- **Lebenszeichen nach außen:** Unter Einstellungen → System lässt sich eine Adresse eines externen Wächters eintragen
+  (z. B. healthchecks.io oder Uptime Kuma, Monitor-Typ „Push“) und/oder ein ioBroker-Datenpunkt. Die App meldet sich
+  dort regelmäßig (Standard jede Minute), solange alle Hintergrundaufgaben laufen. Stürzt sie ab, hängt sie oder ist der
+  LXC aus, bleibt die Meldung aus und der Wächter schlägt Alarm. Anleitung in der README unter „Lebenszeichen“.
+- **Hintergrundaufgaben werden überwacht:** Polling, Zeitpläne, Heizung, Benachrichtigungen, Vorrat und Sicherung melden
+  jeden Durchlauf. Unter Einstellungen → System steht, wann jede zuletzt lief. Hängt eine, kommt eine Push-Nachricht
+  (neue Kategorie „System“), und `/api/health` antwortet mit 503 (Docker markiert den Container dann als „unhealthy“).
+
+### Neu: Automatische Sicherung
+- Die App sichert die Datenbank **täglich** (Standard 03:30 Uhr) und behält je Tag die letzte Sicherung der letzten
+  7 Tage und dazu je Woche die letzte der letzten 4 Wochen. War der Dienst zur Uhrzeit aus, holt er die Sicherung am
+  selben Tag nach. Einstellbar unter Einstellungen → Sicherung.
+- **Kopie auf die NAS:** Optional kopiert die App jede automatische Sicherung zusätzlich in einen Ordner, z. B. eine
+  eingehängte Freigabe unter `/mnt`, und dünnt sie dort genauso aus. Fehlt der Ordner, bleibt die lokale Sicherung, es
+  kommt eine Push-Nachricht und nach einer Stunde ein neuer Versuch.
+
+### Wasserwerte in der App-Datenbank
+- **Wasserwerte stehen jetzt in der App-Datenbank** und sind damit in jeder Sicherung enthalten. Beim ersten Start
+  übernimmt die App alle vorhandenen Werte einmalig aus der InfluxDB (ist sie gerade nicht erreichbar, alle 10 Minuten
+  ein neuer Versuch, bis dahin gilt die InfluxDB wie bisher).
+- Die InfluxDB bekommt weiterhin jede Änderung (Anlegen, Ändern, Löschen), Auswertungen dort, z. B. in Grafana,
+  funktionieren also weiter. Ist sie nicht erreichbar, wird der Wert trotzdem gespeichert.
+- Schaltprotokoll, Temperatur- und Stromverlauf bleiben in der InfluxDB.
+
+### Heizung robuster
+- **Ersatzquelle für die Temperatur:** Unter Einstellungen → Temperatur lässt sich der ioBroker-Datenpunkt des Sensors
+  eintragen. Liefert die InfluxDB nichts oder nur einen Wert, der älter als 5 Minuten ist, lesen Heizungsregelung,
+  Sicherheitsabschaltung, Temperaturalarme und Übersicht den Sensor direkt aus ioBroker. Die Übersicht weist dann
+  darauf hin; Verlauf und Statistik fehlen, bis die InfluxDB wieder da ist.
+- **Laufzeitsperre und Pause überstehen einen Neustart:** Vorher hob ein Neustart der App eine Sperre nach zu langer
+  Laufzeit oder eine manuelle Pause auf.
+
+### Behoben
+- Die Update-Anleitung unter Einstellungen → System nennt jetzt `git pull && sudo bash deploy/deploy.sh`.
+- Demo-Modus und Tests: Die Datenbank liegt in einer Wegwerf-Datei statt im Speicher. Die geteilte Speicher-Datenbank
+  konnte bei gleichzeitigen Zugriffen abstürzen (gelegentlich fehlschlagende Tests in GitHub Actions).
+
 ## [2.16.0]
 
 ### Robuster im Betrieb

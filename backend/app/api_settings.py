@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ValidationError
 
-from . import auth, backup, features, units, updates
+from . import auth, backup, features, units, updates, watchdog
 from . import config
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, valid_overrides, write_override,
@@ -102,6 +102,9 @@ def get_settings():
             "supervised": _supervised(),
             "version": __version__,
         },
+        # Hintergrundaufgaben und letztes Lebenszeichen (Einstellungen → System)
+        "health": watchdog.status(),
+        "heartbeat": dict(watchdog.last_ping),
     }
 
 
@@ -207,7 +210,8 @@ def list_backups():
                 "note": _("Im Demo-Modus liegt die Datenbank nur im Speicher – Sicherungen sind nicht möglich.")}
     db = backup.db_path()
     return {"available": True, "backups": _backup_call(backup.list_backups), "folder": str(backup.folder()),
-            "db_size": db.stat().st_size if db.is_file() else None, "supervised": _supervised()}
+            "db_size": db.stat().st_size if db.is_file() else None, "supervised": _supervised(),
+            "auto": backup.auto_status()}
 
 
 @router.post("/system/backups", status_code=201)

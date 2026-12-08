@@ -1,6 +1,14 @@
-"""Wasserwerte: Speicher (InfluxDB oder Demo) und Bewertung (Ampel, Erinnerung)."""
+"""Wasserwerte: Speicher (App-Datenbank mit Kopie in der InfluxDB, oder Demo) und Bewertung (Ampel, Erinnerung).
+
+Bis 2.16.0 lagen die Werte nur in der InfluxDB. Ab 2.17.0 ist die App-Datenbank die Quelle (damit sind sie in jeder
+Sicherung); jeder neue, geänderte oder gelöschte Wert wird weiter in die InfluxDB gespiegelt (z. B. für Grafana).
+Nach dem Update übernimmt `import_loop` die vorhandenen Werte einmalig aus der InfluxDB; bis das geklappt hat, liest
+und schreibt die App wie bisher direkt dort.
+"""
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
 import random
 import time
@@ -12,8 +20,10 @@ from .config import get_config
 from .db import DEFAULT_PARAMS
 from .influx import esc
 
+log = logging.getLogger("aquarium.water")
 MEASUREMENT = "water_values"
 HISTORY_DAYS = 1095  # so weit zurück wird nach Werten gesucht
+IMPORT_RETRY_S = 600  # InfluxDB beim Übernehmen nicht erreichbar: so lange bis zum nächsten Versuch
 
 
 class WaterStore(Protocol):
@@ -93,6 +103,124 @@ class InfluxWaterStore:
             bucket=self.cfg.app_bucket, org=self.cfg.org,
         )
 
+    def all_points(self) -> list[tuple[str, int, float]]:
+        """Alle gespeicherten Werte (Parameter, ms, Wert) – für die einmalige Übernahme in die App-Datenbank."""
+        flux = self._base("0") + '|> keep(columns: ["_time", "_value", "parameter"])'
+        return [(r["parameter"], int(r.get_time().timestamp() * 1000), float(r.get_value()))
+                for t in self.client.query_api().query(flux) for r in t.records if r["parameter"]]
+
+
+class SqlWaterStore:
+    """Wasserwerte in der App-Datenbank (Tabelle water_values)."""
+
+    @staticmethod
+    def _ms(dt: datetime) -> int:
+        return int(dt.timestamp() * 1000)
+
+    def write(self, values: dict[str, float], when: datetime) -> None:
+        from sqlalchemy import select
+
+        from .db import WaterValue, session
+
+        t = self._ms(when)
+        with session() as s:
+            for k, v in values.items():
+                row = s.scalars(select(WaterValue).where(WaterValue.parameter == k, WaterValue.t == t)).first()
+                if row:
+                    row.value = float(v)
+                else:
+                    s.add(WaterValue(parameter=k, t=t, value=float(v)))
+
+    def add_missing(self, points: list[tuple[str, int, float]]) -> int:
+        """Werte übernehmen, die es noch nicht gibt (gleicher Parameter und Zeitpunkt bleibt unverändert)."""
+        from sqlalchemy import select
+
+        from .db import WaterValue, session
+
+        with session() as s:
+            have = {tuple(r) for r in s.execute(select(WaterValue.parameter, WaterValue.t))}
+            new = {(k, t): v for k, t, v in points if (k, t) not in have}
+            s.add_all(WaterValue(parameter=k, t=t, value=v) for (k, t), v in new.items())
+        return len(new)
+
+    def latest(self) -> dict[str, tuple[int, float]]:
+        from sqlalchemy import func, select
+
+        from .db import WaterValue, session
+
+        newest = select(WaterValue.parameter, func.max(WaterValue.t).label("t")).group_by(WaterValue.parameter).subquery()
+        q = select(WaterValue.parameter, WaterValue.t, WaterValue.value).join(
+            newest, (WaterValue.parameter == newest.c.parameter) & (WaterValue.t == newest.c.t))
+        with session() as s:
+            return {k: (t, v) for k, t, v in s.execute(q)}
+
+    def series(self, key: str, start: datetime, stop: datetime) -> list[tuple[int, float]]:
+        from sqlalchemy import select
+
+        from .db import WaterValue, session
+
+        q = (select(WaterValue.t, WaterValue.value)
+             .where(WaterValue.parameter == key, WaterValue.t >= self._ms(start), WaterValue.t <= self._ms(stop))
+             .order_by(WaterValue.t))
+        with session() as s:
+            return [(t, v) for t, v in s.execute(q)]
+
+    def series_all(self, start: datetime, stop: datetime) -> dict[str, list[tuple[int, float]]]:
+        from sqlalchemy import select
+
+        from .db import WaterValue, session
+
+        q = (select(WaterValue.parameter, WaterValue.t, WaterValue.value)
+             .where(WaterValue.t >= self._ms(start), WaterValue.t <= self._ms(stop)).order_by(WaterValue.t))
+        out: dict[str, list[tuple[int, float]]] = {}
+        with session() as s:
+            for k, t, v in s.execute(q):
+                out.setdefault(k, []).append((t, v))
+        return out
+
+    def entries(self, limit: int, key: str | None) -> list[dict]:
+        from sqlalchemy import select
+
+        from .db import WaterValue, session
+
+        q = select(WaterValue.parameter, WaterValue.t, WaterValue.value)
+        if key:
+            q = q.where(WaterValue.parameter == key)
+        q = q.order_by(WaterValue.t.desc(), WaterValue.parameter).limit(int(limit))
+        with session() as s:
+            return [{"key": k, "t": t, "value": v} for k, t, v in s.execute(q)]
+
+    def delete(self, key: str, t_ms: int) -> None:
+        from sqlalchemy import delete
+
+        from .db import WaterValue, session
+
+        with session() as s:
+            s.execute(delete(WaterValue).where(WaterValue.parameter == key, WaterValue.t == t_ms))
+
+
+class MirroredWaterStore:
+    """App-Datenbank als Quelle, jede Änderung zusätzlich in die InfluxDB. Ist die InfluxDB gerade weg, gilt der Wert
+    trotzdem als gespeichert (Warnung im Log); dort fehlt er dann."""
+
+    def __init__(self, sql: SqlWaterStore, influx: InfluxWaterStore) -> None:
+        self.sql, self.influx = sql, influx
+        self.latest, self.series, self.series_all, self.entries = sql.latest, sql.series, sql.series_all, sql.entries
+
+    def _mirror(self, fn, *args) -> None:  # noqa: ANN001, ANN002
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Wasserwert nicht in die InfluxDB übernommen: %s", e)
+
+    def write(self, values: dict[str, float], when: datetime) -> None:
+        self.sql.write(values, when)
+        self._mirror(self.influx.write, values, when)
+
+    def delete(self, key: str, t_ms: int) -> None:
+        self.sql.delete(key, t_ms)
+        self._mirror(self.influx.delete, key, t_ms)
+
 
 class MemoryWaterStore:
     """Demo: vorbefüllt mit rund 12 Wochen Messungen."""
@@ -145,8 +273,61 @@ class MemoryWaterStore:
 
 
 @lru_cache
+def _demo_store() -> MemoryWaterStore:
+    return MemoryWaterStore()
+
+
+@lru_cache
+def _influx_store() -> InfluxWaterStore:
+    return InfluxWaterStore()
+
+
+@lru_cache
+def _mirrored_store() -> MirroredWaterStore:
+    return MirroredWaterStore(SqlWaterStore(), _influx_store())
+
+
+@lru_cache
+def imported() -> bool:
+    """Sind die Werte aus der InfluxDB schon in der App-Datenbank? (wird nach der Übernahme neu gelesen)"""
+    from .db import get_setting
+
+    return bool(get_setting("water_values_imported"))
+
+
 def get_store() -> WaterStore:
-    return MemoryWaterStore() if get_config().app.demo else InfluxWaterStore()
+    if get_config().app.demo:
+        return _demo_store()
+    return _mirrored_store() if imported() else _influx_store()
+
+
+def import_from_influx() -> int:
+    """Einmalige Übernahme aller Wasserwerte aus der InfluxDB. Liefert die Zahl neu übernommener Werte."""
+    from .db import set_setting
+
+    sql = SqlWaterStore()
+    n = sql.add_missing(_influx_store().all_points())
+    set_setting("water_values_imported", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    imported.cache_clear()
+    try:  # was während der Übernahme noch direkt in die InfluxDB ging, ab jetzt schreibt get_store() in beide
+        n += sql.add_missing(_influx_store().all_points())
+    except Exception as e:  # noqa: BLE001
+        log.warning("Wasserwerte: Nachlese aus der InfluxDB fehlgeschlagen: %s", e)
+    log.info("Wasserwerte aus der InfluxDB in die App-Datenbank übernommen: %d", n)
+    return n
+
+
+async def import_loop() -> None:
+    """Nach dem Start: Wasserwerte übernehmen, bei nicht erreichbarer InfluxDB alle 10 Minuten erneut."""
+    while not get_config().app.demo:
+        try:
+            if await asyncio.to_thread(imported):
+                return
+            await asyncio.to_thread(import_from_influx)
+            return
+        except Exception as e:  # noqa: BLE001
+            log.warning("Wasserwerte noch nicht übernommen (InfluxDB?), neuer Versuch in %d Min.: %s", IMPORT_RETRY_S // 60, e)
+        await asyncio.sleep(IMPORT_RETRY_S)
 
 
 # ------------------------------------------------------------ Bewertung

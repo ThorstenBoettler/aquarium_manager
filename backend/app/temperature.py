@@ -1,15 +1,20 @@
-"""Temperaturdaten: echte InfluxDB-v2-Abfragen oder Demo-Daten."""
+"""Temperaturdaten: echte InfluxDB-v2-Abfragen oder Demo-Daten, dazu die Ersatzquelle ioBroker für den aktuellen Wert."""
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Protocol
 
 from .config import SeriesCfg, get_config
 
+log = logging.getLogger("aquarium.temperature")
 Point = tuple[int, float]  # (epoch_ms, Wert)
+FALLBACK_AFTER_S = 300  # InfluxDB-Wert älter als das (oder Fehler): aktuellen Wert direkt aus ioBroker lesen
 
 PRESETS = {
     "6h": timedelta(hours=6),
@@ -148,3 +153,51 @@ class DemoProvider:
 @lru_cache
 def get_provider() -> Provider:
     return DemoProvider() if get_config().app.demo else InfluxProvider()
+
+
+# ---------------------------------------------------------- aktueller Wert
+@dataclass
+class Reading:
+    point: Point | None              # (ms, °C) oder None
+    source: str = "influx"           # influx | iobroker
+    influx_error: Exception | None = None  # InfluxDB nicht erreichbar (dann ggf. Wert aus ioBroker)
+
+
+async def read_fallback(state_id: str) -> Point | None:
+    """Temperatur direkt aus dem ioBroker-Datenpunkt (Zeit = letzte Aktualisierung `ts`)."""
+    from .controls import get_controls
+
+    try:
+        states, _ = await get_controls().io.get_many([state_id])
+    except Exception as e:  # noqa: BLE001
+        log.warning("Ersatz-Temperatur aus ioBroker nicht lesbar: %s", e)
+        return None
+    st = states.get(state_id) or {}
+    val, ts = st.get("val"), st.get("ts") or st.get("lc")
+    if isinstance(val, bool):
+        return None
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v):
+        return None
+    return (int(ts) if isinstance(ts, (int, float)) and ts > 0 else int(time.time() * 1000)), v
+
+
+async def current() -> Reading:
+    """Aktueller Messwert für Regelung, Sicherheitsabschaltung, Alarme und Übersicht. Normal aus der InfluxDB; ist sie
+    nicht erreichbar oder ihr Wert älter als FALLBACK_AFTER_S, ersatzweise aus dem eingestellten ioBroker-Datenpunkt
+    (der neuere der beiden Werte gilt)."""
+    cfg = get_config()
+    point, err = None, None
+    try:
+        point = await asyncio.to_thread(get_provider().last)
+    except Exception as e:  # noqa: BLE001 - Aufrufer entscheiden, wie sie einen InfluxDB-Ausfall melden
+        err = e
+    state = cfg.temperature_source.fallback_state
+    if state and not cfg.app.demo and (point is None or time.time() - point[0] / 1000 > FALLBACK_AFTER_S):
+        fb = await read_fallback(state)
+        if fb and (point is None or fb[0] > point[0]):
+            return Reading(fb, "iobroker", err)
+    return Reading(point, "influx", err)

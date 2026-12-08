@@ -5,7 +5,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, UserInfo, UserList, fmt } from '../core/api';
+import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, TaskHealth, UserInfo, UserList, fmt } from '../core/api';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -101,6 +101,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             @if (session.on('supplies')) { <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label> }
             <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
             <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
+            <label class="check"><input type="checkbox" name="nsys" [(ngModel)]="notif.system" /> {{ tr('settings.notif_system') }}</label>
             <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>
           </div>
           <div class="grid">
@@ -282,6 +283,20 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
                   </li>
                 } @empty { <li class="muted">{{ tr('backup.keine') }}</li> }
               </ul>
+              <h3>{{ tr('backup.auto_title') }}</h3>
+              @if (bl.auto?.time) {
+                @if (bl.auto?.error) { <p class="warnbox" role="alert">{{ tr('backup.auto_fehler', { t: when(bl.auto!.time!), e: bl.auto!.error! }) }}</p> }
+                @else { <p class="muted">{{ tr('backup.auto_zuletzt', { t: when(bl.auto!.time!) }) }}@if (bl.auto?.copied_to) { {{ tr('backup.auto_kopiert', { p: bl.auto!.copied_to! }) }} }</p> }
+              }
+              <label class="check"><input type="checkbox" name="bkAuto" [(ngModel)]="bk.auto" /> {{ tr('backup.auto_an') }}</label>
+              <div class="grid">
+                <label>{{ tr('backup.auto_zeit') }} <input type="time" name="bkTime" [(ngModel)]="bk.time" /></label>
+                <label>{{ tr('backup.auto_tage') }} <input type="number" min="1" max="90" name="bkDays" [(ngModel)]="bk.keep_days" /></label>
+                <label>{{ tr('backup.auto_wochen') }} <input type="number" min="0" max="52" name="bkWeeks" [(ngModel)]="bk.keep_weeks" /></label>
+                <label class="wide">{{ tr('backup.auto_kopie') }} <input name="bkCopy" [(ngModel)]="bk.copy_to" placeholder="/mnt/nas/aquarium" /></label>
+              </div>
+              <p class="muted hint">{{ tr('backup.auto_hinweis') }}</p>
+              <ng-container *ngTemplateOutlet="actions; context: { save: 'saveBackupCfg', secs: ['backup'] }" />
               <h3>{{ tr('backup.aus_datei') }}</h3>
               <input type="file" accept=".db,.sqlite,.sqlite3" [disabled]="bkBusy()" (change)="pickFile($event)" />
               @if (uploadFile(); as f) {
@@ -369,6 +384,13 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
           </div>
           <div class="testrow"><button type="button" class="link" (click)="testSeries('series', t.series.measurement, t.series.bucket, t.series.field)">{{ tr('settings.messreihe_testen') }}</button><span class="res" [attr.data-ok]="ok('series')">{{ tests()['series'] }}</span></div>
 
+          <h3>{{ tr('temp.fb_title') }}</h3>
+          <div class="grid">
+            <label class="wide">{{ tr('temp.fb_state') }} <input name="tfb" [(ngModel)]="tsrc.fallback_state" [placeholder]="tr('temp.fb_placeholder')" /></label>
+          </div>
+          <div class="testrow"><button type="button" class="link" (click)="testState('tfb', tsrc.fallback_state || '')">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('tfb')">{{ tests()['tfb'] }}</span></div>
+          <p class="muted hint">{{ tr('temp.fb_hint') }}</p>
+
           <h3>{{ tr('settings.grenzwerte') }}</h3>
           <div class="grid">
             <label>{{ tr('settings.mindestens_c') }} <input type="number" step="any" name="lmin" [(ngModel)]="t.limits.min" /></label>
@@ -422,7 +444,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label>{{ tr('settings.auch_abschalten_wenn_kein') }} <input type="number" name="fsnd" [placeholder]="tr('settings.aus')" [(ngModel)]="t.failsafe.off_if_no_data_min" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.zusaetzliche_absicherung_ersetzt_keinen') }}</p>
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTemp', secs: ['temperature_series', 'temperature_limits', 'heating', 'failsafe'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTemp', secs: ['temperature_series', 'temperature_source', 'temperature_limits', 'heating', 'failsafe'] }" />
         }
       </section>
 
@@ -577,6 +599,27 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <dt>{{ tr('settings.config_yaml') }}</dt><dd>{{ d.info.config_file }}</dd>
           </dl>
           <p class="muted hint">{{ tr('settings.verbindungsdaten_urls_org_anmeldung') }} <code>{{ tr('settings.config_yaml') }}</code> {{ tr('power.und') }} <code>{{ tr('settings.aquarium_env') }}</code> {{ tr('settings.und_werden_dort_geaendert') }}</p>
+          @if (d.health; as hl) {
+            <h3>{{ tr('sys.tasks_title') }}</h3>
+            @if (!hl.ok) { <p class="warnbox" role="alert">{{ tr('sys.tasks_stuck') }}</p> }
+            <ul class="tasks">
+              @for (k of taskKeys(hl.tasks); track k) {
+                <li [class.bad]="!hl.tasks[k].ok"><span>{{ tr('sys.task_' + k) }}</span><span class="muted">{{ taskAge(hl.tasks[k]) }}</span></li>
+              }
+            </ul>
+          }
+          <h3>{{ tr('sys.hb_title') }}</h3>
+          <div class="grid">
+            <label class="wide">{{ tr('sys.hb_url') }} <input name="hbUrl" [(ngModel)]="hb.url" placeholder="https://hc-ping.com/…" /></label>
+            <label class="wide">{{ tr('sys.hb_state') }} <input name="hbState" [(ngModel)]="hb.iobroker_state" placeholder="0_userdata.0.aquarium.lebenszeichen" /></label>
+            <label>{{ tr('sys.hb_interval') }} <input type="number" min="30" max="600" name="hbInt" [(ngModel)]="hb.interval_s" /></label>
+          </div>
+          @if (d.heartbeat?.time) {
+            @if (d.heartbeat?.ok) { <p class="muted hint">{{ tr('sys.hb_ok', { t: when(d.heartbeat!.time!) }) }}</p> }
+            @else { <p class="warnbox">{{ tr('sys.hb_err', { t: when(d.heartbeat!.time!), e: d.heartbeat!.error ?? '' }) }}</p> }
+          }
+          <p class="muted hint">{{ tr('sys.hb_hint') }}</p>
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveHeartbeat', secs: ['heartbeat'] }" />
           <h3>{{ tr('update.titel') }}</h3>
           @if (updates.status(); as u) {
             @if (!u.enabled) { <p class="muted">{{ tr('update.aus') }}</p> }
@@ -585,7 +628,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
               <div class="okbox">
                 <p>{{ tr('update.neu', { v: u.latest, c: u.current }) }} @if (u.url) { <a [href]="u.url" target="_blank" rel="noopener">{{ tr('update.ansehen') }}</a> }</p>
                 <p class="howto">{{ tr('update.anleitung_docker') }} <code>docker compose pull &amp;&amp; docker compose up -d</code></p>
-                <p class="howto">{{ tr('update.anleitung_linux') }} <code>git pull &amp;&amp; bash scripts/build_frontend.sh &amp;&amp; sudo bash deploy/install.sh</code></p>
+                <p class="howto">{{ tr('update.anleitung_linux') }} <code>git pull &amp;&amp; sudo bash deploy/deploy.sh</code></p>
               </div>
             }
             @else { <p>{{ tr('update.aktuell', { c: u.current }) }}</p> }
@@ -664,6 +707,9 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
     .overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(2, 10, 14, 0.7); }
     code { font-size: 0.9em; }
     .sessions { list-style: none; margin: 14px 0 0; padding: 0; }
+    .tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+    .tasks li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+    .tasks li.bad { color: var(--alarm); font-weight: 600; }
     .sessions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--card-edge); }
     .sessions li:first-child { border-top: 0; }
     .sess { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
@@ -710,6 +756,7 @@ export class SettingsPage implements OnInit {
   pump: any = {}; pumpOn = false; pumpPower = ''; pumpEnergy = ''; pumpUnit = 'Wh';
   feed: any = {}; feedOn = false; wc: any = {}; wcOn = false;
   sched: any = {}; tap: any = {}; salt: any = {}; salt2: any = {}; notif: any = {};
+  tsrc: any = {}; hb: any = {}; bk: any = {};
 
   // Benutzerverwaltung (Admin)
   userList = signal<UserList | null>(null);
@@ -789,6 +836,9 @@ export class SettingsPage implements OnInit {
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
     this.upd = { ...s['updates'] };
     this.feat = { ...ALL_FEATURES, ...(s['features'] ?? {}) };
+    this.tsrc = { fallback_state: '', ...(s['temperature_source'] ?? {}) };
+    this.hb = { url: '', iobroker_state: '', interval_s: 60, ...(s['heartbeat'] ?? {}) };
+    this.bk = { auto: true, time: '03:30', keep_days: 7, keep_weeks: 4, copy_to: '', ...(s['backup'] ?? {}) };
   }
 
   toggle(id: string) { this.open.set(this.open() === id ? null : id); this.msg.set(''); this.err.set([]); }
@@ -859,6 +909,7 @@ export class SettingsPage implements OnInit {
   saveTemp() {
     return (async () => {
       await this.put('temperature_series', this.t.series);
+      await this.put('temperature_source', { fallback_state: (this.tsrc.fallback_state ?? '').trim() || null });
       const L = this.t.limits, F = this.t.failsafe;
       await this.put('heating', { ...this.h, device: this.h.device || null, hysteresis_c: dOut(this.h.hysteresis_c) });
       await this.put('temperature_limits', { ...L, min: absOut(L.min), max: absOut(L.max), target: absOut(L.target), warn_margin: dOut(L.warn_margin) });
@@ -895,6 +946,21 @@ export class SettingsPage implements OnInit {
     this.session.apply(await firstValueFrom(this.api.authStatus()));  // Menü und Seiten sofort anpassen
   }
   saveNotif() { return this.put('notifications', { ...this.notif, hysteresis_c: dOut(this.notif.hysteresis_c) }); }
+  saveHeartbeat() {
+    const v = (x: string | null | undefined) => (x ?? '').trim() || null;
+    return this.put('heartbeat', { url: v(this.hb.url), iobroker_state: v(this.hb.iobroker_state), interval_s: this.hb.interval_s });
+  }
+  async saveBackupCfg() {
+    await this.put('backup', { ...this.bk, copy_to: (this.bk.copy_to ?? '').trim() || null });
+    this.loadBackups();
+  }
+
+  // ---- Hintergrundaufgaben
+  taskKeys(tasks: Record<string, TaskHealth>) { return Object.keys(tasks); }
+  taskAge(task: TaskHealth) {
+    if (task.age_s == null) return tl('sys.age_never');
+    return task.age_s < 120 ? tl('sys.age_s', { n: task.age_s }) : tl('sys.age_min', { n: Math.round(task.age_s / 60) });
+  }
 
   // ---- Angemeldete Geräte
   when(ms: number) { return new Date(ms).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }); }

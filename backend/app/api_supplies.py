@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 
-from . import auth, features
+from . import auth, features, watchdog
 from .config import get_config
 from .db import SupplyItem, SupplyLog, session
 from .i18n import _
@@ -184,6 +184,7 @@ async def run() -> None:
                 await asyncio.to_thread(book_doses)
         except Exception:  # noqa: BLE001
             log.exception("Automatischer Verbrauch konnte nicht gebucht werden")
+        watchdog.beat("supplies")
         await asyncio.sleep(60)
 
 

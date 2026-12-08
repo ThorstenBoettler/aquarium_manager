@@ -9,16 +9,22 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import features, push
+from . import features, push, watchdog
 from .config import get_config
 from .controls import get_controls
 from .failsafe import get_failsafe
-from .temperature import get_provider
+from .temperature import current
 from .units import t as tu
 
 log = logging.getLogger("aquarium.notifier")
 WC_LONG_S = 2 * 3600     # Wasserwechsel-Modus so lange aktiv, bevor gemeldet wird
 RETRY_S = 5 * 60         # Alarm konnte keinem Gerät zugestellt werden: so lange bis zum nächsten Versuch
+
+
+def task_name(key: str) -> str:
+    names = {"polling": _("Gerätestatus"), "scheduler": _("Zeitpläne und Szenen"), "heating": _("Heizungsregelung"),
+             "notifier": _("Benachrichtigungen"), "supplies": _("Vorrat"), "backup": _("Sicherung")}
+    return names.get(key, key)
 
 
 @dataclass
@@ -80,28 +86,32 @@ class Notifier:
         out: dict[str, Alert] = {}
         unknown: set[str] = set()
 
-        # Temperatur (und InfluxDB-Erreichbarkeit)
-        try:
-            last = await asyncio.to_thread(get_provider().last)
+        # Temperatur (und InfluxDB-Erreichbarkeit). Ist die InfluxDB weg, kommt der Wert ggf. direkt aus ioBroker.
+        reading = await current()
+        if reading.influx_error is None:
             self.influx_down_since = None
-            if last is None:
-                out["temp:stale"] = Alert("temperature", _("Keine Temperaturwerte"), _("Der Sensor hat seit mindestens 7 Tagen keinen Messwert geliefert. Sensor, ioBroker und Messreihe prüfen."))
-                unknown.add("temp")
-            else:
-                value, age_min = last[1], (now - last[0] / 1000) / 60
-                self.temp_value = value
-                if age_min > lim.stale_after_min:
-                    out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
-                self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
-                if self.temp_level == 2:
-                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
-                elif self.temp_level == 1:
-                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
-        except Exception:  # noqa: BLE001
-            unknown |= {"temp", "temp:stale"}
+        else:
             self.influx_down_since = self.influx_down_since or now
             if now - self.influx_down_since > down_after:
-                out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), _("Temperatur und Stromdaten sind nicht abrufbar."))
+                body = (_("Die Temperatur kommt solange direkt aus ioBroker, Verlauf und Stromdaten fehlen.")
+                        if reading.point else _("Temperatur und Stromdaten sind nicht abrufbar."))
+                out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), body)
+        last = reading.point
+        if last is None and reading.influx_error is not None:
+            unknown |= {"temp", "temp:stale"}
+        elif last is None:
+            out["temp:stale"] = Alert("temperature", _("Keine Temperaturwerte"), _("Der Sensor hat seit mindestens 7 Tagen keinen Messwert geliefert. Sensor, ioBroker und Messreihe prüfen."))
+            unknown.add("temp")
+        else:
+            value, age_min = last[1], (now - last[0] / 1000) / 60
+            self.temp_value = value
+            if age_min > lim.stale_after_min:
+                out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
+            self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
+            if self.temp_level == 2:
+                out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
+            elif self.temp_level == 1:
+                out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
 
         # ioBroker
         if ctl.io_ok or not ctl.updated:
@@ -128,6 +138,19 @@ class Notifier:
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
             out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
+
+        # Die App selbst: hängende Hintergrundaufgabe, fehlgeschlagene automatische Sicherung
+        bad = watchdog.stuck()
+        if bad:
+            out["system:tasks"] = Alert("system", _("Hintergrundaufgabe hängt"), _("Diese Aufgaben der App laufen nicht mehr: {list}. Bitte die App neu starten und das Log prüfen.", list=", ".join(task_name(n) for n in bad)), "/einstellungen", level=2)
+        from .backup import auto_status
+
+        try:
+            st = await asyncio.to_thread(auto_status)
+            if st.get("error"):
+                out["system:backup"] = Alert("system", _("Automatische Sicherung fehlgeschlagen"), st["error"], "/einstellungen")
+        except Exception:  # noqa: BLE001
+            unknown.add("system:backup")
 
         try:
             for a in (await water_reminders())["alerts"]:
@@ -156,6 +179,10 @@ class Notifier:
             return (_("Heizungsregelung läuft wieder"), _("Die Sperre des Heizstabs ist aufgehoben."), "/")
         if key == "failsafe":
             return (_("Sicherheitsabschaltung aufgehoben"), _("Der Heizstab ist wieder freigegeben."), "/")
+        if key == "system:tasks":
+            return (_("App läuft wieder"), _("Alle Hintergrundaufgaben laufen wieder."), "/")
+        if key == "system:backup":
+            return (_("Sicherung wieder erfolgreich"), _("Die automatische Sicherung hat wieder geklappt."), "/einstellungen")
         return None
 
     # ------------------------------------------------------------ Versand
@@ -270,6 +297,7 @@ class Notifier:
                 await self.tick()
             except Exception:  # noqa: BLE001
                 log.exception("Benachrichtigungen fehlgeschlagen")
+            watchdog.beat("notifier")
             await asyncio.sleep(60)
 
 

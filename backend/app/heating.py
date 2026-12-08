@@ -11,14 +11,15 @@ Wasserwechsel-Modus läuft, greift die Regelung nicht ein (wie beim Pumpenplan).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timezone
 
+from . import temperature, watchdog
 from .config import get_config
 from .controls import Blocked, get_controls
 from .failsafe import get_failsafe
-from .temperature import get_provider
 
 log = logging.getLogger("aquarium.heating")
 SOURCE = "regelung"  # Quelle im Schaltprotokoll
@@ -49,6 +50,34 @@ class Heating:
         self.on_since: float | None = None
         self._seen: tuple[str, bool] | None = None
         self._wc_db: tuple[float, float | None] = (0.0, None)  # (abgefragt um, Zeitpunkt)
+        self.source = "influx"            # Herkunft des Messwerts: influx | iobroker (Ersatzquelle)
+        self._saved: dict | None = None   # zuletzt gespeicherte Sperre/Pause
+
+    # ------------------------------------------------------------------ Sperre und Pause überstehen einen Neustart
+    def _persisted(self) -> dict:
+        return {"lock": self.lock, "pause_until": self.pause_until, "pause_scene": self.pause_scene}
+
+    def load_state(self) -> None:
+        from .db import get_setting
+
+        try:
+            data = json.loads(get_setting("heating_state") or "{}")
+        except ValueError:
+            data = {}
+        self.lock = data.get("lock") or None
+        until = data.get("pause_until")
+        if until and until > time.time():
+            self.pause_until, self.pause_scene = until, data.get("pause_scene")
+        if self.lock or self.pause_until:
+            log.info("Heizungsregelung: Sperre/Pause vom letzten Lauf übernommen")
+        self._saved = self._persisted()
+
+    def save_state(self) -> None:
+        from .db import set_setting
+
+        state = self._persisted()
+        set_setting("heating_state", json.dumps(state))
+        self._saved = state
 
     # ------------------------------------------------------------------ Eingriffe von außen
     def note_change(self, key: str, on: bool, source: str, now: float | None = None) -> None:
@@ -199,17 +228,25 @@ class Heating:
     async def tick(self) -> None:
         """Ein Durchlauf: Messwert einmal lesen, dann Sicherheitsabschaltung und Regelung."""
         cfg = get_config()
-        last = None
-        try:
-            last = await asyncio.to_thread(get_provider().last)
-        except Exception as e:  # noqa: BLE001 - Influx nicht erreichbar = keine Daten
-            log.warning("Temperatur nicht lesbar: %s", e)
+        reading = await temperature.current()
+        if reading.influx_error and reading.point is None:
+            log.warning("Temperatur nicht lesbar: %s", reading.influx_error)
+        last, self.source = reading.point, reading.source
         if cfg.failsafe.enabled:
             if cfg.failsafe_device() in cfg.devices:
                 await get_failsafe().tick(last)
         await self.regulate(last)
+        if self._persisted() != self._saved:
+            try:
+                await asyncio.to_thread(self.save_state)
+            except Exception:  # noqa: BLE001 - nächster Durchlauf versucht es erneut
+                log.warning("Sperre/Pause der Heizungsregelung nicht gespeichert", exc_info=True)
 
     async def run(self) -> None:
+        try:
+            await asyncio.to_thread(self.load_state)
+        except Exception:  # noqa: BLE001
+            log.warning("Sperre/Pause der Heizungsregelung nicht lesbar", exc_info=True)
         await asyncio.sleep(5)  # erst den ersten Status von ioBroker abwarten
         cfg = get_config()
         if cfg.failsafe.enabled and cfg.failsafe_device() not in cfg.devices:
@@ -219,6 +256,7 @@ class Heating:
                 await self.tick()
             except Exception:  # noqa: BLE001
                 log.exception("Heizungsregelung: Durchlauf fehlgeschlagen")
+            watchdog.beat("heating")
             fs = get_config().failsafe
             await asyncio.sleep(max(5, min(get_config().heating.interval_s, fs.interval_s if fs.enabled else 300)))
 
@@ -241,6 +279,7 @@ class Heating:
             "device": key, "name": cfg.devices[key].name, "on": on, "state": self.state,
             "target": cfg.temperature_limits.target, "hysteresis": hc.hysteresis_c, "pause_min": hc.manual_pause_min,
             "temp": round(self.temp, 1) if self.temp is not None else None, "temp_at": self.temp_at,
+            "source": self.source,
             "pause_until": int(self.pause_until * 1000) if self.pause_until and self.pause_until > now else None,
             "pause_scene": self.pause_scene if self.pause_until and self.pause_until > now else None,
             "lock": lock,
