@@ -27,7 +27,7 @@ class FakeProvider:
 def env(make_config, monkeypatch):  # noqa: ANN001, ANN201
     make_config({"notifications": {"repeat_hours": 6, "connection_after_min": 10, "hysteresis_c": 0.3},
                  "temperature_limits": {"min": 24.0, "max": 27.0, "warn_margin": 0.5, "stale_after_min": 15}})
-    from app import api_water, notifier, push
+    from app import api_water, notifier, push, temperature
 
     clock = [1_000_000.0]
     prov = FakeProvider(clock)
@@ -41,7 +41,7 @@ def env(make_config, monkeypatch):  # noqa: ANN001, ANN201
     async def reminders():  # noqa: ANN202
         return {"alerts": [], "items": []}
 
-    monkeypatch.setattr(notifier, "get_provider", lambda: prov)
+    monkeypatch.setattr(temperature, "get_provider", lambda: prov)
     monkeypatch.setattr(notifier, "get_controls", lambda: ctl)
     monkeypatch.setattr(push, "subscription_count", lambda *a, **k: 1)
     monkeypatch.setattr(push, "send_all", send_all)

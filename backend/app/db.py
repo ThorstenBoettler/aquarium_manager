@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, LargeBinary, String, Text, create_engine, event, select
+from sqlalchemy import BigInteger, ForeignKey, LargeBinary, String, Text, UniqueConstraint, create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from .config import get_config
@@ -351,6 +351,17 @@ class Scene(Base):
     run_user: Mapped[str] = mapped_column(String(40), default="")
 
 
+class WaterValue(Base):
+    """Gemessener Wasserwert (ab 2.17.0 hier, zusätzlich in die InfluxDB gespiegelt). `t` = Zeitpunkt in ms (UTC);
+    je Parameter und Zeitpunkt ein Wert, wie in der InfluxDB."""
+    __tablename__ = "water_values"
+    __table_args__ = (UniqueConstraint("parameter", "t", name="uq_water_values_parameter_t"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parameter: Mapped[str] = mapped_column(String(60))
+    t: Mapped[int] = mapped_column(BigInteger, index=True)
+    value: Mapped[float]
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
@@ -376,7 +387,8 @@ OLD_DEFAULTS = {
     "nitrit": ("Nitrit (NO₂)", "mg/l", 2, 0.0, 0.1, 14), "phosphat": ("Phosphat (PO₄)", "mg/l", 2, 0.0, 0.5, 14),
 }
 DEFAULTS_VERSION = "2"
-SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de", "guest_access": ""}
+SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de", "guest_access": "",
+                    "backup_auto_last": "", "backup_auto_status": "", "heating_state": "", "water_values_imported": ""}
 
 
 def get_setting(key: str) -> str:

@@ -58,6 +58,8 @@ cd ~/aquarium_manager && git pull && sudo bash deploy/deploy.sh
 
 **Datenbank sichern:** Ab 2.16.0 läuft die Datenbank im WAL-Modus, neben `aquarium.db` liegen `aquarium.db-wal` und `aquarium.db-shm`. Bei laufendem Dienst ist die `.db`-Datei allein nicht vollständig. Für eine Kopie Einstellungen → Sicherung verwenden (oder den Dienst vorher stoppen); die Sicherungen dort sind einzelne, vollständige Dateien.
 
+**Automatische Sicherung (ab 2.17.0):** Die App sichert die Datenbank täglich (Standard 03:30 Uhr) nach `/var/lib/aquarium/backups/` und behält je Tag die letzte Sicherung der letzten 7 Tage und je Woche die letzte der letzten 4 Wochen. Einstellbar unter Einstellungen → Sicherung. Für eine Kopie außerhalb des LXC dort einen Zielordner eintragen, z. B. eine eingehängte NAS-Freigabe unter `/mnt/nas/aquarium`, auf die der Benutzer `aquarium` schreiben darf (Ordner unter `/home` gehen nicht, der Dienst sieht sie nicht). Im Docker-Container muss der Zielordner als Volume eingebunden sein. Schlägt eine Sicherung oder die Kopie fehl, kommt eine Push-Nachricht.
+
 **Ausprobieren ohne InfluxDB und ioBroker (Demo):**
 ```bash
 cd backend
@@ -141,7 +143,7 @@ Sofort wirksam sind Beckeninhalt, Preise, Standort, Temperaturgrenzen, Salz/Leit
 
 ### Influx-Token und Buckets
 
-Lesezugriff auf den Bucket mit Temperatur und Strom, Lese-/Schreibzugriff auf den Bucket `aquarium`. Dort speichert die App Wasserwerte, Schaltprotokoll und Preisverlauf; er wird beim ersten Schreiben angelegt, wenn der Token das darf. Zum Löschen einzelner Wasserwerte wird die Delete-API genutzt, auch dafür braucht der Token Schreibrecht.
+Lesezugriff auf den Bucket mit Temperatur und Strom, Lese-/Schreibzugriff auf den Bucket `aquarium`. Dort speichert die App Schaltprotokoll und Preisverlauf und eine Kopie der Wasserwerte (ab 2.17.0 liegen diese selbst in der App-Datenbank); er wird beim ersten Schreiben angelegt, wenn der Token das darf. Zum Löschen einzelner Wasserwerte wird die Delete-API genutzt, auch dafür braucht der Token Schreibrecht.
 
 ## Funktionsweise im Detail
 
@@ -157,6 +159,7 @@ Lesezugriff auf den Bucket mit Temperatur und Strom, Lese-/Schreibzugriff auf de
 Die App protokolliert, was sie beobachtet (Abfrage alle 5 Sekunden). Lücken, etwa wenn die App nicht lief, lassen sich aus dem ioBroker-Log füllen: Für den Schalt-Datenpunkt das Influx-Logging in ioBroker aktivieren und beim Gerät den Schaltzustand als Messreihe eintragen (`state:`). Beim Start und alle 6 Stunden werden die letzten 14 Tage nachgetragen (Quelle „ioBroker-Log“).
 
 ### Wasserwerte, Erinnerungen und Wasserwechsel
+- Ab 2.17.0 liegen die Messwerte in der App-Datenbank (und damit in jeder Sicherung). Jeder neue, geänderte oder gelöschte Wert wird zusätzlich in die InfluxDB geschrieben, z. B. für Grafana. Beim ersten Start nach dem Update übernimmt die App die vorhandenen Werte einmal aus der InfluxDB; ist sie dabei nicht erreichbar, versucht sie es alle 10 Minuten erneut und arbeitet bis dahin wie bisher direkt mit der InfluxDB.
 - Parameter mit Zielwert und Sollbereich verwaltest du im Tab „Parameter“. Die Ampel ist grün im Bereich, gelb knapp daneben (bis 25 % der Bereichsbreite), rot weiter weg.
 - Ab 2.4.0 zeigt jede Kachel zusätzlich einen Mini-Verlauf und einen Trendpfeil (steigend/fallend/stabil, aus den letzten bis zu 8 Messungen der letzten 60 Tage). Rot heißt: Der Wert entfernt sich vom Ziel und liegt schon außerhalb oder verlässt den Sollbereich voraussichtlich in den nächsten 60 Tagen. Das Diagramm zeigt die Trendlinie und wann die Grenze erreicht wird.
 - Jeder Parameter und der Wasserwechsel haben ein Intervall. Fällig = letzter Eintrag + Intervall; „bald fällig“ gilt in den letzten 15 % des Intervalls (mindestens 1 Tag).
@@ -191,20 +194,30 @@ Feste Preise (Strom €/kWh, Wasser und Abwasser €/m³) stehen in den Einstell
 Unter Einstellungen > Allgemein lässt sich zwischen °C und °F wählen. Anzeige, Eingaben, Push-Nachrichten und CSV-Export folgen der Auswahl, gespeichert wird weiter in °C (der Sensor muss °C liefern).
 
 ### Heizstab nach Temperatur regeln (optional, ab 2.9.0)
-Unter Einstellungen > Temperatur & Heizstab-Schutz > Heizungsregelung ein Gerät als Heizstab wählen. Die App schaltet es dann nach der Solltemperatur unter Grenzwerte (dieselbe wie die Linie im Diagramm) mit Schaltabstand (z. B. 25,5 ± 0,2 °C), mit Mindestlaufzeit und Mindestpause; das Gerät ist von Zeitplänen ausgenommen. Fehlen Messwerte, bleibt der Heizstab aus; läuft er zu lange am Stück (Standard 2 Std., nach einem Wasserwechsel 12 Std. lang bis 8 Std.), wird er abgeschaltet und gesperrt. Beides meldet ein Push-Alarm. Von Hand schalten pausiert die Regelung 30 Minuten, während des Wasserwechsel-Modus greift sie nicht ein. Die Sicherheitsabschaltung unten gilt dann automatisch diesem Gerät. Den Thermostat am Heizstab selbst etwas über Soll stehen lassen, als zweite Absicherung.
+Unter Einstellungen > Temperatur & Heizstab-Schutz > Heizungsregelung ein Gerät als Heizstab wählen. Die App schaltet es dann nach der Solltemperatur unter Grenzwerte (dieselbe wie die Linie im Diagramm) mit Schaltabstand (z. B. 25,5 ± 0,2 °C), mit Mindestlaufzeit und Mindestpause; das Gerät ist von Zeitplänen ausgenommen. Fehlen Messwerte, bleibt der Heizstab aus; läuft er zu lange am Stück (Standard 2 Std., nach einem Wasserwechsel 12 Std. lang bis 8 Std.), wird er abgeschaltet und gesperrt. Beides meldet ein Push-Alarm. Von Hand schalten pausiert die Regelung 30 Minuten, während des Wasserwechsel-Modus greift sie nicht ein. Die Sicherheitsabschaltung unten gilt dann automatisch diesem Gerät. Den Thermostat am Heizstab selbst etwas über Soll stehen lassen, als zweite Absicherung. Sperre und Pause überstehen ab 2.17.0 einen Neustart der App.
+
+**Ersatzquelle für die Temperatur (ab 2.17.0):** Unter Temperatur & Heizstab-Schutz → Ersatzquelle ioBroker den Datenpunkt des Temperatursensors eintragen. Liefert die InfluxDB keinen aktuellen Wert (Ausfall oder älter als 5 Minuten), liest die App die Temperatur direkt dort. Heizungsregelung, Sicherheitsabschaltung, Temperaturalarme und die Übersicht arbeiten dann weiter, nur Verlauf und Statistik fehlen solange.
 
 ### Failsafe für den Heizstab (optional, standardmäßig aus)
 Ist `failsafe.enabled: true`, schaltet die App den Heizstab ab `max_temp` aus und sperrt ihn (auch gegen Zeitpläne und Schalten von außen), bis die Temperatur unter `release_temp` fällt; optional auch bei fehlenden Messwerten (`off_if_no_data_min`). **Das ersetzt keinen Schutz in Hardware** (Thermostat, Shelly-Schutzfunktion, ioBroker-Skript); es läuft nur, solange App, InfluxDB und ioBroker laufen. Einmal gezielt testen, indem `max_temp` knapp unter die aktuelle Temperatur gesetzt wird.
 
 ## Benachrichtigungen (Browser-Push)
 
-Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, Vorrat knapp oder abgelaufen, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar. Anhaltende Störungen werden nach `repeat_hours` wiederholt, ist ein Alarm vorbei, kommt eine Entwarnung (abschaltbar). Temperaturalarme nutzen die Grenzwerte unter Temperatur & Heizstab-Schutz mit einer Hysterese (`hysteresis_c`), Verbindungsalarme kommen nach `connection_after_min` Minuten. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
+Unter Einstellungen > Benachrichtigungen pro Gerät aktivieren und wählen, was gemeldet wird: Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht und Wartung, Vorrat knapp oder abgelaufen, vergessener Wasserwechsel-Modus, ioBroker/InfluxDB nicht erreichbar und die App selbst (Hintergrundaufgabe hängt, automatische Sicherung fehlgeschlagen). Anhaltende Störungen werden nach `repeat_hours` wiederholt, ist ein Alarm vorbei, kommt eine Entwarnung (abschaltbar). Temperaturalarme nutzen die Grenzwerte unter Temperatur & Heizstab-Schutz mit einer Hysterese (`hysteresis_c`), Verbindungsalarme kommen nach `connection_after_min` Minuten. Trage als Absender deine E-Mail-Adresse ein (manche Push-Dienste verlangen sie).
 
 - **Push und die Offline-Hülle der PWA funktionieren nur über HTTPS** (oder `localhost`). Im Heimnetz über `http://<LXC-IP>:8081` sind sie nicht möglich, die App läuft aber normal.
 - **iPhone/iPad:** iOS 16.4 oder neuer; die App zuerst über „Zum Home-Bildschirm“ installieren und von dort öffnen.
 - Die Push-Schlüssel entstehen beim ersten Aufruf und liegen in der Datenbank. Wird die Datenbank gelöscht, Push auf den Geräten neu aktivieren.
 - Push läuft über den Dienst des Browsers: Google (Chrome, Edge, Android), Mozilla (Firefox), Apple (Safari, iPhone) und Microsoft (Windows). Andere Adressen nimmt der Server nicht an.
 - Erreicht ein Alarm kein einziges Gerät (z. B. Internet weg), versucht die App es alle 5 Minuten erneut, bis er zugestellt ist.
+
+### Lebenszeichen: Ausfall der App bemerken (ab 2.17.0)
+Alle Alarme kommen aus der App. Fällt sie selbst aus (abgestürzt, hängt, LXC aus), meldet sie nichts mehr. Dafür gibt es unter Einstellungen → System → Lebenszeichen nach außen:
+
+- **Adresse:** Die App ruft sie jede Minute auf, solange alle Hintergrundaufgaben laufen. Passt zu [healthchecks.io](https://healthchecks.io) (Ping-URL eintragen) und zu Uptime Kuma (Monitor-Typ „Push“, die angezeigte Push-URL eintragen). Bleiben die Aufrufe aus, meldet der Wächter das per E-Mail, Telegram usw. Der Wächter sollte nicht im selben LXC laufen.
+- **ioBroker-Datenpunkt:** Alternativ schreibt die App die aktuelle Zeit (ms) in einen Datenpunkt, z. B. `0_userdata.0.aquarium.lebenszeichen` (vorher in ioBroker als Zahl anlegen). Ein ioBroker-Skript kann melden, wenn er sich länger nicht ändert.
+
+Unter Einstellungen → System steht außerdem, wann jede Hintergrundaufgabe zuletzt lief. `GET /api/health` antwortet mit 503, sobald eine hängt (der Docker-Container gilt dann als „unhealthy“), und die App schickt dazu eine Push-Nachricht, solange sie noch senden kann.
 
 ### HTTPS einrichten
 Am einfachsten mit einem Reverse Proxy im selben LXC, z. B. Caddy:
@@ -274,6 +287,9 @@ Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`) · API-Dokum
 | „Keine Temperaturdaten gefunden“ | Bucket, Measurement, Field oder Tags der Temperatur stimmen nicht |
 | „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
 | „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten. Solange gelten alle Gerätezustände als unbekannt |
+| „InfluxDB liefert keine aktuellen Werte. Die Temperatur kommt solange direkt aus ioBroker …“ | InfluxDB weg oder das Logging des Sensors steht; die Ersatzquelle springt ein |
+| Push „Hintergrundaufgabe hängt“ | Ein Takt der App läuft nicht mehr (Einstellungen → System zeigt welcher). App neu starten, Log prüfen |
+| Push „Automatische Sicherung fehlgeschlagen“ | Platte voll, Rechte, oder der Zielordner (NAS) ist nicht eingehängt. Meldung steht unter Einstellungen → Sicherung |
 | „Einige gespeicherte Einstellungen sind ungültig …“ (Einstellungen) | Ein in der App gespeicherter Abschnitt passt nicht mehr (z. B. nach einem Update mit strengeren Grenzen) und gilt deshalb nicht, die übrigen schon. Abschnitt prüfen und neu speichern oder zurücksetzen |
 | „Unbekannter Push-Dienst“ | Der Browser nutzt einen Push-Dienst, den die App nicht kennt |
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |

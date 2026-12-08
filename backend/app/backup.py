@@ -14,17 +14,23 @@ Wiederherstellen:
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import os
 import re
+import shutil
 import sqlite3
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, pool
 
-from . import migrate
+from . import migrate, watchdog
 from .config import get_config
 from .i18n import _
 
@@ -35,7 +41,9 @@ KEEP_RESTORE = 5      # automatische Sicherungen vor einer Wiederherstellung und
 MAX_UPLOAD = 512 * 1024 * 1024
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.db$")
 STAMP_RE = re.compile(r"-(\d{8}-\d{6})(?:-\d+)?$")
-KINDS = ("manuell", "vor-migration", "vor-update", "vor-wiederherstellung", "hochgeladen")
+AUTO = "automatisch"   # tägliche Sicherung (Aufbewahrung nach Tagen und Wochen, siehe prune_auto)
+KINDS = ("manuell", AUTO, "vor-migration", "vor-update", "vor-wiederherstellung", "hochgeladen")
+RETRY_S = 3600        # automatische Sicherung fehlgeschlagen: so lange bis zum nächsten Versuch
 APP_TABLES = {"schedules", "settings"}  # gibt es in jeder Version der App
 _lock = threading.Lock()
 
@@ -53,6 +61,39 @@ def db_path() -> Path:
     if path == ":memory:":
         raise BackupError(_("Im Demo-Modus liegt die Datenbank nur im Speicher – Sicherungen sind nicht möglich."), 409)
     return Path(path)
+
+
+def _stamp(p: Path) -> datetime:
+    """Zeitpunkt aus dem Dateinamen (…-JJJJMMTT-HHMMSS.db), sonst Änderungszeit; Kopien auf der NAS behalten so ihr Datum."""
+    m = STAMP_RE.search(p.stem)
+    if m:
+        try:
+            return datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+        except ValueError:
+            pass
+    return datetime.fromtimestamp(p.stat().st_mtime)
+
+
+def prune_auto(folder: Path, stem: str, keep_days: int, keep_weeks: int) -> list[Path]:
+    """Automatische Sicherungen ausdünnen: je Tag die letzte für die letzten `keep_days` Tage (mit Sicherung) und je
+    Kalenderwoche die letzte für die letzten `keep_weeks` Wochen. Liefert die gelöschten Dateien."""
+    files = sorted(folder.glob(f"{stem}-{AUTO}-*.db"), key=lambda p: (_stamp(p), p.name), reverse=True)
+    days: set = set()
+    weeks: set = set()
+    keep: set[Path] = set()
+    for p in files:
+        t = _stamp(p)
+        if t.date() not in days and len(days) < keep_days:
+            days.add(t.date())
+            keep.add(p)
+        week = t.isocalendar()[:2]
+        if week not in weeks and len(weeks) < keep_weeks:
+            weeks.add(week)
+            keep.add(p)
+    removed = [p for p in files if p not in keep]
+    for p in removed:
+        p.unlink(missing_ok=True)
+    return removed
 
 
 def folder() -> Path:
@@ -98,6 +139,103 @@ def create(reason: str = "manuell") -> dict:
     log.info("Datenbank gesichert: %s", target)
     st = target.stat()
     return {"name": target.name, "size": st.st_size, "time": int(st.st_mtime * 1000), "kind": reason}
+
+
+def create_auto() -> dict:
+    """Tägliche Sicherung anlegen, ausdünnen und (falls eingestellt) zusätzlich in den Zielordner kopieren."""
+    cfg = get_config().backup
+    with _lock:
+        src = db_path()
+        if not src.is_file():
+            raise BackupError(_("Datenbank nicht gefunden: {p}", p=str(src)), 404)
+        target = migrate.backup(src, AUTO, keep=10_000)  # ausgedünnt wird nach Tagen/Wochen
+        prune_auto(target.parent, src.stem, cfg.keep_days, cfg.keep_weeks)
+    log.info("Automatische Sicherung: %s", target)
+    info = {"name": target.name, "size": target.stat().st_size, "copied_to": None, "error": None}
+    if cfg.copy_to:
+        try:
+            copy_to(target, Path(cfg.copy_to), src.stem)
+            info["copied_to"] = cfg.copy_to
+        except BackupError as e:  # die Sicherung selbst liegt vor, nur die Kopie fehlt
+            log.warning("Automatische Sicherung: %s", e)
+            info["error"] = str(e)
+    return info
+
+
+def copy_to(target: Path, dest: Path, stem: str) -> None:
+    cfg = get_config().backup
+    if not dest.is_dir():
+        raise BackupError(_("Gesichert, aber der Zielordner {p} ist nicht erreichbar (Freigabe eingehängt?).", p=str(dest)))
+    tmp = dest / f".{target.name}.tmp"
+    try:
+        shutil.copyfile(target, tmp)
+        os.replace(tmp, dest / target.name)  # erst vollständig kopiert, dann unter dem richtigen Namen
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        raise BackupError(_("Gesichert, aber die Kopie nach {p} ist fehlgeschlagen: {e}", p=str(dest), e=e.strerror or str(e))) from None
+    prune_auto(dest, stem, cfg.keep_days, cfg.keep_weeks)
+
+
+# ------------------------------------------------------------------------- tägliche Sicherung
+_retry_at = 0.0
+
+
+def auto_status() -> dict:
+    """Letzte automatische Sicherung: {"time": ms, "name", "copied_to", "error"} (leer = noch keine)."""
+    from .db import get_setting
+
+    try:
+        return json.loads(get_setting("backup_auto_status") or "{}")
+    except ValueError:
+        return {}
+
+
+def _record(today: str, status: dict) -> None:
+    from .db import set_setting
+
+    set_setting("backup_auto_status", json.dumps(status, ensure_ascii=False))
+    if status.get("name") and not status.get("error"):
+        set_setting("backup_auto_last", today)  # erledigt; sonst nach RETRY_S erneut (auch für die Kopie)
+
+
+async def tick(now: float | None = None) -> bool:
+    """Einmal täglich ab der eingestellten Uhrzeit (verpasst = sofort nachholen). True, wenn gesichert wurde."""
+    global _retry_at
+    cfg = get_config()
+    if not cfg.backup.auto or cfg.app.db_path == ":memory:":
+        return False
+    now = now or time.time()
+    local = datetime.fromtimestamp(now, ZoneInfo(cfg.app.timezone))
+    today = local.strftime("%Y-%m-%d")
+    if local.strftime("%H:%M") < cfg.backup.time or now < _retry_at:
+        return False
+    from .db import get_setting
+
+    if await asyncio.to_thread(get_setting, "backup_auto_last") == today:
+        return False
+    status: dict = {"time": int(now * 1000)}
+    try:
+        info = await asyncio.to_thread(create_auto)
+        status.update(name=info["name"], copied_to=info["copied_to"], error=info["error"])
+        _retry_at = now + RETRY_S if info["error"] else 0.0
+    except Exception as e:  # noqa: BLE001 - Meldung in Einstellungen → Sicherung und per Push
+        log.exception("Automatische Sicherung fehlgeschlagen")
+        msg = str(e) if isinstance(e, BackupError) else f"{type(e).__name__}: {e}"
+        status.update(name=None, copied_to=None, error=msg[:300])
+        _retry_at = now + RETRY_S
+    await asyncio.to_thread(_record, today, status)
+    return True
+
+
+async def run() -> None:
+    await asyncio.sleep(60)  # nicht gleich beim Start, erst muss alles laufen
+    while True:
+        try:
+            await tick()
+        except Exception:  # noqa: BLE001
+            log.exception("Automatische Sicherung: Durchlauf fehlgeschlagen")
+        watchdog.beat("backup")
+        await asyncio.sleep(60)
 
 
 def delete(name: str) -> None:

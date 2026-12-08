@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +21,7 @@ from .notifier import get_notifier
 from .schedules import get_scheduler
 from .controls import get_controls
 from .config import get_config, get_secrets
-from .temperature import PRESETS, get_provider, window_seconds
+from .temperature import PRESETS, Reading, current, get_provider, window_seconds
 
 log = logging.getLogger("aquarium")
 @asynccontextmanager
@@ -44,11 +44,15 @@ async def lifespan(_: FastAPI):
 
     scenes.refresh_cache()  # laufende Szenen (mit Dauer) überstehen einen Neustart
     ctl.on_pump_change = sched.note_pump_change
-    from . import statelog
+    from . import backup, statelog, water, watchdog
 
+    watchdog.reset()
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run()),
              asyncio.create_task(api_supplies.run()),
-             asyncio.create_task(get_heating().run())]  # Heizungsregelung und Sicherheitsabschaltung
+             asyncio.create_task(get_heating().run()),  # Heizungsregelung und Sicherheitsabschaltung
+             asyncio.create_task(backup.run()),         # tägliche Sicherung
+             asyncio.create_task(water.import_loop()),  # Wasserwerte einmalig aus der InfluxDB übernehmen
+             asyncio.create_task(watchdog.run())]       # Lebenszeichen nach außen
     yield
     for t in tasks:
         t.cancel()
@@ -80,8 +84,14 @@ private = APIRouter(prefix="/api", dependencies=[Depends(auth.guard())])
 
 
 @public.get("/health")
-def health():
-    return {"ok": True}
+def health(response: Response):
+    """Für Docker, deploy.sh und externe Wächter: 503, sobald eine Hintergrundaufgabe hängt."""
+    from . import watchdog
+
+    st = watchdog.status()
+    if not st["ok"]:
+        response.status_code = 503
+    return {"ok": st["ok"], "tasks": {name: t["ok"] for name, t in st["tasks"].items()}}
 
 
 # ----------------------------------------------------------- Temperatur
@@ -94,52 +104,69 @@ def _status(value: float) -> str:
 
 
 @private.get("/dashboard")
-def dashboard():
+async def dashboard():
+    reading = await current()  # InfluxDB, ersatzweise ioBroker
+    return await asyncio.to_thread(_dashboard, reading)
+
+
+def _dashboard(reading: Reading) -> dict:
     cfg = get_config()
     lim = cfg.temperature_limits
     now = datetime.now(timezone.utc)
     alerts: list[dict] = []
     temperature = None
     history: list = []
+    influx_ok = reading.influx_error is None
+    last = reading.point
 
-    try:
-        prov = get_provider()
-        last = prov.last()
-        if last is None:
+    if last is None:
+        if influx_ok:
             alerts.append({"level": "alarm", "text": _("Keine Temperaturdaten gefunden. Bucket, Measurement und Field in der config.yaml prüfen.")})
         else:
-            ts_ms, value = last
-            age_s = max(0, int(now.timestamp() - ts_ms / 1000))
-            stale = age_s > lim.stale_after_min * 60
-            status = _status(value)
+            log.error("Temperaturabfrage fehlgeschlagen: %s", reading.influx_error)
+            alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
+    else:
+        ts_ms, value = last
+        age_s = max(0, int(now.timestamp() - ts_ms / 1000))
+        stale = age_s > lim.stale_after_min * 60
+        status = _status(value)
+        delta, stats = 0.0, None
+        if influx_ok:
+            try:
+                prov = get_provider()
+                recent = prov.mean(now - timedelta(minutes=15), now + timedelta(minutes=1))
+                before = prov.mean(now - timedelta(minutes=80), now - timedelta(minutes=60))
+                delta = round(recent - before, 2) if recent is not None and before is not None else 0.0
+                stats = prov.stats(now - timedelta(hours=24), now)
+                history = prov.series(now - timedelta(hours=24), now, 600)
+            except Exception:  # noqa: BLE001 - Dashboard soll nie komplett ausfallen
+                log.exception("Temperaturverlauf fehlgeschlagen")
+                influx_ok = False
+        trend = "rising" if delta >= 0.1 else "falling" if delta <= -0.1 else "steady"
 
-            recent = prov.mean(now - timedelta(minutes=15), now + timedelta(minutes=1))
-            before = prov.mean(now - timedelta(minutes=80), now - timedelta(minutes=60))
-            delta = round(recent - before, 2) if recent is not None and before is not None else 0.0
-            trend = "rising" if delta >= 0.1 else "falling" if delta <= -0.1 else "steady"
+        temperature = {
+            "value": round(value, 1),
+            "time": ts_ms,
+            "age_s": age_s,
+            "stale": stale,
+            "status": status,
+            "trend": trend,
+            "trend_delta_per_h": delta,
+            "limits": {"min": lim.min, "max": lim.max, "target": lim.target},
+            "stats_24h": stats,
+            "source": reading.source,
+        }
 
-            temperature = {
-                "value": round(value, 1),
-                "time": ts_ms,
-                "age_s": age_s,
-                "stale": stale,
-                "status": status,
-                "trend": trend,
-                "trend_delta_per_h": delta,
-                "limits": {"min": lim.min, "max": lim.max, "target": lim.target},
-                "stats_24h": prov.stats(now - timedelta(hours=24), now),
-            }
-            history = prov.series(now - timedelta(hours=24), now, 600)
-
-            if stale:
-                alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
-            if status == "alarm":
-                alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
-            elif status == "warn":
-                alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
-    except Exception:  # noqa: BLE001 - Dashboard soll nie komplett ausfallen
-        log.exception("Temperaturabfrage fehlgeschlagen")
-        alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
+        if reading.source == "iobroker":
+            alerts.append({"level": "warn", "text": _("InfluxDB liefert keine aktuellen Werte. Die Temperatur kommt solange direkt aus ioBroker, Verlauf und Statistik fehlen.")})
+        elif not influx_ok:
+            alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
+        if stale:
+            alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
+        if status == "alarm":
+            alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
+        elif status == "warn":
+            alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
 
     return {"temperature": temperature, "history_24h": history, "alerts": alerts, "demo": cfg.app.demo}
 

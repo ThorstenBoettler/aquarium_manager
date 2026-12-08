@@ -433,10 +433,19 @@ export interface SettingsResponse {
     influx_url: string; influx_org: string; app_bucket: string; iobroker_url: string; auth_mode: string; timezone: string;
     db_path: string; config_file: string; demo: boolean; supervised: boolean; version?: string;
   };
+  /** Hintergrundaufgaben (ab 2.17.0): wann zuletzt gelaufen, ob in der Frist. */
+  health?: { ok: boolean; uptime_s: number; tasks: Record<string, TaskHealth> };
+  /** Letztes Lebenszeichen nach außen (ab 2.17.0). */
+  heartbeat?: { time: number | null; ok: boolean | null; error: string | null };
 }
-export type BackupKind = 'manuell' | 'vor-migration' | 'vor-update' | 'vor-wiederherstellung' | 'hochgeladen' | 'andere';
+export interface TaskHealth { age_s: number | null; limit_s: number; ok: boolean }
+export type BackupKind = 'manuell' | 'automatisch' | 'vor-migration' | 'vor-update' | 'vor-wiederherstellung' | 'hochgeladen' | 'andere';
 export interface BackupInfo { name: string; size: number; time: number; kind: BackupKind }
-export interface BackupList { available: boolean; backups: BackupInfo[]; folder: string | null; db_size: number | null; supervised?: boolean; note?: string }
+export interface BackupList {
+  available: boolean; backups: BackupInfo[]; folder: string | null; db_size: number | null; supervised?: boolean; note?: string;
+  /** Letzte automatische Sicherung (ab 2.17.0). */
+  auto?: { time?: number; name?: string | null; copied_to?: string | null; error?: string | null };
+}
 export interface RestoreResult {
   ok: boolean; restored: string; safety_backup: string | null; migrated_from: string | null; restarting: boolean; supervised: boolean;
 }

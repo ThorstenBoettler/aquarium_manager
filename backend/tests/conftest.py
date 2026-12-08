@@ -32,8 +32,11 @@ def reset_state() -> None:
         attr = _SINGLETONS.get(name)
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
-    from app import config, costs, i18n, updates
-    from app import scenes
+    from app import backup, config, costs, i18n, scenes, updates, watchdog
+
+    backup._retry_at = 0.0
+    watchdog.reset()
+    watchdog.last_ping.update(time=None, ok=None, error=None)
 
     scenes._running.clear()
     scenes._fired.clear()

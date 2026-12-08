@@ -364,4 +364,22 @@ MESSAGES = {
     "Diese Funktion ist ausgeschaltet.": "This feature is turned off.",
     # Robustheit (2.16.0)
     "Unbekannter Push-Dienst. Benachrichtigungen funktionieren mit Chrome, Edge, Firefox und Safari.": "Unknown push service. Notifications work with Chrome, Edge, Firefox and Safari.",
+    # Wächter, Sicherung, Ersatz-Temperatur (2.17.0)
+    "Gerätestatus": "Device status",
+    "Zeitpläne und Szenen": "Schedules and scenes",
+    "Heizungsregelung": "Heater control",
+    "Benachrichtigungen": "Notifications",
+    "Vorrat": "Supplies",
+    "Sicherung": "Backup",
+    "Hintergrundaufgabe hängt": "Background task stuck",
+    "Diese Aufgaben der App laufen nicht mehr: {list}. Bitte die App neu starten und das Log prüfen.": "These app tasks are no longer running: {list}. Please restart the app and check the log.",
+    "App läuft wieder": "App running again",
+    "Alle Hintergrundaufgaben laufen wieder.": "All background tasks are running again.",
+    "Automatische Sicherung fehlgeschlagen": "Automatic backup failed",
+    "Sicherung wieder erfolgreich": "Backup working again",
+    "Die automatische Sicherung hat wieder geklappt.": "The automatic backup succeeded again.",
+    "Gesichert, aber der Zielordner {p} ist nicht erreichbar (Freigabe eingehängt?).": "Backed up, but the target folder {p} is not reachable (is the share mounted?).",
+    "Gesichert, aber die Kopie nach {p} ist fehlgeschlagen: {e}": "Backed up, but copying to {p} failed: {e}",
+    "Die Temperatur kommt solange direkt aus ioBroker, Verlauf und Stromdaten fehlen.": "Meanwhile the temperature comes directly from ioBroker; history and power data are missing.",
+    "InfluxDB liefert keine aktuellen Werte. Die Temperatur kommt solange direkt aus ioBroker, Verlauf und Statistik fehlen.": "InfluxDB has no current values. Meanwhile the temperature comes directly from ioBroker; history and statistics are missing.",
 }

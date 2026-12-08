@@ -23,7 +23,10 @@ def client_factory(make_config):
 
 def test_health(client_factory):
     c = client_factory()
-    assert c.get("/api/health").json() == {"ok": True}
+    r = c.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and set(body["tasks"]) >= {"polling", "scheduler", "heating", "notifier", "backup"}
 
 
 def test_gastzugang_bei_auth_none(client_factory):

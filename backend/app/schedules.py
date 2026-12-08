@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from .config import get_config
 from .controls import get_controls
-from . import pump_plan
+from . import pump_plan, watchdog
 from .db import PumpProfile, Schedule, session
 
 log = logging.getLogger("aquarium.scheduler")
@@ -270,6 +270,7 @@ class Scheduler:
                 await self.tick_pump()
             except Exception:  # noqa: BLE001
                 log.exception("Zeitplan-Abgleich fehlgeschlagen")
+            watchdog.beat("scheduler")
             await asyncio.sleep(max(5, self.cfg.scheduler.interval_s))
 
 

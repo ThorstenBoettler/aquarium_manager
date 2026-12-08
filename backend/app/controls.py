@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import watchdog
 from .config import get_config
 from .events import (
     EventStore, InfluxEventStore, MemoryEventStore, build_intervals, range_days, split_by_day,
@@ -201,6 +202,7 @@ class Controls:
             except Exception:  # noqa: BLE001
                 log.exception("Polling fehlgeschlagen")
                 self.io_ok = False
+            watchdog.beat("polling")
             await asyncio.sleep(max(2, self.cfg.iobroker.poll_interval_s))
 
     # --------------------------------------------------------- Schreiben
