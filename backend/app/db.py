@@ -447,8 +447,14 @@ def _factory() -> sessionmaker[Session]:
 def close() -> None:
     """Offene Verbindungen schließen (beim Beenden der App). SQLite übernimmt dabei den Inhalt der -wal-Datei in die
     Datenbank, die danach wieder für sich allein vollständig ist."""
-    if _factory.cache_info().currsize:
-        _factory().kw["bind"].dispose()
+    if not _factory.cache_info().currsize:
+        return
+    engine = _factory().kw["bind"]
+    # Nur bei einer Datei: dispose() schließt dort nur freie Verbindungen, eine gerade benutzte (z. B. ein noch laufender
+    # Hintergrund-Thread aus asyncio.to_thread) bleibt unberührt. Bei :memory: teilen sich alle Threads EINE Verbindung
+    # (StaticPool); sie während einer Abfrage zu schließen lässt SQLite abstürzen, und zu sichern gibt es dort nichts.
+    if not isinstance(engine.pool, StaticPool):
+        engine.dispose()
 
 
 @contextmanager
