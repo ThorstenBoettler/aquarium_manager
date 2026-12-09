@@ -703,13 +703,13 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI): `/api/docs`, OpenAPI-Sche
 
 ## 8. Frontend
 
-Angular mit Standalone-Komponenten, Signals und lazy geladenen Routen; Diagramme mit ECharts; Das Layout passt sich an: ab 860 px Breite eine Seitenleiste links, darunter eine Navigationsleiste unten und die Umschalter für Sprache, Design und Abmelden fest oben rechts.
+Angular mit Standalone-Komponenten, Signals und lazy geladenen Routen; Diagramme mit ECharts; Das Layout passt sich an: ab 860 px Breite eine Seitenleiste links mit allen Seiten, darunter (Handy) eine Leiste unten mit Übersicht, Steuerung, Wasser und Verlauf (`MOBILE_MAIN` in `core/features.ts`) und „Mehr“ für alle übrigen Seiten (ab 2.18.0). „Mehr“ öffnet ein Feld über der Leiste, trägt die Summe der Abzeichen seiner Seiten (rot, sobald eines rot ist) und ist hervorgehoben, wenn die offene Seite darin liegt; es schließt beim Seitenwechsel, Tippen daneben oder Escape. Die Umschalter für Sprache, Design und Abmelden stehen am Handy fest oben rechts.
 
 ### 8.1 Verzeichnisse (`frontend/src/app/`)
 
 | Ordner | Inhalt |
 |---|---|
-| `core/` | Dienste: `api.ts` (typisierte HTTP-Aufrufe), `session.ts` (Token, Guard, Interceptor, Theme), `connection.ts` (Erreichbarkeit), `controls.ts` (Gerätestatus, alle 5 s), `reminders.ts` (Fälligkeiten), `push.ts`, `i18n.ts`, `title.ts`, `format.ts` |
+| `core/` | Dienste: `api.ts` (typisierte HTTP-Aufrufe), `session.ts` (Token, Guard, Interceptor, Theme), `connection.ts` (Erreichbarkeit), `controls.ts` (Gerätestatus, alle 5 s), `reminders.ts` (Fälligkeiten), `poll.ts` (wiederholte Abfragen, siehe 8.5), `push.ts`, `i18n.ts`, `title.ts`, `format.ts` |
 | `pages/` | Seiten (siehe 8.2) und die Hülle `shell.ts` mit Navigation |
 | `ui/` | wiederverwendbare Bausteine: `tank-gauge`, `temp-chart`, `echart`, `device-list`, `power-now`, `pump-schedules` |
 | `i18n/` | Wörterbücher `de.ts`, `en.ts`, `index.ts` |
@@ -751,7 +751,7 @@ location = /manifest.webmanifest {
 **Nach dem Deploy auf dem iPhone:** App vom Home-Bildschirm löschen, unter Einstellungen → Apps → Safari → Erweitert → Websitedaten die Domain löschen und die App über „Zum Home-Bildschirm“ neu hinzufügen. Sonst bleibt das alte Ersatz-Icon.
 
 ### 8.5 Aktualisierung der Daten
-Der Gerätestatus wird alle 5 Sekunden abgefragt (solange eine Seite ihn nutzt), alle übrigen Daten beim Öffnen einer Seite bzw. nach Aktionen. Der Server verhindert zusätzliche Last durch kurze Caches (Strom 20 s, Kosten 120 s) und ein Lesen höchstens im Polling-Takt.
+Wiederholte Abfragen laufen über `poll()` (`core/poll.ts`, ab 2.18.0): Gerätestatus alle 5 s (solange eine Seite ihn nutzt), Übersicht und Stromverbrauch alle 30 s, Pumpenplan alle 60 s (nicht während der Bearbeitung), Fälligkeiten für die Abzeichen alle 5 Minuten. Die nächste Abfrage startet erst den Takt nach dem Ende der vorigen, langsame Antworten stapeln sich also nicht. Ist der Tab bzw. die App im Hintergrund (`document.visibilityState`), ruht die Abfrage; beim Zurückkommen lädt sie sofort, wenn der letzte Stand älter als der Takt ist. Beim Verlassen der Seite wird eine laufende Anfrage abgebrochen. Alle übrigen Daten kommen beim Öffnen einer Seite bzw. nach Aktionen. Der Server verhindert zusätzliche Last durch kurze Caches (Strom 20 s, Kosten 120 s) und ein Lesen höchstens im Polling-Takt.
 
 ---
 
@@ -808,7 +808,7 @@ Die Demo-Daten sind deutsch beschriftet (Gerätenamen, Parameter, Zeitplan) und 
 
 **Neue Tabelle oder Spalte:** Modell in `db.py` ergänzen; neue Tabellen legt `create_all` an, neue Spalten bestehender Tabellen brauchen einen `ALTER TABLE`-Schritt in `_migrate()`.
 
-**Neue Seite:** Komponente in `pages/`, Route in `app.routes.ts` (mit Titel-Schlüssel), Menüeintrag in `shell.ts`, Texte in `i18n/de.ts` und `en.ts`, API-Aufrufe in `core/api.ts`, Router im Backend in `main.py` registrieren.
+**Neue Seite:** Komponente in `pages/`, Route in `app.routes.ts` (mit Titel-Schlüssel), Menüeintrag in `shell.ts` (am Handy automatisch unter „Mehr“), Texte in `i18n/de.ts` und `en.ts`, API-Aufrufe in `core/api.ts`, Router im Backend in `main.py` registrieren.
 
 **Neue Benachrichtigung:** in `Notifier.gather()` einen Eintrag mit Schlüssel, Kategorie, Titel, Text und Ziel ergänzen; eine neue Kategorie zusätzlich in `NotificationsCfg` und in den Einstellungen.
 

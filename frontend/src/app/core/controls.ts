@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { t, tl } from './i18n';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
+import { poll } from './poll';
 import { ApiService, Controls, SceneRun } from './api';
 
 @Injectable({ providedIn: 'root' })
@@ -12,18 +13,15 @@ export class ControlStore {
   busy = signal<ReadonlySet<string>>(new Set());
   receivedAt = signal(Date.now());
 
-  /** Status alle 5 Sekunden aktualisieren, solange die Komponente lebt. */
+  /** Status alle 5 Sekunden aktualisieren, solange die Komponente lebt und die Seite sichtbar ist. */
   watch(destroyRef: DestroyRef) {
-    this.load();
-    const timer = setInterval(() => this.load(), 5000);
-    destroyRef.onDestroy(() => clearInterval(timer));
+    poll(destroyRef, 5000, () => this.fetch());
   }
 
-  load() {
-    this.api.controls().subscribe({
-      next: (c) => this.apply(c),
-      error: () => this.failed.set(true),
-    });
+  load() { this.fetch().subscribe({ error: () => undefined }); }
+
+  private fetch() {
+    return this.api.controls().pipe(tap({ next: (c) => this.apply(c), error: () => this.failed.set(true) }));
   }
 
   toggle(key: string, on: boolean) { this.run(key, this.api.setDevice(key, on)); }
