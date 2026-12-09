@@ -163,7 +163,15 @@ export type StockEventKind = 'start' | 'add' | 'offspring' | 'remove' | 'loss' |
 export interface StockGroup {
   id: number; name: string; scientific: string; kind: StockKind; count: number; introduced: number; notes: string; tag: string;
   photo: number | null; archived: number | null; animals_active: number; animals_total: number; males: number; females: number;
+  /** Preis pro Stück; value = Wert der Art im Becken (null = kein Preis bekannt), unpriced = Tiere ohne Preis */
+  price: number | null; value: number | null; unpriced: number;
+  /** Steckbrief-Bereiche (Temperatur in °C) für den Abgleich mit den Beckenwerten */
+  temp_min: number | null; temp_max: number | null; ph_min: number | null; ph_max: number | null;
 }
+/** Textfelder des Steckbriefs: Herkunft, weitere Wasserwerte, Endgröße, Aquariengröße, Fortpflanzung, Verhalten, Haltung, Ernährung */
+export type StockTextField = 'habitat' | 'water' | 'size' | 'tank' | 'breeding' | 'behavior' | 'keeping' | 'diet';
+export interface StockExtra { label: string; text: string }
+export interface StockTank { temp: { t: number; v: number } | null; ph: { t: number; v: number } | null }
 export interface StockAnimal {
   id: number; name: string; introduced: number | null; sex: 'male' | 'female' | 'unknown'; origin: '' | 'dealer' | 'bred' | 'trade' | null;
   price: number | null; notes: string; photo: number | null; gone: number | null; gone_kind: 'remove' | 'loss' | null;
@@ -173,12 +181,15 @@ export interface StockEvent {
   journal_id: number | null; user: string | null; user_deleted: boolean;
 }
 export interface StockDetail extends StockGroup {
+  profile: Record<StockTextField, string>; extra: StockExtra[];
   animals: StockAnimal[]; events: StockEvent[]; history: { t: number; count: number }[]; journal: JournalEntry[];
   user: string | null; user_deleted: boolean;
 }
-export interface StockList { groups: StockGroup[]; summary: Record<StockKind, { count: number; groups: number }> }
-export interface StockGroupDraft {
+export interface StockSummary { count: number; groups: number; value: number | null; unpriced: number }
+export interface StockList { groups: StockGroup[]; summary: Record<StockKind, StockSummary> }
+export interface StockGroupDraft extends Partial<Record<StockTextField, string>> {
   name: string; scientific: string; kind: StockKind; count?: number; introduced: number | null; notes: string; tag: string; journal?: boolean;
+  price?: number | null; temp_min?: number | null; temp_max?: number | null; ph_min?: number | null; ph_max?: number | null; extra?: StockExtra[];
 }
 export interface StockEventDraft { kind: Exclude<StockEventKind, 'start'>; t: number | null; amount: number; animal_id: number | null; note: string; journal: boolean }
 export interface StockAnimalDraft {
@@ -331,6 +342,8 @@ export class ApiService {
   // Bestand
   stock(): Observable<StockList> { return this.http.get<StockList>('/api/stock'); }
   stockGroup(id: number): Observable<StockDetail> { return this.http.get<StockDetail>(`/api/stock/${id}`); }
+  stockLabels(): Observable<{ labels: string[] }> { return this.http.get<{ labels: string[] }>('/api/stock/labels'); }
+  stockTank(): Observable<StockTank> { return this.http.get<StockTank>('/api/stock/tank'); }
   createStock(b: StockGroupDraft): Observable<StockDetail> { return this.http.post<StockDetail>('/api/stock', b); }
   updateStock(id: number, b: StockGroupDraft): Observable<StockDetail> { return this.http.put<StockDetail>(`/api/stock/${id}`, b); }
   deleteStock(id: number): Observable<unknown> { return this.http.delete(`/api/stock/${id}`); }

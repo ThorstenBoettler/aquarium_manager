@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.20.0]
+
+### Bestand: Steckbrief und Wert des Besatzes
+- **Steckbrief je Art:** Herkunft, Fortpflanzung, Temperatur, Wasserwerte, Verhalten, Haltung, Endgröße,
+  Aquariengröße und Ernährung, alles optional. Kurze Angaben sind einzeilig (bis 200 Zeichen), längere Texte
+  mehrzeilig (bis 2000 Zeichen). Die Detailseite zeigt ihn als eigene Karte; am Handy sind lange Texte zuerst
+  gekürzt und klappen mit „mehr anzeigen“ auf. Leere Felder bleiben ausgeblendet.
+- **Eigene Felder:** Bis zu 20 zusätzliche Felder mit eigener Bezeichnung, z. B. „Licht“ bei Pflanzen. Schon
+  benutzte Bezeichnungen werden beim Tippen vorgeschlagen.
+- **Abgleich mit dem Becken:** Temperatur und pH-Wert werden als Bereich „von bis“ eingetragen (Temperatur auch in
+  °F). Der Steckbrief zeigt, ob die aktuelle Beckentemperatur und der zuletzt gemessene pH-Wert passen; passt etwas
+  nicht, trägt die Kachel in der Übersicht ein Warndreieck.
+- **Wert des Besatzes:** Neues Feld „Preis pro Stück“ bei der Art. Die Bestandsübersicht zeigt den Wert aller Tiere,
+  die gerade im Becken sind, passend zum Typ-Filter, und nennt Arten ohne Preis. Ein Einzeltier mit eigenem
+  Kaufpreis zählt mit diesem Preis; abgegebene und verstorbene Tiere zählen nicht mehr. Die Detailseite zeigt Preis
+  und Wert der Art.
+- Der CSV-Export des Bestands enthält Preis pro Stück, Wert und alle Steckbrief-Felder.
+- Die Datenbank bekommt dafür neue Spalten (Migration 0011, läuft beim Start automatisch). Bestehende Arten bleiben
+  unverändert.
+
 ## [2.19.0]
 
 ### Sprache je Benutzer

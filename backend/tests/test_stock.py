@@ -1,6 +1,7 @@
 """Bestandsbuch: Gruppen, Veränderungen, Einzeltiere, Archiv, Tagebuch-Verknüpfung, Fotos, Rechte und Export."""
 from __future__ import annotations
 
+import csv
 import io
 from datetime import datetime, timedelta, timezone
 
@@ -127,7 +128,7 @@ def test_archiv_und_zurueck(client):
     g = event(client, g["id"], "loss", 2)
     assert g["count"] == 0 and g["archived"] is not None
     lst = client.get("/api/stock").json()
-    assert lst["summary"]["fish"] == {"count": 0, "groups": 0} and lst["groups"][0]["archived"]
+    assert lst["summary"]["fish"] == {"count": 0, "groups": 0, "value": None, "unpriced": 0} and lst["groups"][0]["archived"]
     g = event(client, g["id"], "add", 3)
     assert g["count"] == 3 and g["archived"] is None
 
@@ -138,8 +139,9 @@ def test_zusammenfassung(client):
     group(client, name="Garnele", kind="invertebrate", count=20)
     group(client, name="Wasserpest", kind="plant", count=5)
     s = client.get("/api/stock").json()["summary"]
-    assert s["fish"] == {"count": 16, "groups": 2}
-    assert s["invertebrate"] == {"count": 20, "groups": 1} and s["plant"]["groups"] == 1 and s["coral"]["groups"] == 0
+    assert s["fish"] == {"count": 16, "groups": 2, "value": None, "unpriced": 2}
+    assert s["invertebrate"]["count"] == 20 and s["invertebrate"]["groups"] == 1
+    assert s["plant"]["groups"] == 1 and s["coral"]["groups"] == 0
 
 
 def test_einzeltiere(client):
@@ -281,3 +283,111 @@ def test_sicherung_enthaelt_bestand(make_config, tmp_path):
         backup.restore(backup.resolve(saved["name"]))
         assert c.get(f"/api/stock/{g['id']}").json()["count"] == 10
         assert c.get(f"/api/stock/photos/{pid}").content == before
+
+
+# ------------------------------------------------------------------------------- Steckbrief und Wert (2.20.0)
+STECKBRIEF = {"habitat": "Malawisee  (Cobue/Mozambique)", "breeding": "Maulbrüter.\nDie Weibchen brüten im Maul. ",
+              "temp_min": 24, "temp_max": 26, "ph_min": 7.5, "ph_max": 8.5, "water": "GH 10–20 °dH", "behavior": "Revierbildend",
+              "keeping": "Gruppe von 10 Tieren", "size": "9–11 cm", "tank": "ab 400 Liter", "diet": "Aufwuchsfresser",
+              "extra": [{"label": " Licht ", "text": "egal"}, {"label": "", "text": ""}, {"label": "Leer", "text": " "}]}
+
+
+def test_steckbrief_anlegen_und_aendern(client):
+    g = group(client, name="Cobue", price=12.5, **STECKBRIEF)
+    p = g["profile"]
+    assert p["habitat"] == "Malawisee (Cobue/Mozambique)"  # einzeilig: Leerraum zusammengefasst
+    assert p["breeding"] == "Maulbrüter.\nDie Weibchen brüten im Maul."  # mehrzeilig: Zeilenumbruch bleibt
+    assert (p["water"], p["behavior"], p["keeping"], p["size"], p["tank"], p["diet"]) == (
+        "GH 10–20 °dH", "Revierbildend", "Gruppe von 10 Tieren", "9–11 cm", "ab 400 Liter", "Aufwuchsfresser")
+    assert (g["temp_min"], g["temp_max"], g["ph_min"], g["ph_max"], g["price"]) == (24, 26, 7.5, 8.5, 12.5)
+    assert g["extra"] == [{"label": "Licht", "text": "egal"}]  # leere Felder fallen weg
+    # Ein Gerät mit altem Formular schickt keinen Steckbrief mit: nichts geht verloren
+    base = {"name": "Cobue", "scientific": "", "kind": "fish", "notes": "", "tag": ""}
+    g2 = client.put(f"/api/stock/{g['id']}", json=base).json()
+    assert g2["profile"] == g["profile"] and g2["extra"] == g["extra"] and g2["temp_min"] == 24 and g2["price"] == 12.5
+    # Mitgeschickte Felder werden geändert bzw. geleert
+    g3 = client.put(f"/api/stock/{g['id']}", json={**base, "habitat": "", "temp_min": None, "price": None, "extra": []}).json()
+    assert g3["profile"]["habitat"] == "" and g3["temp_min"] is None and g3["temp_max"] == 26 and g3["price"] is None
+    assert g3["extra"] == [] and g3["profile"]["diet"] == "Aufwuchsfresser"
+    # Liste liefert die Bereiche für den Abgleich auf den Kacheln
+    row = client.get("/api/stock").json()["groups"][0]
+    assert (row["temp_max"], row["ph_min"], row["ph_max"]) == (26, 7.5, 8.5) and "profile" not in row
+
+
+@pytest.mark.parametrize("bad", [
+    {"temp_min": 27, "temp_max": 26}, {"ph_min": 8, "ph_max": 7}, {"ph_max": 15}, {"temp_min": -1}, {"price": -1},
+    {"habitat": "x" * 201}, {"diet": "x" * 2001}, {"extra": [{"label": "", "text": "ohne Bezeichnung"}]},
+    {"extra": [{"label": "x" * 41, "text": "a"}]}, {"extra": [{"label": f"F{i}", "text": "a"} for i in range(21)]},
+])
+def test_steckbrief_pruefung(client, bad):
+    r = client.post("/api/stock", json={"name": "Falsch", "count": 1, **bad})
+    assert r.status_code == 422, r.text
+
+
+def test_wert_des_besatzes(client):
+    a = group(client, name="Neon", count=10, price=2.5)
+    assert (a["value"], a["unpriced"]) == (25, 0)
+    # Ohne Preis pro Stück zählen nur Einzeltiere mit eigenem Kaufpreis, der Rest fehlt
+    b = group(client, name="Skalar", count=4)
+    b = client.post(f"/api/stock/{b['id']}/animals", json={"name": "Fleck", "price": 20}).json()
+    assert (b["value"], b["unpriced"]) == (20, 3)
+    # Mit Preis pro Stück: eigener Kaufpreis gilt für das Einzeltier, die übrigen Tiere zum Stückpreis
+    c = group(client, name="Garnele", kind="invertebrate", count=5, price=3)
+    c = client.post(f"/api/stock/{c['id']}/animals", json={"name": "Blau", "price": 10}).json()
+    assert (c["value"], c["unpriced"]) == (22, 0)
+    blau = c["animals"][0]["id"]
+    # Verstorbene Tiere zählen nicht mehr, Nachwuchs zählt zum Stückpreis
+    c = event(client, c["id"], "loss", animal_id=blau)
+    assert (c["count"], c["value"]) == (4, 12)
+    c = event(client, c["id"], "offspring", 2)
+    assert c["value"] == 18
+    # Archivierte Arten zählen nicht
+    d = group(client, name="Weg", count=2, price=100)
+    event(client, d["id"], "remove", 2)
+    s = client.get("/api/stock").json()["summary"]
+    assert s["fish"]["value"] == 45 and s["fish"]["unpriced"] == 1 and s["invertebrate"] == {
+        "count": 6, "groups": 1, "value": 18, "unpriced": 0}
+    assert s["plant"]["value"] is None
+    # Preis pro Stück nachtragen: Wert vollständig
+    base = {"name": "Skalar", "scientific": "", "kind": "fish", "notes": "", "tag": ""}
+    b = client.put(f"/api/stock/{b['id']}", json={**base, "price": 15}).json()
+    assert (b["value"], b["unpriced"]) == (65, 0)
+    assert client.get("/api/stock").json()["summary"]["fish"] == {"count": 14, "groups": 2, "value": 90, "unpriced": 0}
+
+
+def test_bezeichnungen_und_beckenwerte(client):
+    group(client, name="A", extra=[{"label": "Licht", "text": "hell"}, {"label": "CO2", "text": "ja"}])
+    group(client, name="B", extra=[{"label": "licht", "text": "dunkel"}])
+    assert client.get("/api/stock/labels", headers=client.viewer).json() == {"labels": ["Licht", "CO2"]}
+    # Demo: Temperatur aus dem Demo-Verlauf, pH aus den Demo-Wasserwerten
+    tank = client.get("/api/stock/tank", headers=client.viewer).json()
+    assert 20 < tank["temp"]["v"] < 30 and tank["temp"]["t"] > 0
+    assert tank["ph"] is None or 6 < tank["ph"]["v"] < 9
+
+
+def test_beckenwerte_ohne_quellen(client, monkeypatch):
+    from app import temperature, water
+
+    async def kaputt():
+        raise RuntimeError("InfluxDB weg")
+
+    class Leer:
+        def latest(self):
+            return {}
+
+    monkeypatch.setattr(temperature, "current", kaputt)
+    monkeypatch.setattr(water, "get_store", lambda: Leer())
+    assert client.get("/api/stock/tank").json() == {"temp": None, "ph": None}
+
+
+def test_export_mit_steckbrief(client):
+    g = group(client, name="Cobue", price=12.5, **STECKBRIEF)
+    client.post(f"/api/stock/{g['id']}/animals", json={"name": "Fleck", "price": 30})
+    text = client.get("/api/export/stock").content.decode("utf-8-sig")
+    head, grp, animal = list(csv.reader(io.StringIO(text), delimiter=";"))
+    assert grp[head.index("Fortpflanzung")] == "Maulbrüter.\nDie Weibchen brüten im Maul."
+    col = {name: i for i, name in enumerate(head)}
+    assert grp[col["Preis pro Stück"]] == "12,50" and grp[col["Wert"]] == "142,50"  # 30 + 9 × 12,50
+    assert grp[col["Temperatur von (°C)"]] == "24" and grp[col["pH bis"]] == "8,5"
+    assert grp[col["Herkunft (Lebensraum)"]] == "Malawisee (Cobue/Mozambique)" and grp[col["Eigene Felder"]] == "Licht: egal"
+    assert animal[col["Kaufpreis"]] == "30,00" and animal[col["Preis pro Stück"]] == ""

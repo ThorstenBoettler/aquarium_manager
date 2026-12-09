@@ -1,14 +1,21 @@
 import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { ApiService, StockDetail, StockGroupDraft, StockKind } from '../core/api';
+import { ApiService, StockDetail, StockExtra, StockGroupDraft, StockKind, StockTextField } from '../core/api';
+import { parseNum } from '../core/format';
 import { t, tl } from '../core/i18n';
 import { PhotoCache } from '../core/journal';
-import { ANIMAL_KINDS, STOCK_KINDS, dayInput, dayMs, errText, kindLabel } from '../core/stock';
+import { ANIMAL_KINDS, EXTRA_MAX, LONG_FIELDS, STOCK_KINDS, dayInput, dayMs, errText, fieldLabel, hasProfile, kindLabel, numInput } from '../core/stock';
+import { fromU, toU } from '../core/units';
 import { JournalPhotoView } from './journal-photo';
 import { Session } from '../core/session';
 
-interface Form { name: string; scientific: string; kind: StockKind; count: string; introduced: string; tag: string; notes: string; journal: boolean }
+interface Form extends Record<StockTextField, string> {
+  name: string; scientific: string; kind: StockKind; count: string; introduced: string; tag: string; notes: string; journal: boolean;
+  price: string; temp_min: string; temp_max: string; ph_min: string; ph_max: string; extra: StockExtra[];
+}
+const EMPTY_PROFILE: Record<StockTextField, string> = { habitat: '', water: '', size: '', tank: '', breeding: '', behavior: '', keeping: '', diet: '' };
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Formular für eine Gruppe (Art): anlegen oder Stammdaten ändern, mit einem Foto. */
 @Component({
@@ -31,11 +38,51 @@ interface Form { name: string; scientific: string; kind: StockKind; count: strin
           <label>{{ tr('st.count') }} <input name="count" inputmode="numeric" [(ngModel)]="f.count" required /></label>
         }
         <label>{{ tr('st.introduced') }} <input name="intro" type="date" [(ngModel)]="f.introduced" [max]="today" required /></label>
+        <label>{{ tr('st.unit_price') }} <input name="price" inputmode="decimal" [(ngModel)]="f.price" placeholder="0,00" /></label>
       </div>
       <label>{{ tr('st.tag') }} <input name="tag" [(ngModel)]="f.tag" maxlength="30" [placeholder]="f.name || tr('st.tag_hint')" />
         <small class="muted">{{ tr('st.tag_info') }}</small>
       </label>
       <label>{{ tr('st.notes') }} <textarea name="notes" rows="3" [(ngModel)]="f.notes" maxlength="10000"></textarea></label>
+      <details class="brief" [open]="briefOpen">
+        <summary>{{ tr('st.profile') }} <small class="muted">{{ tr('st.profile_optional') }}</small></summary>
+        <div class="brief-body">
+          <div class="row2">
+            <label>{{ label('habitat') }} <input name="habitat" [(ngModel)]="f.habitat" maxlength="200" [placeholder]="tr('st.f_habitat_hint')" /></label>
+            <label>{{ label('size') }} <input name="size" [(ngModel)]="f.size" maxlength="200" [placeholder]="tr('st.f_size_hint')" /></label>
+          </div>
+          <div class="row4">
+            <label>{{ tr('st.temp_from') }} <input name="tmin" inputmode="decimal" [(ngModel)]="f.temp_min" /></label>
+            <label>{{ tr('st.temp_to') }} <input name="tmax" inputmode="decimal" [(ngModel)]="f.temp_max" /></label>
+            <label>{{ tr('st.ph_from') }} <input name="phmin" inputmode="decimal" [(ngModel)]="f.ph_min" /></label>
+            <label>{{ tr('st.ph_to') }} <input name="phmax" inputmode="decimal" [(ngModel)]="f.ph_max" /></label>
+          </div>
+          <div class="row2">
+            <label>{{ tr('st.f_water_more') }} <input name="water" [(ngModel)]="f.water" maxlength="200" [placeholder]="tr('st.f_water_hint')" /></label>
+            <label>{{ label('tank') }} <input name="tank" [(ngModel)]="f.tank" maxlength="200" [placeholder]="tr('st.f_tank_hint')" /></label>
+          </div>
+          @for (k of longFields; track k) {
+            <label>{{ label(k) }} <textarea [name]="k" rows="3" [(ngModel)]="f[k]" maxlength="2000"></textarea></label>
+          }
+          <div class="extra-head">
+            <h3>{{ tr('st.extra') }}</h3>
+            <small class="muted">{{ tr('st.extra_hint') }}</small>
+          </div>
+          @for (x of f.extra; track x; let i = $index) {
+            <div class="extra-row">
+              <input [(ngModel)]="x.label" [ngModelOptions]="{ standalone: true }" maxlength="40" list="stock-extra-labels"
+                [placeholder]="tr('st.extra_label')" [attr.aria-label]="tr('st.extra_label')" />
+              <textarea [(ngModel)]="x.text" [ngModelOptions]="{ standalone: true }" rows="2" maxlength="2000"
+                [placeholder]="tr('st.extra_text')" [attr.aria-label]="tr('st.extra_text')"></textarea>
+              <button type="button" class="link danger x" (click)="removeExtra(i)" [attr.aria-label]="tr('st.extra_remove')" [title]="tr('st.extra_remove')">✕</button>
+            </div>
+          }
+          @if (f.extra.length < extraMax) {
+            <button type="button" class="btn ghost small add" (click)="addExtra()">+ {{ tr('st.extra_add') }}</button>
+          }
+          <datalist id="stock-extra-labels">@for (l of labels(); track l) { <option [value]="l"></option> }</datalist>
+        </div>
+      </details>
       <div class="photo-row">
         <div class="pv">
           @if (pending(); as p) { <img [src]="p.url" alt="" /> }
@@ -80,6 +127,21 @@ interface Form { name: string; scientific: string; kind: StockKind; count: strin
     label small { font-size: 0.8rem; }
     .row2 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
     .row3 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .row4 { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+    .brief { border: 1px solid var(--card-edge); border-radius: 14px; padding: 0 14px; }
+    .brief[open] { padding-bottom: 14px; }
+    .brief summary { cursor: pointer; padding: 12px 0; min-height: 44px; box-sizing: border-box; font-weight: 600; color: var(--text); }
+    .brief summary small { font-weight: 400; margin-left: 6px; }
+    .brief-body { display: grid; gap: 12px; }
+    .extra-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+    .extra-head h3 { margin: 0; font-size: 0.95rem; }
+    .extra-row { display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 8px; align-items: start; }
+    .extra-row .x { min-width: 44px; min-height: 44px; font-size: 1.1rem; }
+    @media (max-width: 560px) {
+      .extra-row { grid-template-columns: 1fr auto; }
+      .extra-row textarea { grid-column: 1 / -1; grid-row: 2; }
+    }
+    .add { justify-self: start; }
     .check { display: flex; align-items: center; gap: 10px; color: var(--text); }
     .check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
     .photo-row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
@@ -113,7 +175,15 @@ export class StockGroupForm implements OnInit {
   deleted = output<void>();
   cancelled = output<void>();
 
-  f: Form = { name: '', scientific: '', kind: 'fish', count: '1', introduced: dayInput(Date.now()), tag: '', notes: '', journal: true };
+  protected readonly longFields = LONG_FIELDS;
+  protected readonly extraMax = EXTRA_MAX;
+  protected readonly label = fieldLabel;
+  f: Form = { name: '', scientific: '', kind: 'fish', count: '1', introduced: dayInput(Date.now()), tag: '', notes: '', journal: true,
+    price: '', temp_min: '', temp_max: '', ph_min: '', ph_max: '', extra: [], ...EMPTY_PROFILE };
+  /** Steckbrief aufgeklappt: beim Bearbeiten, wenn schon etwas eingetragen ist */
+  briefOpen = false;
+  /** Vorschläge für Bezeichnungen eigener Felder (aus allen Arten) */
+  labels = signal<string[]>([]);
   photoId = signal<number | null>(null);
   pending = signal<{ file: File; url: string } | null>(null);
   removePhoto = signal(false);
@@ -130,9 +200,39 @@ export class StockGroupForm implements OnInit {
     const g = this.group();
     if (g) {
       this.f = { name: g.name, scientific: g.scientific, kind: g.kind, count: String(g.count), introduced: dayInput(g.introduced),
-        tag: g.tag === g.name ? '' : g.tag, notes: g.notes, journal: false };
+        tag: g.tag === g.name ? '' : g.tag, notes: g.notes, journal: false, price: numInput(g.price, 2, true),
+        temp_min: numInput(g.temp_min === null ? null : toU(g.temp_min), 1), temp_max: numInput(g.temp_max === null ? null : toU(g.temp_max), 1),
+        ph_min: numInput(g.ph_min, 2), ph_max: numInput(g.ph_max, 2), extra: g.extra.map((x) => ({ ...x })),
+        ...EMPTY_PROFILE, ...g.profile };
       this.photoId.set(g.photo);
+      this.briefOpen = hasProfile(g);
     }
+    this.api.stockLabels().subscribe({ next: (r) => this.labels.set(r.labels), error: () => {} });
+  }
+
+  addExtra() { this.f.extra = [...this.f.extra, { label: '', text: '' }]; }
+
+  removeExtra(i: number) { this.f.extra = this.f.extra.filter((_, j) => j !== i); }
+
+  /** Preis und Steckbrief aus dem Formular; Fehlertext statt Werten, wenn etwas nicht passt. */
+  private profile(): Partial<StockGroupDraft> | string {
+    const f = this.f;
+    const num = (v: string): number | null => (v.trim() ? parseNum(v) ?? NaN : null);
+    const price = num(f.price);
+    if (price !== null && (Number.isNaN(price) || price < 0)) return tl('st.bad_unit_price');
+    const [tmin, tmax] = [num(f.temp_min), num(f.temp_max)].map((v) => (v === null || Number.isNaN(v) ? v : round2(fromU(v))));
+    const badTemp = (v: number | null) => v !== null && (Number.isNaN(v) || v < 0 || v > 45);
+    if (badTemp(tmin) || badTemp(tmax)) return tl('st.bad_temp', { a: numInput(toU(0), 1), b: numInput(toU(45), 1) });
+    if (tmin !== null && tmax !== null && tmin > tmax) return tl('st.bad_temp_order');
+    const [pmin, pmax] = [num(f.ph_min), num(f.ph_max)];
+    const badPh = (v: number | null) => v !== null && (Number.isNaN(v) || v < 0 || v > 14);
+    if (badPh(pmin) || badPh(pmax)) return tl('st.bad_ph');
+    if (pmin !== null && pmax !== null && pmin > pmax) return tl('st.bad_ph_order');
+    const extra = f.extra.map((x) => ({ label: x.label.trim(), text: x.text.trim() })).filter((x) => x.label || x.text);
+    if (extra.some((x) => x.text && !x.label)) return tl('st.extra_need_label');
+    const texts = Object.fromEntries((Object.keys(EMPTY_PROFILE) as StockTextField[]).map((k) => [k, f[k]]));
+    return { price: price === null ? null : round2(price), temp_min: tmin, temp_max: tmax, ph_min: pmin, ph_max: pmax,
+      extra: extra.filter((x) => x.text), ...texts };
   }
 
   /** Mit Einzeltieren lässt sich der Typ nicht auf Pflanze & Co. ändern. */
@@ -167,7 +267,9 @@ export class StockGroupForm implements OnInit {
     if (!name) { this.error.set(tl('st.need_name')); return; }
     if (!this.group() && (!Number.isInteger(count) || count < 1)) { this.error.set(tl('st.bad_count')); return; }
     if (introduced === null) { this.error.set(tl('st.need_date')); return; }
-    const body: StockGroupDraft = { name, scientific: f.scientific, kind: f.kind, introduced, notes: f.notes, tag: f.tag.trim() };
+    const profile = this.profile();
+    if (typeof profile === 'string') { this.error.set(profile); this.briefOpen ||= profile !== tl('st.bad_unit_price'); return; }
+    const body: StockGroupDraft = { name, scientific: f.scientific, kind: f.kind, introduced, notes: f.notes, tag: f.tag.trim(), ...profile };
     const g = this.group();
     if (!g) { body.count = count; body.journal = f.journal; }
     this.saving.set(true); this.error.set('');

@@ -59,6 +59,11 @@ Eine Zahl an einem Menüpunkt zählt, was dort fällig ist.
 - **Wartung erledigt:** Wartung → bei der Aufgabe „Erledigt“.
 - **Vorrat gekauft:** Vorrat → beim Artikel „Nachfüllen“.
 - **Tagebuch:** Tagebuch → „Neuer Eintrag“, auf dem Handy direkt mit Foto aus der Kamera.
+- **Bestand:** Tagebuch → Bestand → „Neue Art“. Unter „Steckbrief“ stehen Herkunft, Temperatur, pH, Endgröße,
+  Haltung, Ernährung usw., dazu eigene Felder wie „Licht“ bei Pflanzen. Liegt die Beckentemperatur oder der zuletzt
+  gemessene pH-Wert außerhalb des Bereichs der Art, zeigt die Kachel ein Warndreieck. Mit „Preis pro Stück“ rechnet
+  die App den **Wert des Besatzes** aus: alle Tiere, die gerade im Becken sind; ein Einzeltier mit eigenem Kaufpreis
+  zählt mit diesem Preis.
 
 ## Benachrichtigungen
 

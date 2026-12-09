@@ -1,9 +1,9 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { ApiService, StockDetail, StockGroup, StockKind, StockList } from '../core/api';
+import { ApiService, StockDetail, StockGroup, StockKind, StockList, StockTank, fmtEur } from '../core/api';
 import { dtf, t, tl } from '../core/i18n';
 import { Session } from '../core/session';
-import { KIND_COLORS, KIND_ICONS, STOCK_KINDS, kindCount, kindLabel, summaryText } from '../core/stock';
+import { KIND_COLORS, KIND_ICONS, STOCK_KINDS, kindCount, kindLabel, misfitText, summaryText, valueOf } from '../core/stock';
 import { ExportButton } from '../ui/export-button';
 import { JournalPhotoView } from '../ui/journal-photo';
 import { StockGroupForm } from '../ui/stock-group-form';
@@ -30,6 +30,11 @@ type Filter = StockKind | 'all' | 'archive';
 
     @if (list(); as l) {
       @if (summary()) { <p class="summary">{{ summary() }}</p> }
+      @if (worth(); as w) {
+        <p class="worth">{{ tr('st.worth') }} <b>{{ eur(w.value ?? 0) }}</b>
+          @if (w.unpriced) { <span class="muted"> · {{ tr('st.worth_missing', { n: w.unpriced }) }}</span> }
+        </p>
+      }
       <div class="chips" role="group" [attr.aria-label]="tr('st.kind')">
         <button type="button" class="chip" [class.on]="filter() === 'all'" (click)="setFilter('all')">{{ tr('st.all') }}</button>
         @for (k of usedKinds(); track k) {
@@ -49,6 +54,11 @@ type Filter = StockKind | 'all' | 'archive';
               @if (g.photo) { <app-journal-photo [photoId]="g.photo" source="stock" [alt]="g.name" /> }
               @else { <svg class="ph" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icon(g.kind)" /></svg> }
               <b class="count" [attr.aria-label]="countLabel(g)">{{ g.count }}</b>
+              @if (!g.archived && misfit(g); as m) {
+                <span class="misfit" role="img" [attr.aria-label]="tr('st.misfit', { what: m })" [title]="tr('st.misfit', { what: m })">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.01" /></svg>
+                </span>
+              }
             </div>
             <div class="txt">
               <h3>{{ g.name }}</h3>
@@ -92,6 +102,11 @@ type Filter = StockKind | 'all' | 'archive';
     .ph { width: 44%; height: 44%; fill: none; stroke: var(--kc); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
     .count { position: absolute; right: 10px; bottom: 10px; min-width: 40px; height: 40px; padding: 0 10px; border-radius: 20px; display: grid; place-items: center;
       background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 1.15rem; font-weight: 700; backdrop-filter: blur(4px); }
+    .misfit { position: absolute; left: 10px; top: 10px; width: 34px; height: 34px; border-radius: 17px; display: grid; place-items: center;
+      background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(4px); }
+    .misfit svg { width: 20px; height: 20px; fill: none; stroke: var(--warn); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .worth { margin: -6px 0 12px; font-size: 1rem; }
+    .worth b { font-family: var(--font-display); font-size: 1.1rem; }
     .txt { padding: 10px 14px 14px; display: grid; gap: 2px; align-content: start; min-width: 0; }
     .txt h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
     .sci { font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -126,10 +141,20 @@ export class StockPage implements OnInit {
     return l ? summaryText(l, f === 'all' || f === 'archive' ? null : f) : '';
   });
 
+  /** Wert des Besatzes (passend zum Filter); ausgeblendet, solange für keine Art ein Preis eingetragen ist, und im Archiv. */
+  worth = computed(() => {
+    const l = this.list(), f = this.filter();
+    if (!l || f === 'archive' || valueOf(l).value === null) return null;
+    return valueOf(l, f === 'all' ? null : f);
+  });
+  /** Aktuelle Beckentemperatur und letzter pH-Wert für den Abgleich mit den Steckbriefen */
+  tank = signal<StockTank | null>(null);
+
   ngOnInit() {
     const f = this.route.snapshot.queryParamMap.get('typ');
     if (f && (STOCK_KINDS.includes(f as StockKind) || f === 'archive')) this.filter.set(f as Filter);
     this.load();
+    this.api.stockTank().subscribe({ next: (t) => this.tank.set(t), error: () => this.tank.set(null) });
   }
 
   load() {
@@ -152,5 +177,7 @@ export class StockPage implements OnInit {
   color = (k: StockKind) => KIND_COLORS[k];
   icon = (k: StockKind) => KIND_ICONS[k];
   countLabel = (g: StockGroup) => kindCount(g.kind, g.count);
+  misfit = (g: StockGroup) => misfitText(g, this.tank());
+  eur = (n: number) => fmtEur(n);
   day = (ms: number) => dtf({ day: '2-digit', month: '2-digit', year: 'numeric' }).format(ms);
 }
