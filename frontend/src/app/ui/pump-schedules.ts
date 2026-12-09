@@ -5,6 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { ApiService, PumpProfile, PumpProfileDraft, PumpSchedules, fmt } from '../core/api';
 import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from './echart';
+import { EMPTY, tap } from 'rxjs';
+import { poll } from '../core/poll';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -158,13 +160,14 @@ export class PumpSchedulesCard implements OnInit {
   fmtN = fmt;
 
   ngOnInit() {
-    this.load();
-    const t = setInterval(() => { if (!this.draft()) this.load(); }, 60_000);
-    this.destroyRef.onDestroy(() => clearInterval(t));
+    // Während ein Plan bearbeitet wird, nicht neu laden
+    poll(this.destroyRef, 60_000, () => this.draft() ? EMPTY : this.fetch());
   }
 
-  load() {
-    this.api.pumpSchedules().subscribe({ next: (d) => this.data.set(d), error: () => this.error.set(tl('pump_schedules.der_pumpenplan_konnte_nicht')) });
+  load() { this.fetch().subscribe({ error: () => undefined }); }
+
+  private fetch() {
+    return this.api.pumpSchedules().pipe(tap({ next: (d) => this.data.set(d), error: () => this.error.set(tl('pump_schedules.der_pumpenplan_konnte_nicht')) }));
   }
 
   create() {

@@ -2,6 +2,8 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { t } from '../core/i18n';
 import { RouterLink } from '@angular/router';
 import { ApiService, PowerOverview, fmt } from '../core/api';
+import { tap } from 'rxjs';
+import { poll } from '../core/poll';
 
 /** Kleine Anzeige des aktuellen Gesamtverbrauchs (unter der Wassertemperatur auf der Übersicht). */
 @Component({
@@ -37,10 +39,6 @@ export class PowerNow implements OnInit {
   fmtN = fmt;
 
   ngOnInit() {
-    this.load();
-    const t = setInterval(() => this.load(), 30_000);
-    this.destroyRef.onDestroy(() => clearInterval(t));
+    poll(this.destroyRef, 30_000, () => this.api.powerOverview().pipe(tap({ next: (o) => this.ov.set(o), error: () => this.ov.set(null) })));
   }
-
-  private load() { this.api.powerOverview().subscribe({ next: (o) => this.ov.set(o), error: () => this.ov.set(null) }); }
 }

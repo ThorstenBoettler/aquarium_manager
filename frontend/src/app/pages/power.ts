@@ -2,6 +2,8 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { dtf, t, tl } from '../core/i18n';
 import { ApiService, PowerHistory, PowerOverview, fmt, fmtEur } from '../core/api';
 import { ThemeService } from '../core/session';
+import { tap } from 'rxjs';
+import { poll } from '../core/poll';
 import { DEVICE_COLORS, EChart, chartColors } from '../ui/echart';
 
 const RANGES = [{ key: '24h', label: 'range.24h' }, { key: '7d', label: 'range.7d' }, { key: '30d', label: 'range.30d' }];
@@ -130,17 +132,11 @@ export class PowerPage implements OnInit {
   color = (i: number) => DEVICE_COLORS[i % DEVICE_COLORS.length];
 
   ngOnInit() {
-    this.loadOverview();
     this.setRange('24h');
-    const t = setInterval(() => this.loadOverview(), 30_000);
-    this.destroyRef.onDestroy(() => clearInterval(t));
-  }
-
-  private loadOverview() {
-    this.api.powerOverview().subscribe({
+    poll(this.destroyRef, 30_000, () => this.api.powerOverview().pipe(tap({
       next: (o) => { this.ov.set(o); this.error.set(''); },
       error: (e) => this.error.set(e.error?.detail ?? tl('power.die_stromdaten_konnten_nicht')),
-    });
+    })));
   }
 
   setRange(r: string) {

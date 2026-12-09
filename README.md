@@ -239,6 +239,8 @@ Danach `systemctl restart aquarium`. Nur Proxys eintragen, die `X-Forwarded-For`
 ## Als App installieren
 iPhone/iPad (Safari): Teilen > „Zum Home-Bildschirm“. Android (Chrome): Menü > „App installieren“. Die App startet dann ohne Browserleiste.
 
+Am Handy stehen unten Übersicht, Steuerung, Wasser und Verlauf, alle anderen Seiten (auch Einstellungen, Wartung, Vorrat, Tagebuch und Protokoll) unter **Mehr**. Die Zahl an „Mehr“ zählt überfällige Wartung und knappen Vorrat zusammen. Liegt die App im Hintergrund, fragt sie den Server nicht ab; beim Zurückholen aktualisiert sie sich sofort.
+
 **iPhone zeigt nur einen Buchstaben statt des Icons?** Das passiert, wenn die App vor Version 2.14.1 hinzugefügt wurde
 oder Safari noch alte Daten hat. Nach dem Update: App vom Home-Bildschirm löschen, unter Einstellungen → Apps → Safari →
 Erweitert → Websitedaten die Adresse der App (z. B. `aquarium.heim.lan` oder die IP) löschen und die App über

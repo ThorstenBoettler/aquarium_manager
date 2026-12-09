@@ -1,6 +1,8 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { tap } from 'rxjs';
 import { Session } from './session';
 import { ApiService, Reminders } from './api';
+import { poll } from './poll';
 
 /** Fälligkeiten (Messungen, Wasserwechsel) und Wasserwert-Hinweise, geteilt von Dashboard und Navigation. */
 @Injectable({ providedIn: 'root' })
@@ -26,9 +28,8 @@ export class ReminderStore {
     this.api.reminders().subscribe({ next: (d) => this.raw.set(d), error: () => undefined });
   }
 
+  /** Alle 5 Minuten, solange die App sichtbar ist (beim Zurückkommen sofort, wenn der Stand älter ist). */
   watch(destroyRef: DestroyRef) {
-    this.load();
-    const t = setInterval(() => this.load(), 300_000);
-    destroyRef.onDestroy(() => clearInterval(t));
+    poll(destroyRef, 300_000, () => this.api.reminders().pipe(tap((d) => this.raw.set(d))));
   }
 }

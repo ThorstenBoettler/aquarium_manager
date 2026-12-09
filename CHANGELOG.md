@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.18.0]
+
+### Handy
+- **Neues Menü unten:** Übersicht, Steuerung, Wasser und Verlauf stehen in der Leiste, alle übrigen Seiten
+  (Zeitpläne, Kosten, Vorrat, Tagebuch, Wartung, Protokoll, Einstellungen) unter **„Mehr“**. Vorher fehlten
+  Zeitpläne, Wartung, Protokoll und Einstellungen im Handy-Menü und waren nur über Links auf der Steuerungsseite
+  erreichbar; die übrigen Punkte standen mit sehr kleiner Schrift zu siebt nebeneinander.
+- **Abzeichen am Handy sichtbar:** „Mehr“ zeigt die Summe der Abzeichen der Seiten darin (überfällige Wartung rot,
+  knapper Vorrat gelb), im geöffneten Menü steht die Zahl an der jeweiligen Seite.
+- Am Bildschirm bleibt die Seitenleiste mit allen Seiten wie bisher.
+
+### Schneller und sparsamer
+- **Keine Abfragen im Hintergrund:** Liegt die App im Hintergrund oder ist der Tab nicht sichtbar, fragt sie den
+  Server nicht mehr ab (vorher alle 5 Sekunden auf der Steuerung, alle 30 Sekunden auf der Übersicht). Beim
+  Zurückkommen lädt sie sofort, wenn der letzte Stand veraltet ist.
+- **Keine gestapelten Anfragen:** Die nächste Abfrage startet erst, wenn die vorige beantwortet ist. Antwortet ioBroker
+  langsam, laufen nicht mehr mehrere Anfragen gleichzeitig.
+
 ## [2.17.0]
 
 ### Neu: Ausfälle bemerken

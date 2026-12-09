@@ -12,6 +12,8 @@ import { PowerNow } from '../ui/power-now';
 import { TankGauge } from '../ui/tank-gauge';
 import { TempChart } from '../ui/temp-chart';
 import { HeatingCard } from '../ui/heating-card';
+import { EMPTY, catchError, merge, tap } from 'rxjs';
+import { poll } from '../core/poll';
 
 @Component({
   selector: 'app-dashboard',
@@ -190,17 +192,18 @@ export class Dashboard implements OnInit {
   ngOnInit() {
     this.controls.watch(this.destroyRef);
     this.reminders.load();
-    this.load();
-    const timer = setInterval(() => this.load(), 30_000);
-    this.destroyRef.onDestroy(() => clearInterval(timer));
+    poll(this.destroyRef, 30_000, () => this.load());
   }
 
   private load() {
-    this.api.dashboard().subscribe({
-      next: (d) => { this.data.set(d); this.failed.set(false); },
-      error: () => this.failed.set(true),
-    });
-    this.api.heatingPeriods({ range: '24h' }).subscribe({ next: (r) => this.heating.set(r.periods), error: () => this.heating.set([]) });
+    return merge(
+      this.api.dashboard().pipe(
+        tap({ next: (d) => { this.data.set(d); this.failed.set(false); }, error: () => this.failed.set(true) }),
+        catchError(() => EMPTY)),
+      this.api.heatingPeriods({ range: '24h' }).pipe(
+        tap({ next: (r) => this.heating.set(r.periods), error: () => this.heating.set([]) }),
+        catchError(() => EMPTY)),
+    );
   }
 
   nextText(items: { name: string; state: string; due: number | null; never: boolean }[]) {
