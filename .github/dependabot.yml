@@ -17,6 +17,11 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # TypeScript 7 geht noch nicht mit Angular 22 (verlangt TypeScript 6.0, siehe PR #36).
+      # Entfernen, sobald Angular TypeScript 7 unterstützt; dann TypeScript zusammen mit Angular per `ng update` anheben.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       angular:
         patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular"]
