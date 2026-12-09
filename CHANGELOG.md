@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.20.1]
+
+### Wartung
+- Keine neuen Funktionen und keine Änderung an der Bedienung. Diese Version bündelt die Paket-Updates seit 2.20.0.
+- **Frontend:** Angular 22.3.2 (Fehlerbehebungen), Schriften Bricolage Grotesque und Figtree 5.3.1.
+- **Entwicklung und Tests:** Vitest 5.1, Prettier 3.10.2. GitHub Actions auf aktuellen Hauptversionen
+  (Checkout, Node, Python und die Docker-Schritte).
+- **Dependabot** schlägt keine neue TypeScript-Hauptversion mehr vor, bis Angular TypeScript 7 unterstützt. Angular 22
+  verlangt TypeScript 6.0, mit TypeScript 7 lässt sich das Frontend nicht installieren.
+
+### Hinweis zum Update
+- Keine Datenbank-Änderung. `deploy.sh` baut das Frontend wie gewohnt neu.
+
 ## [2.20.0]
 
 ### Bestand: Steckbrief und Wert des Besatzes
