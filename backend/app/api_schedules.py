@@ -5,7 +5,6 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
 
 from . import auth
 from .config import get_config

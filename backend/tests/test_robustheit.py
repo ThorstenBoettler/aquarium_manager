@@ -107,7 +107,7 @@ def test_flux_werte_werden_maskiert(demo_config):
 # ------------------------------------------------------------------ ioBroker-Ausfall
 class Unreachable:
     async def get_many(self, ids):  # noqa: ANN001, ANN201
-        return {i: None for i in ids}, False
+        return dict.fromkeys(ids), False
 
     async def set(self, *_):  # noqa: ANN002, ANN201
         raise AssertionError("ohne ioBroker wird nichts geschaltet")
@@ -175,7 +175,7 @@ def test_sqlite_wal_und_eigenstaendige_sicherung(client):
 
 
 def test_antworten_komprimiert(client):
-    r = client.get("/api/openapi.json", headers={"Accept-Encoding": "gzip"})
+    r = client.get("/api/settings", headers={**client.admin, "Accept-Encoding": "gzip"})
     assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
     r = client.get("/api/health", headers={"Accept-Encoding": "gzip"})
     assert "content-encoding" not in r.headers  # kleine Antworten bleiben unkomprimiert

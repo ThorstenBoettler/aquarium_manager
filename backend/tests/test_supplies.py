@@ -181,6 +181,7 @@ def test_push_einmal_und_bei_verschaerfung(make_config, monkeypatch):
     sent = []
 
     async def send_all(title, body, **kw):  # noqa: ANN001, ANN003
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append((title, body, kw.get("url")))
 
     monkeypatch.setattr(push, "send_all", send_all)
@@ -250,6 +251,7 @@ def test_taegliche_uebersicht_mit_einkaufsliste(make_config, monkeypatch):
     sent = []
 
     async def send_all(title, body, **kw):  # noqa: ANN001, ANN003
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append((title, body, kw.get("url")))
 
     items: list[dict] = []

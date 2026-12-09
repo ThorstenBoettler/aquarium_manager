@@ -113,6 +113,7 @@ def pushes(client, monkeypatch):
     sent: list[dict] = []
 
     async def send_all(title, body, tag="aquarium", url="/", endpoint=None, user_id=None):  # noqa: ANN001, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append({"title": title, "body": body, "tag": tag, "url": url, "user_id": user_id})
         return 1
 
@@ -219,6 +220,7 @@ def test_notifier_im_urlaub(client, monkeypatch):
     sent: list[str] = []
 
     async def send_all(title, body, tag="aquarium", url="/", **_):  # noqa: ANN001, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append(tag)
         return 1
 

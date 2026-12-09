@@ -119,8 +119,8 @@ def water_daily() -> tuple[dict[str, tuple[float, int, float]], int]:
         t = c.time.replace(tzinfo=timezone.utc)
         per_m3 = lookup(int(t.timestamp() * 1000))
         d = t.astimezone(tz).date().isoformat()
-        l, n, k = out.get(d, (0.0, 0, 0.0))
-        out[d] = (l + liters, n + 1, k + (liters / 1000 * per_m3 if per_m3 is not None else 0.0))
+        prev_l, n, k = out.get(d, (0.0, 0, 0.0))
+        out[d] = (prev_l + liters, n + 1, k + (liters / 1000 * per_m3 if per_m3 is not None else 0.0))
     return out, unknown
 
 
@@ -128,21 +128,21 @@ def summarize(first: date, last: date) -> dict:
     ed = electricity_data()
     wdaily, _ = water_daily()
     names = ed["names"]
-    f, l = first.isoformat(), last.isoformat()  # ISO-Daten lassen sich als Text vergleichen
-    kwh = {k: 0.0 for k in names}
-    ecost = {k: 0.0 for k in names}
+    from_d, to_d = first.isoformat(), last.isoformat()  # ISO-Daten lassen sich als Text vergleichen
+    kwh = dict.fromkeys(names, 0.0)
+    ecost = dict.fromkeys(names, 0.0)
     for d, per in ed["kwh"].items():
-        if f <= d <= l:
+        if from_d <= d <= to_d:
             for k, v in per.items():
                 kwh[k] += v
                 ecost[k] += ed["cost"][d].get(k, 0.0)
-    liters = sum(v[0] for d, v in wdaily.items() if f <= d <= l)
-    changes = sum(v[1] for d, v in wdaily.items() if f <= d <= l)
+    liters = sum(v[0] for d, v in wdaily.items() if from_d <= d <= to_d)
+    changes = sum(v[1] for d, v in wdaily.items() if from_d <= d <= to_d)
     has_price = water_price_per_m3() is not None
-    water_cost = sum(v[2] for d, v in wdaily.items() if f <= d <= l) if has_price else None
+    water_cost = sum(v[2] for d, v in wdaily.items() if from_d <= d <= to_d) if has_price else None
     elec_cost = sum(ecost.values())
     return {
-        "from": f, "to": l, "days": (last - first).days + 1,
+        "from": from_d, "to": to_d, "days": (last - first).days + 1,
         "electricity": {"kwh": sum(kwh.values()), "cost": elec_cost,
                         "devices": [{"key": k, "name": names[k], "kwh": v, "cost": ecost[k]} for k, v in kwh.items()]},
         "water": {"liters": liters, "cost": water_cost, "changes": changes},

@@ -7,7 +7,7 @@ import logging
 import shutil
 import tempfile
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +17,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, rela
 from .config import get_config
 
 log = logging.getLogger("aquarium.db")
+
+
+def utcnow() -> datetime:
+    """Jetzt in UTC ohne Zeitzone – so stehen Zeitpunkte in der Datenbank (Ersatz für das veraltete datetime.utcnow)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):
@@ -82,7 +87,7 @@ class PushSubscription(Base):
     p256dh: Mapped[str] = mapped_column(String(200))
     auth: Mapped[str] = mapped_column(String(100))
     user_agent: Mapped[str] = mapped_column(String(200), default="")
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     # Wer das Abo angelegt hat (leer = Gast oder Abo von vor 2.0.0)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), default=None, index=True)
 
@@ -153,7 +158,7 @@ class SupplyItem(Base):
     expires: Mapped[datetime | None] = mapped_column(default=None)  # Mindesthaltbarkeit (UTC, Tagesbeginn)
     note: Mapped[str] = mapped_column(String(200), default="")
     enabled: Mapped[bool] = mapped_column(default=True)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     notified: Mapped[str | None] = mapped_column(String(20), default=None)  # zuletzt per Push gemeldeter Zustand
     logs: Mapped[list[SupplyLog]] = relationship(cascade="all, delete-orphan", order_by="SupplyLog.time.desc()", lazy="selectin")
 
@@ -182,9 +187,10 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(10), default="viewer")  # viewer | user | admin
     active: Mapped[bool] = mapped_column(default=True)
     must_change_password: Mapped[bool] = mapped_column(default=False)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     last_login: Mapped[datetime | None] = mapped_column(default=None)
     deleted: Mapped[datetime | None] = mapped_column(default=None)  # Zeitpunkt des Löschens
+    language: Mapped[str | None] = mapped_column(String(5), default=None)  # Sprache der Oberfläche, für Push (ab 2.19.0)
 
 
 class AuthSession(Base):
@@ -193,9 +199,9 @@ class AuthSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     sid: Mapped[str] = mapped_column(String(64), unique=True)  # zufällige Sitzungs-ID, steht im Token
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)  # UTC, ohne Zeitzone
+    created: Mapped[datetime] = mapped_column(default=utcnow)  # UTC, ohne Zeitzone
     expires: Mapped[datetime]
-    last_seen: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    last_seen: Mapped[datetime] = mapped_column(default=utcnow)
     user_agent: Mapped[str] = mapped_column(String(200), default="")
 
 
@@ -218,7 +224,7 @@ class Vacation(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     user: Mapped[str] = mapped_column(String(40), default="")  # Benutzername (Text, bleibt nach Löschen)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), default=None)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     last_report: Mapped[str | None] = mapped_column(String(10), default=None)  # lokales Datum des letzten Berichts
     finished: Mapped[bool] = mapped_column(default=False)  # Ende verarbeitet (Zusammenfassung, Erinnerungen nachgeholt)
     reports: Mapped[str] = mapped_column(Text, default="[]")
@@ -239,7 +245,7 @@ class JournalEntry(Base):
     dose: Mapped[str] = mapped_column(String(80), default="")        # Dosis (freier Text, z. B. „10 ml“)
     days: Mapped[int | None] = mapped_column(default=None)            # Dauer der Behandlung in Tagen
     user: Mapped[str] = mapped_column(String(40), default="")  # Benutzername (Text, bleibt nach Löschen)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     updated: Mapped[datetime | None] = mapped_column(default=None)
     photos: Mapped[list[JournalPhoto]] = relationship(cascade="all, delete-orphan", order_by="JournalPhoto.sort, JournalPhoto.id",
                                                       lazy="selectin")
@@ -255,7 +261,7 @@ class JournalPhoto(Base):
     width: Mapped[int]
     height: Mapped[int]
     size: Mapped[int]  # Bytes des verkleinerten Bilds
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     thumb: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
@@ -267,7 +273,7 @@ class StockPhoto(Base):
     width: Mapped[int]
     height: Mapped[int]
     size: Mapped[int]
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
     thumb: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
@@ -287,7 +293,7 @@ class StockGroup(Base):
     photo_id: Mapped[int | None] = mapped_column(ForeignKey("stock_photos.id", ondelete="SET NULL"), default=None)
     archived: Mapped[datetime | None] = mapped_column(default=None, index=True)
     user: Mapped[str] = mapped_column(String(40), default="")
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     updated: Mapped[datetime | None] = mapped_column(default=None)
     animals: Mapped[list[StockAnimal]] = relationship(cascade="all, delete-orphan", order_by="StockAnimal.id", lazy="selectin",
                                                       back_populates="group")
@@ -309,7 +315,7 @@ class StockAnimal(Base):
     photo_id: Mapped[int | None] = mapped_column(ForeignKey("stock_photos.id", ondelete="SET NULL"), default=None)
     gone: Mapped[datetime | None] = mapped_column(default=None)
     gone_kind: Mapped[str] = mapped_column(String(20), default="")  # remove (abgegeben) oder loss (verstorben)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     group: Mapped[StockGroup] = relationship(back_populates="animals")
 
 
@@ -327,7 +333,7 @@ class StockEvent(Base):
     journal_id: Mapped[int | None] = mapped_column(ForeignKey("journal_entries.id", ondelete="SET NULL"), default=None)
     note: Mapped[str] = mapped_column(Text, default="")
     user: Mapped[str] = mapped_column(String(40), default="")
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     group: Mapped[StockGroup] = relationship(back_populates="events")
 
 
@@ -344,7 +350,7 @@ class Scene(Base):
     duration_min: Mapped[int | None] = mapped_column(default=None)  # leer = bleibt so, sonst Zurücksetzen nach n Minuten
     timers: Mapped[str] = mapped_column(Text, default="[]")
     user: Mapped[str] = mapped_column(String(40), default="")  # angelegt von (Text, bleibt nach Löschen)
-    created: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    created: Mapped[datetime] = mapped_column(default=utcnow)
     run_started: Mapped[datetime | None] = mapped_column(default=None)
     run_until: Mapped[datetime | None] = mapped_column(default=None)
     run_restore: Mapped[str] = mapped_column(Text, default="{}")
@@ -498,18 +504,56 @@ def session():
         s.close()
 
 
-DEFAULT_ADMIN = ("admin", "aquarium")  # Benutzername, Passwort – muss nach der ersten Anmeldung geändert werden
+DEFAULT_ADMIN = ("admin", "aquarium")  # Benutzername und Passwort für Demo/Tests – muss nach der ersten Anmeldung geändert werden
+INITIAL_PASSWORD_FILE = "initial_password"  # neben der Datenbank: erstes Passwort einer neuen Installation
+
+
+def _initial_password_path(db_file: Path) -> Path:
+    return db_file.parent / INITIAL_PASSWORD_FILE
+
+
+def create_initial_password(db_file: Path) -> tuple[Path, str]:
+    """Zufälliges erstes Passwort für „admin“ anlegen (install.sh, sonst die App beim ersten Start). Eine schon
+    vorhandene Datei bleibt, damit install.sh und App dasselbe Passwort nennen."""
+    import os
+    import secrets
+
+    path = _initial_password_path(db_file)
+    if path.is_file() and path.read_text(encoding="utf-8").strip():
+        return path, path.read_text(encoding="utf-8").strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    password = secrets.token_urlsafe(9)  # 12 Zeichen
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(password + "\n")
+    return path, password
+
+
+def forget_initial_password() -> None:
+    """Nach dem ersten Passwortwechsel: Datei mit dem ersten Passwort entfernen."""
+    path = get_config().app.db_path
+    if path != ":memory:":
+        try:
+            _initial_password_path(Path(path)).unlink(missing_ok=True)
+        except OSError as e:
+            log.warning("Erstes Passwort konnte nicht gelöscht werden: %s", e)
 
 
 def _ensure_admin(s: Session) -> None:
-    """Ohne jedes Benutzerkonto (neue Installation oder Update von 1.x) das Standard-Admin-Konto anlegen."""
+    """Ohne jedes Benutzerkonto (neue Installation oder Update von 1.x) das Admin-Konto anlegen. Im Demo-Modus mit
+    dem bekannten Passwort, sonst mit einem zufälligen (Datei neben der Datenbank, siehe create_initial_password)."""
     if s.scalars(select(User.id)).first() is not None:
         return
     from .auth import hash_password
 
+    cfg = get_config().app
     name, password = DEFAULT_ADMIN
+    if not cfg.demo and cfg.db_path != ":memory:":
+        path, password = create_initial_password(Path(cfg.db_path))
+        log.warning("Konto „%s“ angelegt. Das erste Passwort steht in %s – anmelden und Passwort ändern", name, path)
+    else:
+        log.warning("Standard-Konto „%s“ mit Standardpasswort angelegt – bitte anmelden und Passwort ändern", name)
     s.add(User(username=name, password_hash=hash_password(password), role="admin", must_change_password=True))
-    log.warning("Standard-Konto „%s“ mit Standardpasswort angelegt – bitte anmelden und Passwort ändern", name)
 
 
 def _demo_scenes(s: Session, cfg) -> None:  # noqa: ANN001
@@ -539,12 +583,12 @@ def init_db() -> None:
     if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan und Wasserwechsel anlegen
         with session() as s:
             if not s.scalars(select(WaterChange)).first():
-                now = datetime.utcnow().replace(hour=10, minute=0, second=0, microsecond=0)
+                now = utcnow().replace(hour=10, minute=0, second=0, microsecond=0)
                 for w in range(1, 40):
                     s.add(WaterChange(time=now - timedelta(days=7 * w + 1), liters=112.5, percent=25.0, note="Demo"))
         with session() as s:
             if not s.scalars(select(SupplyItem)).first():
-                now = datetime.utcnow()
+                now = utcnow()
                 start = now - timedelta(days=20)
 
                 def demo_item(name, category, unit, qty, used_per_day, **kw):  # noqa: ANN001, ANN003
@@ -567,7 +611,7 @@ def init_db() -> None:
                 demo_item("Wasseraufbereiter", "salt", "ml", 180.0, 1.6, pack_size=500.0, warn_days=30, mode="waterchange", amount=0.1)
         with session() as s:
             if not s.scalars(select(JournalEntry)).first():
-                now = datetime.utcnow().replace(second=0, microsecond=0)
+                now = utcnow().replace(second=0, microsecond=0)
                 for days, cat, title, text, tags, extra in (
                     (1, "observation", "Skalare laichen", "Gelege am Amazonasschwert, die Eltern bewachen es.", ["Skalar"], {}),
                     (4, "medication", "Weißpünktchen behandelt", "Zwei Salmler mit Pünktchen, Temperatur leicht erhöht.",
@@ -579,7 +623,7 @@ def init_db() -> None:
                                        tags=json.dumps(tags, ensure_ascii=False), user="admin", **extra))
         with session() as s:
             if not s.scalars(select(StockGroup)).first():
-                now = datetime.utcnow().replace(second=0, microsecond=0)
+                now = utcnow().replace(second=0, microsecond=0)
 
                 def demo_group(name, sci, kind, tag, start_days, start, changes=(), animals=()):
                     g = StockGroup(name=name, scientific=sci, kind=kind, tag=tag, introduced=now - timedelta(days=start_days),

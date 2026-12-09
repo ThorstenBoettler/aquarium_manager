@@ -395,7 +395,7 @@ def trend(points: list[tuple[int, float]], lo: float | None, hi: float | None, t
     n = len(pts)
     mx, my = sum(xs) / n, sum(ys) / n
     sxx = sum((x - mx) ** 2 for x in xs)
-    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx if sxx else 0.0  # pro Tag
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx if sxx else 0.0  # pro Tag
     at = lambda x: my + slope * (x - mx)  # noqa: E731
     start_v, end_v = at(xs[0]), at(xs[-1])
 

@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
 from . import auth, features, photos
-from .db import JournalEntry, StockAnimal, StockEvent, StockGroup, StockPhoto, session
+from .db import JournalEntry, StockAnimal, StockEvent, StockGroup, StockPhoto, session, utcnow
 from .i18n import _
 from .users import deleted_names
 
@@ -169,7 +169,7 @@ def recompute(g: StockGroup) -> None:
     g.count = count
     if count == 0:
         if g.archived is None:
-            g.archived = events[-1].time if events else datetime.utcnow()
+            g.archived = events[-1].time if events else utcnow()
     else:
         g.archived = None
 
@@ -356,7 +356,7 @@ def update_group(group_id: int, body: GroupIn):
                 if e.kind == "start":
                     e.time = g.introduced
             recompute(g)
-        g.updated = datetime.utcnow()
+        g.updated = utcnow()
         s.flush()
         return detail_out(s, g)
 

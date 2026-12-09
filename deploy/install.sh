@@ -32,12 +32,38 @@ id aquarium &>/dev/null || useradd --system --home /var/lib/aquarium --shell /us
 
 mkdir -p /opt/aquarium /etc/aquarium
 mkdir -p /opt/aquarium/backend /opt/aquarium/frontend
+install -d -o aquarium -g aquarium /var/lib/aquarium
+
+# Python-Pakete zuerst, mit den festen Versionen aus requirements.lock, in eine eigene Umgebung je Paketstand
+# (venv-<Prüfsumme>). Erst wenn sie vollständig installiert ist, kommen Code und Umstellung. Scheitert pip
+# (z. B. kein Netz), bleibt alles beim Alten. Unveränderte Pakete werden nicht neu installiert.
+LOCK="$SRC/backend/requirements.lock"
+HASH="$( { cat "$LOCK"; python3 -V; } | sha256sum | cut -c1-12)"
+VENV="/opt/aquarium/venv-$HASH"
+if [ ! -f "$VENV/.fertig" ]; then
+  rm -rf "$VENV"
+  echo "Python-Pakete installieren ..."
+  if ! { python3 -m venv "$VENV" && "$VENV/bin/pip" install -q --upgrade pip && "$VENV/bin/pip" install -q -r "$LOCK"; }; then
+    rm -rf "$VENV"
+    echo "Python-Pakete konnten nicht installiert werden (Netz?). Es wurde nichts geändert, Abbruch."
+    exit 1
+  fi
+  touch "$VENV/.fertig"
+fi
+
 rsync -a --delete --exclude __pycache__ "$SRC/backend/" /opt/aquarium/backend/
 rsync -a --delete "$SRC/frontend/dist/" /opt/aquarium/frontend/dist/
 
-python3 -m venv /opt/aquarium/venv
-/opt/aquarium/venv/bin/pip install -q --upgrade pip
-/opt/aquarium/venv/bin/pip install -q -r /opt/aquarium/backend/requirements.txt
+# /opt/aquarium/venv zeigt auf die aktuelle Umgebung (bis 2.18 war es ein eigener Ordner)
+if [ -d /opt/aquarium/venv ] && [ ! -L /opt/aquarium/venv ]; then
+  rm -rf /opt/aquarium/venv-alt
+  mv /opt/aquarium/venv /opt/aquarium/venv-alt
+  PREV="venv-alt"
+else
+  PREV="$(basename "$(readlink /opt/aquarium/venv 2>/dev/null || echo -)")"
+fi
+ln -sfn "venv-$HASH" /opt/aquarium/venv.neu
+mv -Tf /opt/aquarium/venv.neu /opt/aquarium/venv
 
 [ -f /etc/aquarium/config.yaml ] || install -m 644 "$SRC/config/config.example.yaml" /etc/aquarium/config.yaml
 [ -f /etc/aquarium/aquarium.env ] || install -m 600 -o root -g aquarium "$SRC/config/aquarium.env.example" /etc/aquarium/aquarium.env
@@ -72,8 +98,14 @@ AQUARIUM_CONFIG=/etc/aquarium/config.yaml PYTHONPATH=/opt/aquarium/backend /opt/
 import shutil
 from pathlib import Path
 from app.config import get_config
+from app.db import create_initial_password
 from app.migrate import backup
 path = get_config().app.db_path
+if path != ":memory:" and not Path(path).exists():
+    # Neue Installation: zufälliges erstes Passwort für „admin“, die App übernimmt es beim ersten Start
+    pw_file, password = create_initial_password(Path(path))
+    shutil.chown(pw_file, "aquarium", "aquarium")
+    print(f"\nErstes Passwort für den Benutzer „admin“: {password}\n(steht auch in {pw_file}, die Datei verschwindet nach dem Ändern des Passworts)\n")
 if path != ":memory:" and Path(path).is_file():
     target = backup(path, "vor-update")
     for p in (target.parent, *target.parent.iterdir()):  # der Dienst (User aquarium) muss dort selbst sichern können
@@ -90,6 +122,12 @@ systemctl enable aquarium >/dev/null
 # Bei einem Update läuft der Dienst schon: mit neuem Code und neuer Dienstdatei neu starten
 systemctl is-active --quiet aquarium && systemctl restart aquarium && echo "Dienst neu gestartet." || true
 
+# Alte Paket-Umgebungen aufräumen; die aktuelle und die vorige (zum Zurückgehen) bleiben
+for d in /opt/aquarium/venv-*; do
+  [ -d "$d" ] || continue
+  case "$(basename "$d")" in "venv-$HASH"|"$PREV") ;; *) rm -rf "$d" ;; esac
+done
+
 cat <<MSG
 
 Installation fertig. Noch zu tun:
@@ -98,7 +136,8 @@ Installation fertig. Noch zu tun:
   3. Starten:             systemctl restart aquarium
   4. Log ansehen:         journalctl -u aquarium -f
 Danach erreichbar unter  http://<LXC-IP>:8081
-Erste Anmeldung (ab 2.0.0): Benutzer „admin“, Passwort „aquarium“ – die App verlangt sofort ein neues Passwort.
+Erste Anmeldung: Benutzer „admin“ mit dem oben angezeigten Passwort (neue Installation ab 2.19.0) bzw.
+„aquarium“ bei älteren Installationen – die App verlangt sofort ein neues Passwort.
 Nach einem Update von 1.x melden sich alle Geräte einmal neu an. Passwort vergessen:
   bash $SRC/scripts/reset_password.sh admin
 MSG

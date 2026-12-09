@@ -5,14 +5,17 @@ import asyncio
 import base64
 import json
 import logging
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
+from . import i18n
 from .config import get_config
-from .db import PushSubscription, Setting, session
+from .db import PushSubscription, Setting, User, session
 
 log = logging.getLogger("aquarium.push")
+Text = str | Callable[[], str]  # fester Text oder Funktion, die ihn in der Sprache des Empfängers baut (i18n.use)
 _keys: tuple[str, str] | None = None
 SEND_TIMEOUT_S = 10  # je Abo; ohne Timeout könnte ein hängender Push-Dienst die Benachrichtigungen blockieren
 # Push-Dienste der Browser (Chrome/Edge/Opera/Samsung: Google bzw. Microsoft, Firefox: Mozilla, Safari: Apple).
@@ -99,18 +102,39 @@ def _send_one(sub: dict, payload: str, urgency: str = "normal") -> int | None:
         return 0
 
 
-async def send_all(title: str, body: str, tag: str = "aquarium", url: str = "/", endpoint: str | None = None,
+def recipient_languages() -> set[str]:
+    """Sprachen, in denen gerade Push-Nachrichten gebraucht werden (Benutzer ohne gespeicherte Sprache und Geräte
+    ohne Konto bekommen die Sprache des Servers)."""
+    return {lang for _sid, _sub, lang in _subscriptions()}
+
+
+def _subscriptions(endpoint: str | None = None, user_id: int | None = None) -> list[tuple[int, dict, str]]:
+    stmt = _select(endpoint, user_id).add_columns(User.language).outerjoin(User, User.id == PushSubscription.user_id)
+    with session() as s:
+        return [(x.id, {"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}},
+                 i18n.normalize(lang) or i18n.default_lang()) for x, lang in s.execute(stmt)]
+
+
+def render(text: Text, lang: str) -> str:
+    if not callable(text):
+        return text
+    with i18n.use(lang):
+        return text()
+
+
+async def send_all(title: Text, body: Text, tag: str = "aquarium", url: str = "/", endpoint: str | None = None,
                    user_id: int | None = None, urgency: str = "normal") -> int:
     """Sendet an alle Abonnements (oder nur an `endpoint` bzw. die Geräte von `user_id`). Ungültige Abonnements werden
     entfernt. Gibt die Zahl erfolgreicher Zustellungen zurück. `urgency` = "high" für Alarme (Handys stellen sie dann
-    auch im Energiesparmodus sofort zu)."""
-    with session() as s:
-        subs = [(x.id, {"endpoint": x.endpoint, "keys": {"p256dh": x.p256dh, "auth": x.auth}})
-                for x in s.scalars(_select(endpoint, user_id))]
-    payload = json.dumps({"title": title, "body": body, "tag": tag, "url": url})
+    auch im Energiesparmodus sofort zu). Titel und Text als Funktion (z. B. `lambda: _("…")`) werden für jeden
+    Empfänger in dessen Sprache gebaut."""
+    subs = await asyncio.to_thread(_subscriptions, endpoint, user_id)
+    payloads: dict[str, str] = {}
     ok, dead = 0, []
-    for sid, sub in subs:
-        status = await asyncio.to_thread(_send_one, sub, payload, urgency)
+    for sid, sub, lang in subs:
+        if lang not in payloads:
+            payloads[lang] = json.dumps({"title": render(title, lang), "body": render(body, lang), "tag": tag, "url": url})
+        status = await asyncio.to_thread(_send_one, sub, payloads[lang], urgency)
         if status is None:
             ok += 1
         elif status in (404, 410):

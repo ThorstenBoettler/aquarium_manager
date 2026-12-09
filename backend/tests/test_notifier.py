@@ -35,6 +35,7 @@ def env(make_config, monkeypatch):  # noqa: ANN001, ANN201
     sent: list[tuple[str, str, str]] = []
 
     async def send_all(title, body, tag="aquarium", url="/", **_):  # noqa: ANN001, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append((tag, title, body))
         return 1
 
@@ -183,6 +184,7 @@ def test_alarm_ohne_zustellung_wird_wiederholt(env, monkeypatch):  # noqa: ANN00
     attempts: list[tuple[str, object]] = []
 
     async def send_all(title, body, tag="aquarium", url="/", **kw):  # noqa: ANN001, ANN003, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         attempts.append((tag, kw.get("urgency")))
         return delivered[0]
 

@@ -44,7 +44,7 @@ class IoBroker:
         results = await asyncio.gather(*(self._get(i) for i in ids), return_exceptions=True)
         out: dict[str, State | None] = {}
         reachable = False
-        for state_id, res in zip(ids, results):
+        for state_id, res in zip(ids, results, strict=True):
             if isinstance(res, Exception):
                 if not isinstance(res, (httpx.HTTPError, ValueError)):  # ValueError: Antwort ist kein JSON
                     raise res

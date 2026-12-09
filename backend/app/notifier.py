@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import features, push, watchdog
+from . import features, i18n, push, watchdog
 from .config import get_config
 from .controls import get_controls
 from .failsafe import get_failsafe
@@ -154,7 +154,7 @@ class Notifier:
 
         try:
             for a in (await water_reminders())["alerts"]:
-                out["wv:" + a["text"]] = Alert("water_values", _("Wasserwert auffällig"), a["text"], "/wasser")
+                out["wv:" + a.get("key", a["text"])] = Alert("water_values", _("Wasserwert auffällig"), a["text"], "/wasser")
         except Exception:  # noqa: BLE001
             log.debug("Wasserwerte für Hinweise nicht lesbar", exc_info=True)
             unknown |= {k for k in self.sent if k.startswith("wv:")}
@@ -202,6 +202,17 @@ class Notifier:
         cfg = get_config().notifications
         repeat_h = min(cfg.repeat_hours, cfg.vacation_repeat_hours) if self.on_vacation else cfg.repeat_hours
         active, unknown = await self.gather()
+        # Empfänger mit anderer Sprache: dieselbe Lage noch einmal in ihrer Sprache beschreiben (die Messwerte kommen
+        # aus dem Zwischenspeicher, die Zustände ändern sich durch das Wiederholen nicht)
+        texts: dict[str, dict[str, Alert]] = {i18n.get_lang(): active}
+        for lang in await asyncio.to_thread(push.recipient_languages):
+            if lang not in texts and any(getattr(cfg, a.category, False) for a in active.values()):
+                with i18n.use(lang):
+                    texts[lang] = (await self.gather())[0]
+
+        def text(key: str, field: str, fallback: Alert):  # noqa: ANN202 - Titel/Text in der Sprache des Empfängers
+            return lambda: getattr(texts.get(i18n.get_lang(), {}).get(key, fallback), field)
+
         now = time.time()
         for key in [k for k in self.retry_at if k not in active]:
             del self.retry_at[key]  # erledigt, bevor eine Zustellung geklappt hat
@@ -214,7 +225,7 @@ class Notifier:
                     continue  # letzter Versuch ist gerade erst gescheitert
                 if self.on_vacation and key not in self.retry_at:
                     await asyncio.to_thread(vacation.record_alarm, a.title, a.body)
-                if not await push.send_all(a.title, a.body, tag=key, url=a.url, urgency="high"):
+                if not await push.send_all(text(key, "title", a), text(key, "body", a), tag=key, url=a.url, urgency="high"):
                     # Kein Gerät erreicht (Push-Dienst oder Internet weg): nicht als gemeldet merken, bald erneut
                     log.warning("Alarm %s konnte keinem Gerät zugestellt werden, neuer Versuch in %d Min.", key, RETRY_S // 60)
                     self.retry_at[key] = now + RETRY_S
@@ -227,8 +238,9 @@ class Notifier:
             prev = self.sent.pop(key)  # Zustand behoben: beim nächsten Auftreten wieder melden
             clear = self.all_clear(key)
             if clear and cfg.all_clear and getattr(cfg, prev.category, False):
-                title, body, url = clear
-                await push.send_all(title, body, tag=key, url=url)  # gleicher Tag ersetzt die Alarmmeldung
+                url = clear[2]
+                await push.send_all(lambda k=key: self.all_clear(k)[0], lambda k=key: self.all_clear(k)[1],
+                                    tag=key, url=url)  # gleicher Tag ersetzt die Alarmmeldung
         await self.maintenance_due()
         await self.supplies_low()
         await self.digest()
@@ -241,9 +253,12 @@ class Notifier:
 
         for kind, name, days in await asyncio.to_thread(mark_notified):
             if kind == "due":
-                await push.send_all(_("Wartung fällig"), _("{name} ist fällig.", name=name), tag=f"mt:{name}", url="/wartung")
+                await push.send_all(lambda: _("Wartung fällig"), lambda n=name: _("{name} ist fällig.", name=n),
+                                    tag=f"mt:{name}", url="/wartung")
             else:
-                await push.send_all(_("Wartung bald fällig"), _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=name, n=max(days, 0)), tag=f"mt:{name}", url="/wartung")
+                await push.send_all(lambda: _("Wartung bald fällig"),
+                                    lambda n=name, d=max(days, 0): _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=n, n=d),
+                                    tag=f"mt:{name}", url="/wartung")
 
     async def supplies_low(self) -> None:
         """Vorrat geht zur Neige oder läuft ab: einmal melden, erneut erst bei einer Verschärfung (danach in der Übersicht)."""
@@ -251,10 +266,15 @@ class Notifier:
             return
         from .api_supplies import describe, mark_notified
 
+        def title(o: dict) -> str:
+            return _("Haltbarkeit prüfen") if o["state"] == "ok" else _("Nachkaufen: {name}", name=o["name"])
+
+        def body(o: dict) -> str:
+            b = f"{o['name']}: {describe(o)}" if o["state"] == "ok" else describe(o)
+            return b[:1].upper() + b[1:]
+
         for o in await asyncio.to_thread(mark_notified):
-            title = _("Haltbarkeit prüfen") if o["state"] == "ok" else _("Nachkaufen: {name}", name=o["name"])
-            body = f"{o['name']}: {describe(o)}" if o["state"] == "ok" else describe(o)
-            await push.send_all(title, body[:1].upper() + body[1:], tag=f"supply:{o['id']}", url="/vorrat")
+            await push.send_all(lambda o=o: title(o), lambda o=o: body(o), tag=f"supply:{o['id']}", url="/vorrat")
 
     async def digest(self) -> None:
         """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben und was nachgekauft werden muss."""
@@ -277,18 +297,22 @@ class Notifier:
         except Exception:  # noqa: BLE001
             return
         self.last_digest = today
-        lines = []
-        if items:
-            lines.append(", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items))
-        if supplies:
-            lines.append(_("Nachkaufen: {list}", list=", ".join(o["name"] for o in supplies)))
-        if not lines:
+        if not items and not supplies:
             return
+
+        def body() -> str:
+            lines = []
+            if items:
+                lines.append(", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items))
+            if supplies:
+                lines.append(_("Nachkaufen: {list}", list=", ".join(o["name"] for o in supplies)))
+            return "\n".join(lines)
+
         if not items:
-            title, url = _("Einkaufsliste"), "/vorrat"
+            title, url = (lambda: _("Einkaufsliste")), "/vorrat"
         else:
-            title, url = _("Fällige Aufgaben"), "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
-        await push.send_all(title, "\n".join(lines), tag="reminders", url=url)
+            title, url = (lambda: _("Fällige Aufgaben")), "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
+        await push.send_all(title, body, tag="reminders", url=url)
 
     async def run(self) -> None:
         await asyncio.sleep(20)

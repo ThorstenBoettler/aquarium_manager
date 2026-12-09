@@ -16,7 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import undefer
 
 from . import auth, features, photos
-from .db import JournalEntry, JournalPhoto, StockEvent, session
+from .db import JournalEntry, JournalPhoto, StockEvent, session, utcnow
 from .i18n import _
 from .users import deleted_names
 
@@ -210,7 +210,7 @@ def update(entry_id: int, body: EntryIn):
     with session() as s:
         e = _get(s, entry_id)
         _apply(e, body)
-        e.updated = datetime.utcnow()
+        e.updated = utcnow()
         return entry_out(e)
 
 

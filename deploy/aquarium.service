@@ -8,15 +8,32 @@ User=aquarium
 Group=aquarium
 WorkingDirectory=/opt/aquarium/backend
 Environment=AQUARIUM_CONFIG=/etc/aquarium/config.yaml
+# Adresse, auf der die App lauscht. Läuft der Reverse Proxy im selben LXC, in aquarium.env AQUARIUM_HOST=127.0.0.1
+# setzen: dann ist die App nur noch über den Proxy erreichbar (nicht mehr direkt per http://<LXC-IP>:8081).
+Environment=AQUARIUM_HOST=0.0.0.0
 EnvironmentFile=/etc/aquarium/aquarium.env
-ExecStart=/opt/aquarium/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081
+ExecStart=/opt/aquarium/venv/bin/uvicorn app.main:app --host ${AQUARIUM_HOST} --port 8081
 Restart=always
 RestartSec=5
+StateDirectory=aquarium
+
+# Schutz: Der Dienst darf außer seinen Daten (/var/lib/aquarium) und z. B. einer NAS-Freigabe unter /mnt nichts
+# verändern, keine Rechte erlangen, keine Kernel-Einstellungen anfassen und nur Netzwerk über IP nutzen.
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=true
 PrivateTmp=true
-StateDirectory=aquarium
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

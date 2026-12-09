@@ -1,0 +1,33 @@
+# Wöchentliche Update-Vorschläge als PR. Kleine Updates (Patch/Minor) kommen je Bereich gebündelt.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: [/backend, /scripts]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      python-klein:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular"]
+      npm-klein:
+        update-types: [minor, patch]
+        exclude-patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

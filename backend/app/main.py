@@ -5,6 +5,7 @@ from .i18n import _
 import asyncio
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,6 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 from . import api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
@@ -62,7 +62,26 @@ async def lifespan(_: FastAPI):
     close()
 
 
-app = FastAPI(title="Aquarium", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+app = FastAPI(title="Aquarium", docs_url=None, openapi_url=None, redoc_url=None, lifespan=lifespan)
+
+
+# API-Dokumentation nur, wenn eingeschaltet (app.api_docs); sie beschreibt alle Endpunkte und ist ohne Anmeldung lesbar
+@app.get("/api/openapi.json", include_in_schema=False)
+def openapi_schema():
+    if not get_config().app.api_docs:
+        raise HTTPException(404)
+    return app.openapi()
+
+
+@app.get("/api/docs", include_in_schema=False)
+def api_docs():
+    if not get_config().app.api_docs:
+        raise HTTPException(404)
+    from fastapi.openapi.docs import get_swagger_ui_html
+
+    return get_swagger_ui_html(openapi_url="/api/openapi.json", title="Aquarium – API")
+
+
 # Antworten komprimieren, wenn der Browser es kann: Die Oberfläche (JavaScript) schrumpft auf etwa ein Viertel,
 # was über Mobilfunk oder VPN spürbar ist. Ein Proxy davor, der selbst komprimiert, stört nicht.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -70,14 +89,34 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 @app.middleware("http")
 async def language_middleware(request: Request, call_next):
-    """Das Frontend meldet seine Sprache (X-Lang); sie gilt auch für Push- und Hintergrundmeldungen und wird gespeichert."""
-    code = request.headers.get("x-lang")
-    if code and i18n.set_lang(code):
-        try:
-            set_setting("language", i18n.get_lang())
-        except Exception:  # noqa: BLE001 – Sprache ist nicht kritisch
-            log.debug("Sprache nicht gespeichert", exc_info=True)
+    """Das Frontend meldet seine Sprache (X-Lang). Sie gilt für diese Anfrage; angemeldete Benutzer bekommen sie
+    gespeichert (auth.token_session), damit Push-Nachrichten in ihrer Sprache kommen. Die Sprache des Servers
+    (Hintergrundmeldungen, Geräte ohne Konto) folgt Admins und, ohne Benutzerkonten (auth.mode none), allen."""
+    code = i18n.normalize(request.headers.get("x-lang"))
+    i18n.set_request_lang(code)
+    if code and get_config().auth.mode == "none" and not auth.bearer(request) and i18n.set_lang(code):
+        remember_default_lang()
     return await call_next(request)
+
+
+def remember_default_lang() -> None:
+    try:
+        set_setting("language", i18n.default_lang())
+    except Exception:  # noqa: BLE001 – Sprache ist nicht kritisch
+        log.debug("Sprache nicht gespeichert", exc_info=True)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Schutz gegen Einbetten in fremde Seiten (Klick-Täuschung), MIME-Raten und Weitergabe der Adresse."""
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "DENY")
+    h.setdefault("Referrer-Policy", "same-origin")
+    h.setdefault("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+    h.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    return response
 
 public = APIRouter(prefix="/api")
 private = APIRouter(prefix="/api", dependencies=[Depends(auth.guard())])
@@ -109,6 +148,29 @@ async def dashboard():
     return await asyncio.to_thread(_dashboard, reading)
 
 
+OVERVIEW_CACHE_S = 30
+_overview_cache: tuple[float, int, tuple] | None = None
+
+
+def _overview(prov, now: datetime) -> tuple[float, dict | None, list]:  # noqa: ANN001
+    """Trend, Werte der letzten 24 Stunden und Verlauf (5 InfluxDB-Abfragen). Bei der echten InfluxDB für alle
+    offenen Übersichten gemeinsam OVERVIEW_CACHE_S zwischengespeichert."""
+    global _overview_cache
+    from .temperature import InfluxProvider
+
+    cacheable = isinstance(prov, InfluxProvider)
+    hit = _overview_cache
+    if cacheable and hit is not None and hit[1] == id(prov) and time.monotonic() - hit[0] < OVERVIEW_CACHE_S:
+        return hit[2]
+    recent = prov.mean(now - timedelta(minutes=15), now + timedelta(minutes=1))
+    before = prov.mean(now - timedelta(minutes=80), now - timedelta(minutes=60))
+    delta = round(recent - before, 2) if recent is not None and before is not None else 0.0
+    result = (delta, prov.stats(now - timedelta(hours=24), now), prov.series(now - timedelta(hours=24), now, 600))
+    if cacheable:
+        _overview_cache = (time.monotonic(), id(prov), result)
+    return result
+
+
 def _dashboard(reading: Reading) -> dict:
     cfg = get_config()
     lim = cfg.temperature_limits
@@ -133,12 +195,7 @@ def _dashboard(reading: Reading) -> dict:
         delta, stats = 0.0, None
         if influx_ok:
             try:
-                prov = get_provider()
-                recent = prov.mean(now - timedelta(minutes=15), now + timedelta(minutes=1))
-                before = prov.mean(now - timedelta(minutes=80), now - timedelta(minutes=60))
-                delta = round(recent - before, 2) if recent is not None and before is not None else 0.0
-                stats = prov.stats(now - timedelta(hours=24), now)
-                history = prov.series(now - timedelta(hours=24), now, 600)
+                delta, stats, history = _overview(get_provider(), now)
             except Exception:  # noqa: BLE001 - Dashboard soll nie komplett ausfallen
                 log.exception("Temperaturverlauf fehlgeschlagen")
                 influx_ok = False

@@ -23,7 +23,7 @@ from sqlalchemy import select
 
 from .config import get_config
 from .controls import Blocked, get_controls
-from .db import Scene, session
+from .db import Scene, session, utcnow
 from .i18n import _
 
 log = logging.getLogger("aquarium.scenes")
@@ -145,7 +145,7 @@ def timer_at(timer: dict, day: date) -> datetime | None:
 
 def next_run(timers: list[dict], now: datetime) -> datetime | None:
     best = None
-    for d in range(0, 8):
+    for d in range(8):
         day = now.date() + timedelta(days=d)
         for tm in timers:
             at = timer_at(tm, day)
@@ -258,13 +258,13 @@ async def _run(scene_id: int, user: str | None) -> dict:
     targets = {target(a) for a in actions}
     until: datetime | None = None
     if duration:
-        until = datetime.utcnow().replace(microsecond=0) + timedelta(minutes=duration)
+        until = utcnow().replace(microsecond=0) + timedelta(minutes=duration)
 
         def remember() -> None:
             with session() as s:
                 sc = s.get(Scene, scene_id)
                 restore = _take_over(sc, s, targets)  # type: ignore[arg-type]
-                sc.run_started, sc.run_until, sc.run_user = datetime.utcnow(), until, user or ""  # type: ignore[union-attr]
+                sc.run_started, sc.run_until, sc.run_user = utcnow(), until, user or ""  # type: ignore[union-attr]
                 sc.run_restore = json.dumps(restore)  # type: ignore[union-attr]
 
         await asyncio.to_thread(remember)  # vor dem Schalten: Zeitpläne halten sich ab jetzt heraus
@@ -375,7 +375,7 @@ async def tick() -> None:
         if _running:
             await features.stop_scenes()  # z. B. per config.yaml ausgeschaltet
         return
-    now_utc = datetime.utcnow()
+    now_utc = utcnow()
 
     def due() -> tuple[list[int], list[tuple[int, list[dict]]]]:
         with session() as s:

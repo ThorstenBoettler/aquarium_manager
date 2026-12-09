@@ -7,8 +7,7 @@ import bisect
 import logging
 import math
 import time
-from datetime import datetime, timedelta, timezone
-from functools import lru_cache
+from datetime import datetime, timezone
 from typing import Protocol
 
 from .config import get_config

@@ -1,0 +1,2 @@
+# Nur für den Klicktest (scripts/e2e.sh), nicht für den Betrieb.
+playwright==1.65.3
