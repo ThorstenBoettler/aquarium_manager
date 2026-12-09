@@ -3,16 +3,19 @@ import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { ApiService, JournalMarker, StockAnimal, StockAnimalDraft, StockDetail, StockEvent, StockEventDraft, fmtEur } from '../core/api';
+import { ApiService, JournalMarker, StockAnimal, StockAnimalDraft, StockDetail, StockEvent, StockEventDraft, StockTank, fmtEur } from '../core/api';
 import { parseNum } from '../core/format';
 import { dtf, t, tl } from '../core/i18n';
 import { PhotoCache, categoryColor, categoryLabel, markerSeries, markerTooltip, markersNear } from '../core/journal';
 import { Session } from '../core/session';
-import { ANIMAL_KINDS, CHANGE_KINDS, DOWN_KINDS, KIND_COLORS, KIND_ICONS, dayInput, dayMs, errText, eventDelta, eventLabel, kindCount, kindLabel } from '../core/stock';
+import {
+  ANIMAL_KINDS, CHANGE_KINDS, DOWN_KINDS, KIND_COLORS, KIND_ICONS, dayInput, dayMs, errText, eventDelta, eventLabel, hasProfile, kindCount, kindLabel,
+} from '../core/stock';
 import { userLabel } from '../core/user-label';
 import { EChart, chartColors } from '../ui/echart';
 import { JournalPhotoView } from '../ui/journal-photo';
 import { StockGroupForm } from '../ui/stock-group-form';
+import { StockProfileCard } from '../ui/stock-profile';
 
 type ChangeKind = StockEventDraft['kind'];
 interface ChangeForm { kind: ChangeKind; day: string; amount: string; animal: string; note: string; journal: boolean }
@@ -27,7 +30,7 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
 /** Detailseite einer Art: Stammdaten, Verlauf der Anzahl, Veränderungen, Einzeltiere und Tagebucheinträge. */
 @Component({
   selector: 'app-stock-detail',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, EChart, JournalPhotoView, StockGroupForm],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, EChart, JournalPhotoView, StockGroupForm, StockProfileCard],
   template: `
     <p class="back"><a routerLink="/tagebuch/bestand" [queryParams]="g()?.archived ? { typ: 'archive' } : {}">← {{ tr('st.back') }}</a></p>
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
@@ -54,6 +57,11 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
                 <dt>{{ tr('st.animals') }}</dt>
                 <dd>{{ tr('st.n_animals', { n: g.animals_active }) }}@if (g.males || g.females) { · ♂ {{ g.males }} · ♀ {{ g.females }} }</dd>
               }
+              @if (g.price !== null) { <dt>{{ tr('st.unit_price_short') }}</dt><dd>{{ eur(g.price) }}</dd> }
+              @if (g.value !== null) {
+                <dt>{{ tr('st.value') }}</dt>
+                <dd>{{ eur(g.value) }}@if (g.unpriced) { <span class="muted"> · {{ tr('st.unpriced_animals', { n: g.unpriced }) }}</span> }</dd>
+              }
               @if (g.tag) {
                 <dt>{{ tr('st.tag') }}</dt><dd>@if (session.on('journal')) { <a routerLink="/tagebuch" [queryParams]="{ tag: g.tag }">#{{ g.tag }}</a> } @else { #{{ g.tag }} }</dd>
               }
@@ -68,6 +76,8 @@ const shortFmt = { format: (d: number) => dtf({ day: '2-digit', month: '2-digit'
           </div>
         </section>
       }
+
+      @if (!editing() && brief()) { <app-stock-profile [group]="g" [tank]="tank()" /> }
 
       @if (change(); as c) {
         <form class="card editor" (ngSubmit)="saveChange()">
@@ -401,6 +411,9 @@ export class StockDetailPage implements OnInit {
   goneAnimals = computed(() => (this.g()?.animals ?? []).filter((a) => a.gone));
   color = computed(() => KIND_COLORS[this.g()?.kind ?? 'other']);
   icon = computed(() => KIND_ICONS[this.g()?.kind ?? 'other']);
+  /** Aktuelle Beckentemperatur und letzter pH-Wert für den Abgleich mit dem Steckbrief */
+  tank = signal<StockTank | null>(null);
+  brief = computed(() => { const g = this.g(); return !!g && hasProfile(g); });
   /** „Fische“ usw. passend zur Anzahl, ohne Zahl (die steht groß davor) */
   countWord = computed(() => { const g = this.g(); return g ? kindCount(g.kind, g.count).replace(/^[\d.,\s ]+/, '') : ''; });
 
@@ -440,6 +453,7 @@ export class StockDetailPage implements OnInit {
 
   ngOnInit() {
     this.route.paramMap.subscribe((p) => this.load(Number(p.get('id'))));
+    this.api.stockTank().subscribe({ next: (t) => this.tank.set(t), error: () => this.tank.set(null) });
   }
 
   load(id: number) {
