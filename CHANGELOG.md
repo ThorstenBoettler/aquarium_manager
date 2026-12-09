@@ -2,6 +2,63 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.19.0]
+
+### Sprache je Benutzer
+- **Push-Nachrichten in der eigenen Sprache:** Jede Person bekommt Alarme, Entwarnungen, Erinnerungen, Vorrat- und
+  Urlaubsnachrichten in der Sprache, die sie in der App gewählt hat. Vorher galt eine Sprache für alle, und wer zuletzt
+  umgeschaltet hatte, bestimmte die Sprache der Push-Nachrichten für den ganzen Haushalt.
+- Antworten und Fehlermeldungen kommen in der Sprache des jeweiligen Geräts, ohne andere Geräte umzustellen.
+- Für Meldungen ohne Empfänger gilt die Sprache, die ein Admin zuletzt gewählt hat (beim Gastzugang die zuletzt
+  gewählte). Die Datenbank bekommt dafür eine Spalte (Migration 0010, läuft beim Start automatisch).
+
+### Sicherheit
+- **Zufälliges Startpasswort:** Eine neue Installation bekommt für `admin` ein zufälliges Passwort statt `aquarium`.
+  `deploy.sh` zeigt es am Ende an, außerdem steht es in `/var/lib/aquarium/initial_password`; nach dem ersten
+  Passwortwechsel wird die Datei gelöscht. Bestehende Installationen und der Demo-Modus bleiben unverändert.
+- **API-Dokumentation aus:** `/api/docs` und `/api/openapi.json` waren ohne Anmeldung lesbar. Sie sind jetzt
+  abgeschaltet und lassen sich mit `app.api_docs: true` in `config.yaml` einschalten.
+- **Sicherheits-Header:** Die App darf nicht mehr in fremde Seiten eingebettet werden, der Browser errät keine
+  Dateitypen, Adressen gehen nicht an fremde Seiten.
+- **Nur über den Proxy:** Mit `AQUARIUM_HOST=127.0.0.1` in `aquarium.env` lauscht die App nur lokal, wenn Caddy o. Ä.
+  im selben LXC davor steht. Ohne Eintrag bleibt alles wie bisher.
+- **Dienst stärker abgeschottet:** `aquarium.service` schränkt Kernel-Zugriffe, Namensräume, Rechte und
+  Netzwerkarten weiter ein. Schreiben darf der Dienst wie bisher nur in `/var/lib/aquarium` und eingehängte Ordner
+  (NAS-Kopie der Sicherung).
+
+### Zuverlässigere Updates
+- **Feste Paketversionen:** Die Python-Pakete kommen aus `backend/requirements.lock` in genau den getesteten Versionen.
+  Ein Update installiert sie in eine eigene Umgebung, **bevor** der neue Code kopiert wird. Klappt das nicht (z. B. kein
+  Internet), bricht das Update ab und die bisherige Version läuft unverändert weiter. Haben sich die Pakete nicht
+  geändert, entfällt die Installation, das Update geht schneller. Die vorige Umgebung bleibt für ein Zurück liegen.
+- **Dependabot** schlägt wöchentlich Updates für Python- und npm-Pakete und GitHub Actions als Pull Request vor.
+
+### Schneller
+- **Aktuelle Temperatur:** Die InfluxDB liefert den letzten Messwert direkt, statt die letzten 7 Tage zu lesen, und
+  das Ergebnis wird 10 Sekunden gehalten (Übersicht, Heizungsregelung, Failsafe und Alarme teilen es sich).
+- **Übersicht:** Tagesstatistik, Trend und 24-h-Verlauf werden 30 Sekunden gehalten. Mehrere offene Geräte lösen so
+  nur noch eine Abfrage aus.
+
+### Dokumentation
+- Die README beschränkt sich auf Installation und Update. Neu: [Anleitung](docs/ANLEITUNG.md) für alle im Haushalt,
+  [Was tun bei welchem Alarm](docs/ALARME.md) und [Einrichtung und Betrieb](docs/EINRICHTUNG.md) mit Konfiguration,
+  Funktionen im Detail, Push, HTTPS, Sicherung, Sicherheit, Docker und Fehlersuche.
+- Hinweise wie „ab 2.17.0“ sind aus Anleitungen und Dokumentation entfernt; was wann kam, steht hier im CHANGELOG.
+
+### Tests und Code
+- Neue Tests für Failsafe, Push-Fehler, ioBroker- und InfluxDB-Zugriff, Sprache je Benutzer und die neuen
+  Sicherheitsfunktionen.
+- **Klicktest in der CI:** Bei jedem Push startet die Demo im Browser, öffnet jede Seite auf Desktop und Handy ohne
+  Fehler, schaltet ein Gerät und bedient das Handy-Menü (`scripts/e2e.sh`).
+- **ruff** prüft den Python-Code in der CI. Dabei gefundene Kleinigkeiten sind behoben.
+- `datetime.utcnow()` (veraltet seit Python 3.12) ist ersetzt, der Testlauf ist ohne Warnungen.
+- Wasserwert-Alarme hängen nicht mehr am Text der Meldung, ein Sprachwechsel löst also keinen zweiten Alarm aus.
+
+### Hinweis zum Update
+- Das erste Update baut die Python-Umgebung neu und braucht dafür Internet; es dauert einmalig etwas länger.
+- Startet der Dienst danach in einem älteren LXC nicht (`status=226/NAMESPACE` im Log), steht die Abhilfe in
+  [Einrichtung und Betrieb → Fehlersuche](docs/EINRICHTUNG.md#fehlersuche).
+
 ## [2.18.0]
 
 ### Handy

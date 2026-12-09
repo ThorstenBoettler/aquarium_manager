@@ -118,7 +118,7 @@ def test_wartung_und_vorrat(client):
     tid = r.json()["id"]
     assert client.post(f"/api/maintenance/{tid}/done", json={"note": "Schwamm getauscht"}).status_code == 200
     data = rows(client.get("/api/export/maintenance"))
-    assert ["Filter reinigen", "14", "Schwamm getauscht", "pfleger"] == data[1][1:]
+    assert data[1][1:] == ["Filter reinigen", "14", "Schwamm getauscht", "pfleger"]
 
     it = client.post("/api/supplies", json={"name": "Granulat X", "category": "food", "unit": "g", "quantity": 100}).json()
     assert client.post(f"/api/supplies/{it['id']}/use", json={"amount": 2.5, "note": ""}).status_code == 200

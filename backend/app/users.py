@@ -152,8 +152,11 @@ def change_own_password(user_id: int, current: str, new: str, keep_sid: str | No
         if auth.verify_password(new, u.password_hash):
             raise UserError(_("Das neue Passwort muss sich vom bisherigen unterscheiden."))
         u.password_hash = auth.hash_password(new)
+        first = u.must_change_password
         u.must_change_password = False
     auth.revoke_all(user_id, keep_sid)  # andere Geräte mit dem alten Passwort abmelden
+    if first:
+        db.forget_initial_password()
 
 
 def remove(user_id: int, actor_id: int | None) -> None:

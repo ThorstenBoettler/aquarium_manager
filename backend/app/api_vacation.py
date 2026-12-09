@@ -242,7 +242,7 @@ def recipients(v: Vacation) -> list[int]:
     return [a for a in admins if push.subscription_count(user_id=a)]
 
 
-async def send(v: Vacation, title: str, body: str, tag: str, url: str) -> int:
+async def send(v: Vacation, title: push.Text, body: push.Text, tag: str, url: str) -> int:
     ok = 0
     for uid in await asyncio.to_thread(recipients, v):
         ok += await push.send_all(title, body, tag=tag, url=url, user_id=uid)
@@ -338,8 +338,9 @@ async def tick(now: datetime | None = None) -> None:
                 if row is not None:
                     row.last_report = today
                     row.reports = json.dumps([*_json(row.reports), r][-MAX_DAYS - 1:], ensure_ascii=False)
-            title = _("Urlaubsbericht {d}", d=local.strftime("%d.%m."))
-            await send(v, title, report_text(r), tag=f"vacation:{v.id}:report", url="/steuerung")
+            day = local.strftime("%d.%m.")
+            await send(v, lambda d=day: _("Urlaubsbericht {d}", d=d), lambda r=r: report_text(r),
+                       tag=f"vacation:{v.id}:report", url="/steuerung")
     with session() as s:
         done = list(s.scalars(select(Vacation).where(Vacation.end <= now, Vacation.finished.is_(False))))
         for row in done:
@@ -347,7 +348,7 @@ async def tick(now: datetime | None = None) -> None:
     for v in done:
         try:
             sm = await summary(v.id, with_points=False)
-            await send(v, _("Willkommen zurück – Urlaubsübersicht"), summary_text(sm), tag=f"vacation:{v.id}:summary",
+            await send(v, lambda: _("Willkommen zurück – Urlaubsübersicht"), lambda sm=sm: summary_text(sm), tag=f"vacation:{v.id}:summary",
                        url=f"/urlaub/{v.id}")
         except Exception:  # noqa: BLE001
             log.exception("Urlaubsübersicht konnte nicht gesendet werden")
@@ -371,9 +372,11 @@ async def catch_up_reminders() -> None:
         await asyncio.to_thread(mark_notified)  # Wartung: nicht zusätzlich einzeln melden
     if not items:
         return
-    text = ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
+    def text() -> str:
+        return ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
+
     url = "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
-    await push.send_all(_("Nach dem Urlaub fällig"), text, tag="reminders", url=url)
+    await push.send_all(lambda: _("Nach dem Urlaub fällig"), text, tag="reminders", url=url)
 
 
 # ------------------------------------------------------------------ API

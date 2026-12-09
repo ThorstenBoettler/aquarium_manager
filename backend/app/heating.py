@@ -232,9 +232,8 @@ class Heating:
         if reading.influx_error and reading.point is None:
             log.warning("Temperatur nicht lesbar: %s", reading.influx_error)
         last, self.source = reading.point, reading.source
-        if cfg.failsafe.enabled:
-            if cfg.failsafe_device() in cfg.devices:
-                await get_failsafe().tick(last)
+        if cfg.failsafe.enabled and cfg.failsafe_device() in cfg.devices:
+            await get_failsafe().tick(last)
         await self.regulate(last)
         if self._persisted() != self._saved:
             try:

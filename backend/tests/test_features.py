@@ -3,12 +3,11 @@ Aus = Schnittstellen gesperrt, Hintergrundaufgaben ruhen, Daten bleiben erhalten
 from __future__ import annotations
 
 import asyncio
-import types
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from .test_scenes import fast
 
@@ -145,6 +144,7 @@ def test_urlaub_aus_beendet_ohne_meldung(client, monkeypatch):
     sent: list[str] = []
 
     async def send_all(title, body, **_):  # noqa: ANN001, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append(title)
         return 1
 
@@ -230,6 +230,7 @@ def test_wartung_aus_keine_erinnerungen(client, monkeypatch):
     sent: list[str] = []
 
     async def send_all(title, body, **_):  # noqa: ANN001, ANN202
+        title, body = (x() if callable(x) else x for x in (title, body))  # Texte je Empfängersprache
         sent.append(title)
         return 1
 

@@ -1,0 +1,14 @@
+# Lint in der CI (GitHub Actions „Tests“). Lokal: cd backend && ruff check .
+target-version = "py311"
+line-length = 140
+
+[lint]
+# Fehlerklassen, die echte Fehler finden: Syntax/Namen (F, E9), Bugbear (B), unnötige Konstrukte (C4, PIE, SIM),
+# datetime.utcnow (DTZ003, ab Python 3.12 veraltet).
+select = ["E4", "E7", "E9", "F", "B", "C4", "PIE", "SIM", "DTZ003"]
+ignore = [
+    "B008",    # Depends()/Query() als Standardwert ist bei FastAPI so gewollt
+    "B904",    # HTTPException aus except heraus ohne „from“: die Ursache steht im Log, nicht in der Antwort
+    "SIM105",  # contextlib.suppress statt try/except/pass: Geschmackssache
+    "SIM108",  # Bedingungsausdruck statt if/else: oft schlechter lesbar
+]

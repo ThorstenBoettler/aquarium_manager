@@ -28,8 +28,8 @@ RUN groupadd --system --gid 1000 aquarium \
  && useradd --system --uid 1000 --gid aquarium --home-dir /var/lib/aquarium --shell /usr/sbin/nologin aquarium
 
 WORKDIR /opt/aquarium/backend
-COPY backend/requirements.txt ./
-RUN pip install -r requirements.txt
+COPY backend/requirements.txt backend/requirements.lock ./
+RUN pip install -r requirements.lock
 
 COPY --chown=root:root backend/ ./
 RUN rm -rf tests pytest.ini requirements-dev.txt

@@ -265,7 +265,7 @@ def inspect_file(path: Path) -> str | None:
         raise BackupError(_("Die Datei ist beschädigt oder keine gültige Datenbank ({e}).", e=str(e))) from None
     if not ok or ok[0] != "ok":
         raise BackupError(_("Die Datenbank ist beschädigt (Integritätsprüfung: {e}).", e=str(ok[0] if ok else "?")))
-    if not APP_TABLES <= tables:
+    if not tables >= APP_TABLES:
         raise BackupError(_("Die Datei ist keine Datenbank des Aquarien Managers."))
     if revision is not None:
         scripts = ScriptDirectory.from_config(migrate.alembic_config())

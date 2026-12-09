@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException
 
@@ -68,9 +68,9 @@ def end_vacations(stop_active: bool = True) -> int:
     Urlaube, die in der ausgeschalteten Zeit zu Ende gingen (sonst kämen alte Meldungen beim Wiedereinschalten)."""
     from sqlalchemy import select
 
-    from .db import Vacation, session
+    from .db import Vacation, session, utcnow
 
-    now = datetime.utcnow()
+    now = utcnow()
     n = 0
     with session() as s:
         for v in s.scalars(select(Vacation).where(Vacation.finished.is_(False), Vacation.start <= now)):
@@ -88,9 +88,9 @@ def skip_missed_doses() -> int:
     """Vorrat wieder eingeschaltet: feste Gaben aus der ausgeschalteten Zeit nicht nachträglich abbuchen."""
     from sqlalchemy import select
 
-    from .db import SupplyItem, session
+    from .db import SupplyItem, session, utcnow
 
-    now = datetime.utcnow()
+    now = utcnow()
     n = 0
     with session() as s:
         for it in s.scalars(select(SupplyItem).where(SupplyItem.mode == "dose", SupplyItem.next_dose.is_not(None))):

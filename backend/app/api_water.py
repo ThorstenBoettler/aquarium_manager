@@ -365,7 +365,7 @@ async def reminders():
                 lo, hi, d = p.target_min, p.target_max, p.decimals
                 rng = (f"{_fmt(lo, d)}–{_fmt(hi, d)}" if lo is not None and hi is not None and hi > lo
                        else _("bis {v}", v=_fmt(hi, d)) if hi is not None else _("ab {v}", v=_fmt(lo, d)))  # type: ignore[arg-type]
-                alerts.append({"level": st, "text": _("{what} liegt außerhalb des Sollbereichs ({rng}).", what=f"{p.name} {_fmt(last[1], d)} {p.unit}".strip(), rng=rng)})
+                alerts.append({"key": f"{p.key}:{last[0]}", "level": st, "text": _("{what} liegt außerhalb des Sollbereichs ({rng}).", what=f"{p.name} {_fmt(last[1], d)} {p.unit}".strip(), rng=rng)})
 
     with session() as s:
         row = s.scalars(select(WaterChange).order_by(WaterChange.time.desc()).limit(1)).first()

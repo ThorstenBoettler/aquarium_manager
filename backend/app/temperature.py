@@ -52,6 +52,9 @@ def _ts(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+LAST_CACHE_S = 10  # so lange gilt der letzte Messwert als aktuell, ohne die InfluxDB erneut zu fragen
+
+
 class InfluxProvider:
     def __init__(self) -> None:
         from .influx import get_client
@@ -59,8 +62,9 @@ class InfluxProvider:
         self.cfg: SeriesCfg = get_config().influx.temperature
         self.client = get_client()
         self.query_api = self.client.query_api()
+        self._last: tuple[float, Point | None] | None = None  # (monotonic, Wert) für LAST_CACHE_S
 
-    def _base(self, start: datetime, stop: datetime) -> str:
+    def _select(self, start: datetime, stop: datetime) -> str:
         s = self.cfg
         q = (
             f'from(bucket: "{_esc(s.bucket)}") '
@@ -70,7 +74,10 @@ class InfluxProvider:
         )
         for key, val in s.filter_tags.items():
             q += f'|> filter(fn: (r) => r["{_esc(key)}"] == "{_esc(val)}") '
-        return q + "|> toFloat() |> group() "
+        return q
+
+    def _base(self, start: datetime, stop: datetime) -> str:
+        return self._select(start, stop) + "|> toFloat() |> group() "
 
     def _scalar(self, flux: str) -> float | None:
         for table in self.query_api.query(flux):
@@ -81,13 +88,26 @@ class InfluxProvider:
         return None
 
     def last(self) -> Point | None:
+        """Neuester Messwert der letzten 7 Tage. Direkt nach range/filter kann die InfluxDB `last()` selbst
+        beantworten, ohne 7 Tage Daten zu lesen und zu sortieren; bei mehreren Reihen gewinnt die neueste. Für
+        LAST_CACHE_S zwischengespeichert: Regelung, Benachrichtigungen und jede offene Übersicht fragen sonst einzeln."""
+        hit = self._last
+        if hit is not None and time.monotonic() - hit[0] < LAST_CACHE_S:
+            return hit[1]
         now = datetime.now(timezone.utc)
-        flux = self._base(now - timedelta(days=7), now + timedelta(minutes=5))
-        flux += '|> sort(columns: ["_time"]) |> last()'
+        flux = self._select(now - timedelta(days=7), now + timedelta(minutes=5)) + "|> last()"
+        best: Point | None = None
         for table in self.query_api.query(flux):
             for rec in table.records:
-                return int(rec.get_time().timestamp() * 1000), float(rec.get_value())
-        return None
+                try:
+                    value = float(rec.get_value())
+                except (TypeError, ValueError):
+                    continue
+                t = int(rec.get_time().timestamp() * 1000)
+                if best is None or t > best[0]:
+                    best = (t, value)
+        self._last = (time.monotonic(), best)
+        return best
 
     def mean(self, start: datetime, stop: datetime) -> float | None:
         return self._scalar(self._base(start, stop) + "|> mean()")

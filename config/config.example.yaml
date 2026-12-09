@@ -175,7 +175,7 @@ salt:
 #  delta_kh:
 #  delta_gh:
 
-# Browser-Push (benötigt HTTPS, siehe README)
+# Browser-Push (benötigt HTTPS, siehe docs/EINRICHTUNG.md)
 notifications:
   contact: du@beispiel.de   # Absender, von manchen Push-Diensten verlangt
   repeat_hours: 6           # Alarm bei anhaltender Störung wiederholen nach ...

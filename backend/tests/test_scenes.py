@@ -6,10 +6,11 @@ import asyncio
 import json
 import time
 import types
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from app.db import utcnow
 
 
 _sleep = asyncio.sleep
@@ -143,7 +144,7 @@ def test_dauer_haelt_und_stellt_zurueck(client):
 
     asyncio.run(get_controls().set_device("uvc", True))   # zwischendurch von Hand wieder an: bleibt so
     with session() as s:
-        s.get(Scene, sc["id"]).run_until = datetime.utcnow() - timedelta(seconds=1)
+        s.get(Scene, sc["id"]).run_until = utcnow() - timedelta(seconds=1)
     asyncio.run(scenes.tick())       # Zeit abgelaufen
     after = state()
     assert after["filter"] is True and after["uvc"] is True and after["pump"] == before["pump"]

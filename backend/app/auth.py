@@ -22,7 +22,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, select
 
-from . import db
+from . import db, i18n
 from .config import _db_path, get_config, get_secrets, raw_yaml
 
 log = logging.getLogger("aquarium")
@@ -56,7 +56,7 @@ def verify_password(password: str, stored: str) -> bool:
 _DUMMY_HASH = hash_password("x" * 12)  # gleiche Rechenzeit bei unbekanntem Benutzernamen
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)  # wie überall in der DB: UTC ohne Zeitzone
+    return db.utcnow()  # wie überall in der DB: UTC ohne Zeitzone
 
 
 def secret_file() -> Path | None:
@@ -131,8 +131,10 @@ def _parse(token: str) -> str | None:
         return None
 
 
-def token_session(token: str) -> Principal | None:
-    """Angemeldeter Benutzer, wenn das Token gültig, nicht widerrufen und das Konto aktiv ist, sonst None."""
+def token_session(token: str, lang: str | None = None) -> Principal | None:
+    """Angemeldeter Benutzer, wenn das Token gültig, nicht widerrufen und das Konto aktiv ist, sonst None.
+    `lang` (Sprache der Oberfläche) wird beim Konto gespeichert: Push-Nachrichten kommen in dieser Sprache. Bei Admins
+    wird sie auch die Sprache des Servers (Hintergrundmeldungen, Geräte ohne Konto)."""
     sid = _parse(token)
     if sid is None:
         return None
@@ -146,7 +148,12 @@ def token_session(token: str) -> Principal | None:
             return None
         if (now - row.last_seen).total_seconds() > _TOUCH_SECONDS:
             row.last_seen = now
-        return Principal(user.id, user.username, user.role, user.must_change_password, sid)
+        if lang and user.language != lang:
+            user.language = lang
+        p = Principal(user.id, user.username, user.role, user.must_change_password, sid)
+    if lang and p.role == "admin" and i18n.set_lang(lang):
+        db.set_setting("language", lang)
+    return p
 
 
 def token_valid(token: str) -> bool:
@@ -295,7 +302,8 @@ def current_user(request: Request) -> Principal | None:
     """Angemeldeter Benutzer der Anfrage (einmal je Anfrage ermittelt), ohne Gast."""
     if not hasattr(request.state, "auth_user"):
         token = bearer(request)
-        request.state.auth_user = token_session(token) if token else None
+        lang = i18n.normalize(request.headers.get("x-lang"))
+        request.state.auth_user = token_session(token, lang) if token else None
     return request.state.auth_user
 
 

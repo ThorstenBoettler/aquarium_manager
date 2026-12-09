@@ -231,7 +231,7 @@ export const en: Record<string, string> = {
   'settings.dieses_geraet': "This device",
   'settings.browser_push_funktioniert_nur': "Browser push only works over",
   'settings.https': "HTTPS",
-  'settings.oder_localhost_aktuell_wird': "(or localhost). The page is currently loaded over plain HTTP. See README: “Setting up HTTPS”.",
+  'settings.oder_localhost_aktuell_wird': "(or localhost). The page is currently loaded over plain HTTP. See docs/EINRICHTUNG.md: “HTTPS und Zugriff” (setting up HTTPS).",
   'settings.dieser_browser_unterstuetzt_keine': "This browser does not support push notifications. On iPhone/iPad the app must first be installed via “Add to Home Screen” and opened from there (iOS 16.4 or newer).",
   'settings.benachrichtigungen_sind_fuer_diese': "Notifications are blocked for this site in the browser. You can allow them again in the browser’s site settings.",
   'settings.aktiv_auf_diesem_geraet': "Active on this device ({p0} {p1} in total).",

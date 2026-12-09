@@ -2,7 +2,7 @@ from __future__ import annotations
 from .i18n import _
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request

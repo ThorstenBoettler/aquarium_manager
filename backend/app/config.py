@@ -71,6 +71,7 @@ class AppCfg(BaseModel):
     db_path: str = "/var/lib/aquarium/aquarium.db"  # SQLite (Zeitpläne, später Wasserwechsel usw.)
     frontend_dir: str = "../frontend/dist/aquarium/browser"
     title: str = "Aquarium"
+    api_docs: bool = False  # API-Dokumentation unter /api/docs (ohne Anmeldung lesbar, daher aus)
 
 
 class IoBrokerCfg(BaseModel):

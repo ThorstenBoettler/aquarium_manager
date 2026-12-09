@@ -32,7 +32,7 @@ def reset_state() -> None:
         attr = _SINGLETONS.get(name)
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
-    from app import backup, config, costs, i18n, scenes, updates, watchdog
+    from app import backup, config, costs, i18n, main, scenes, updates, watchdog
 
     backup._retry_at = 0.0
     watchdog.reset()
@@ -46,6 +46,8 @@ def reset_state() -> None:
     updates._cache.clear()
     costs._cache.clear()
     i18n.set_lang("de")
+    i18n.set_request_lang(None)
+    main._overview_cache = None
 
 
 @pytest.fixture

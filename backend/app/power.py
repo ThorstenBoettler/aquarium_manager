@@ -318,7 +318,7 @@ def _history(start: datetime, stop: datetime) -> dict:
         "start": int(start.timestamp() * 1000), "end": int(stop.timestamp() * 1000), "window_s": every,
         "series": [
             {"key": k, "name": names[k], "points": [[t, data.get(t, 0.0)] for t in grid]}
-            for k, data in zip(names, series)
+            for k, data in zip(names, series, strict=True)
         ],
     }
 

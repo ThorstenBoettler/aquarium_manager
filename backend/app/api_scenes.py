@@ -4,13 +4,13 @@ from .i18n import _
 
 import asyncio
 import json
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
 from . import auth, features, scenes
+from .db import utcnow as db_utcnow
 from .config import get_config
 from .controls import get_controls
 from .db import Scene, session
@@ -138,7 +138,7 @@ async def update(sid: int, body: SceneIn):
                 raise HTTPException(404, _("Szene nicht gefunden"))
             _fill(sc, body, actions, timers)
             if sc.run_until and not body.duration_min:
-                sc.run_until = datetime.utcnow()  # Dauer entfernt: beim nächsten Durchlauf zurückstellen
+                sc.run_until = db_utcnow()  # Dauer entfernt: beim nächsten Durchlauf zurückstellen
             s.flush()
             return _out(sc, scenes.local_now())
 
