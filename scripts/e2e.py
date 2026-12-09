@@ -1,5 +1,6 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
-schalten, das Handy-Menü „Mehr“ funktioniert. Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
+schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief.
+Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
 import json
@@ -63,6 +64,24 @@ def toggle_device(page: Page, errors: list[str]) -> None:
         errors.append(f"Steuerung: Gerät „{name}“ ließ sich nicht schalten")
 
 
+def stock_profile(page: Page, label: str, errors: list[str]) -> None:
+    """Bestand: Wert des Besatzes in der Übersicht, Steckbrief mit Abgleich auf der Detailseite (Demo-Art „Skalar“)."""
+    page.goto(BASE + "/tagebuch/bestand")
+    try:
+        page.locator(".worth").wait_for(timeout=10_000)
+        page.locator(".tile", has_text="Skalar").first.click()
+        card = page.locator("app-stock-profile")
+        card.wait_for(timeout=10_000)
+        page.locator("app-stock-profile .fit").first.wait_for(timeout=10_000)
+        text = card.inner_text()
+        for want in ("Steckbrief", "Temperatur", "Ernährung", "Lebenserwartung"):
+            if want not in text:
+                errors.append(f"{label} Bestand: „{want}“ fehlt im Steckbrief")
+        print(f"  {label:7} Bestand: Wert des Besatzes, Steckbrief „Skalar“")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"{label} Bestand: Wert oder Steckbrief fehlt ({e})")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -86,6 +105,7 @@ def main() -> int:
             page = ctx.new_page()
             watch(page, errors)
             check_pages(page, label, errors)
+            stock_profile(page, label, errors)
             if label == "Desktop":
                 toggle_device(page, errors)
             else:
@@ -97,7 +117,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Gerät geschaltet, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Handy-Menü.")
     return 0
 
 

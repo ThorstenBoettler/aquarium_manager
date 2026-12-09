@@ -178,25 +178,36 @@ def journal():
 
 @router.get("/stock", dependencies=[Depends(features.require("stock"))])
 def stock():
-    """Bestand: je Gruppe eine Zeile, darunter ihre Einzeltiere (ohne Fotos)."""
-    from .api_stock import kind_label, origin_label, sex_label
+    """Bestand: je Gruppe eine Zeile mit Preis, Wert und Steckbrief, darunter ihre Einzeltiere (ohne Fotos)."""
+    from .api_stock import extra_of, kind_label, origin_label, sex_label, value_of
 
     t = Table([_("Typ"), _("Name"), _("Wissenschaftlicher Name"), _("Einzeltier"), _("Anzahl"), _("Einsatzdatum"),
-               _("Geschlecht"), _("Herkunft"), _("Kaufpreis"), _("Status"), _("Abgang"), _("Schlagwort"), _("Notizen")])
+               _("Geschlecht"), _("Herkunft"), _("Kaufpreis"), _("Preis pro Stück"), _("Wert"), _("Status"), _("Abgang"),
+               _("Schlagwort"), _("Notizen"), _("Herkunft (Lebensraum)"), _("Fortpflanzung"), _("Temperatur von (°C)"),
+               _("Temperatur bis (°C)"), _("pH von"), _("pH bis"), _("Wasserwerte"), _("Verhalten"), _("Haltung"),
+               _("Endgröße"), _("Aquariengröße"), _("Ernährung"), _("Eigene Felder")])
 
     def day(d: datetime | None) -> str:
         return t.day(_utc(d).astimezone(t.tz).date()) if d else ""
 
+    def money(v: float | None) -> str:
+        return t.num(v, 2) if v is not None else ""
+
+    def temp(c: float | None) -> str:
+        return t.num(round(units.t(c), 1)) if c is not None else ""
+
     with session() as s:
         groups = list(s.scalars(select(StockGroup).order_by(StockGroup.archived.is_not(None), StockGroup.kind, StockGroup.name)))
         for g in groups:
-            t.add(kind_label(g.kind), g.name, g.scientific, "", t.num(g.count), day(g.introduced), "", "", "",
-                  _("Archiv") if g.archived else _("aktiv"), day(g.archived), g.tag, g.notes)
+            extra = " | ".join(f"{f['label']}: {f['text']}" for f in extra_of(g))
+            t.add(kind_label(g.kind), g.name, g.scientific, "", t.num(g.count), day(g.introduced), "", "", "", money(g.price),
+                  money(value_of(g)[0]), _("Archiv") if g.archived else _("aktiv"), day(g.archived), g.tag, g.notes,
+                  g.habitat, g.breeding, temp(g.temp_min), temp(g.temp_max), t.num(g.ph_min), t.num(g.ph_max), g.water,
+                  g.behavior, g.keeping, g.size, g.tank, g.diet, extra)
             for a in g.animals:
                 status = "" if a.gone is None else _("abgegeben") if a.gone_kind == "remove" else _("verstorben")
                 t.add(kind_label(g.kind), g.name, g.scientific, a.name, "", day(a.introduced), sex_label(a.sex),
-                      origin_label(a.origin), t.num(a.price, 2) if a.price is not None else "", status or _("aktiv"),
-                      day(a.gone), "", a.notes)
+                      origin_label(a.origin), money(a.price), "", "", status or _("aktiv"), day(a.gone), "", a.notes)
     return t.response(_("bestand"))
 
 

@@ -295,6 +295,22 @@ class StockGroup(Base):
     user: Mapped[str] = mapped_column(String(40), default="")
     created: Mapped[datetime] = mapped_column(default=utcnow)
     updated: Mapped[datetime | None] = mapped_column(default=None)
+    # Preis pro Stück (€) für den Wert des Besatzes; Einzeltiere mit eigenem Kaufpreis zählen mit diesem
+    price: Mapped[float | None] = mapped_column(default=None)
+    # Steckbrief (alles optional). Temperatur in °C und pH als Bereich: beides wird mit den Beckenwerten abgeglichen.
+    habitat: Mapped[str] = mapped_column(String(200), default="", server_default="")  # Herkunft (Lebensraum)
+    breeding: Mapped[str] = mapped_column(Text, default="", server_default="")  # Fortpflanzung
+    temp_min: Mapped[float | None] = mapped_column(default=None)
+    temp_max: Mapped[float | None] = mapped_column(default=None)
+    ph_min: Mapped[float | None] = mapped_column(default=None)
+    ph_max: Mapped[float | None] = mapped_column(default=None)
+    water: Mapped[str] = mapped_column(String(200), default="", server_default="")  # weitere Wasserwerte (GH, KH …)
+    behavior: Mapped[str] = mapped_column(Text, default="", server_default="")  # Verhalten
+    keeping: Mapped[str] = mapped_column(Text, default="", server_default="")  # Haltung
+    size: Mapped[str] = mapped_column(String(200), default="", server_default="")  # Endgröße
+    tank: Mapped[str] = mapped_column(String(200), default="", server_default="")  # Aquariengröße
+    diet: Mapped[str] = mapped_column(Text, default="", server_default="")  # Ernährung
+    extra: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")  # eigene Felder, JSON [{label, text}]
     animals: Mapped[list[StockAnimal]] = relationship(cascade="all, delete-orphan", order_by="StockAnimal.id", lazy="selectin",
                                                       back_populates="group")
     events: Mapped[list[StockEvent]] = relationship(cascade="all, delete-orphan", order_by="StockEvent.time, StockEvent.id",
@@ -625,9 +641,9 @@ def init_db() -> None:
             if not s.scalars(select(StockGroup)).first():
                 now = utcnow().replace(second=0, microsecond=0)
 
-                def demo_group(name, sci, kind, tag, start_days, start, changes=(), animals=()):
+                def demo_group(name, sci, kind, tag, start_days, start, changes=(), animals=(), **profile):
                     g = StockGroup(name=name, scientific=sci, kind=kind, tag=tag, introduced=now - timedelta(days=start_days),
-                                   user="admin")
+                                   user="admin", **profile)
                     g.events.append(StockEvent(time=g.introduced, kind="start", amount=start, user="admin"))
                     for days, k, n in changes:
                         g.events.append(StockEvent(time=now - timedelta(days=days), kind=k, amount=n, user="admin"))
@@ -640,12 +656,23 @@ def init_db() -> None:
                     g.count = c
                     s.add(g)
 
-                demo_group("Neonsalmler", "Paracheirodon innesi", "fish", "Salmler", 160, 12, [(60, "loss", 1), (4, "loss", 1)])
+                demo_group("Neonsalmler", "Paracheirodon innesi", "fish", "Salmler", 160, 12, [(60, "loss", 1), (4, "loss", 1)],
+                           price=2.49, habitat="Oberer Amazonas (Peru, Kolumbien)", temp_min=21.0, temp_max=27.0,
+                           size="ca. 4 cm", tank="ab 60 Liter", keeping="Schwarmfisch, mindestens 10 Tiere.")
                 demo_group("Skalar", "Pterophyllum scalare", "fish", "Skalar", 120, 4, [(30, "add", 2)], [
-                    {"name": "Skalar mit Fleck", "sex": "male", "origin": "dealer", "price": 14.9, "introduced": now - timedelta(days=120)},
-                    {"name": "Silberne Dame", "sex": "female", "origin": "trade", "introduced": now - timedelta(days=30)}])
-                demo_group("Amanogarnele", "Caridina multidentata", "invertebrate", "Garnelen", 9, 10, [(2, "offspring", 6)])
-                demo_group("Amazonas-Schwertpflanze", "Echinodorus grisebachii", "plant", "Pflanzen", 200, 3)
+                    {"name": "Skalar mit Fleck", "sex": "male", "origin": "dealer", "price": 24.9, "introduced": now - timedelta(days=120)},
+                    {"name": "Silberne Dame", "sex": "female", "origin": "trade", "introduced": now - timedelta(days=30)}],
+                    price=14.9, habitat="Amazonasbecken, ruhige und pflanzenreiche Uferzonen",
+                    breeding="Offenbrüter. Die Eltern legen die Eier an Blätter oder Wurzeln und bewachen Gelege und Jungfische.",
+                    temp_min=24.0, temp_max=30.0, ph_min=6.0, ph_max=7.5, water="GH 5–15 °dH",
+                    behavior="Ruhig, bildet Paare. Zur Laichzeit revierbildend; sehr kleine Fische werden gefressen.",
+                    keeping="Gruppe ab 5 Tieren in einem hohen Becken mit Ruhezonen.", size="ca. 15 cm, 25 cm hoch",
+                    tank="ab 250 Liter, 60 cm hoch", diet="Allesfresser: Flocken- und Granulatfutter, dazu Frost- und Lebendfutter.",
+                    extra=json.dumps([{"label": "Lebenserwartung", "text": "etwa 10 Jahre"}], ensure_ascii=False))
+                demo_group("Amanogarnele", "Caridina multidentata", "invertebrate", "Garnelen", 9, 10, [(2, "offspring", 6)],
+                           price=2.99, temp_min=18.0, temp_max=28.0, ph_min=6.5, ph_max=8.5, diet="Algen und Futterreste")
+                demo_group("Amazonas-Schwertpflanze", "Echinodorus grisebachii", "plant", "Pflanzen", 200, 3, price=6.5,
+                           extra=json.dumps([{"label": "Licht", "text": "mittel bis hoch"}], ensure_ascii=False))
                 demo_group("Wasserpest", "Egeria densa", "plant", "Pflanzen", 200, 5, [(15, "count", 8)])
         with session() as s:
             if not s.scalars(select(Scene)).first():

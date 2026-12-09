@@ -5,6 +5,10 @@
 - Einzeltiere sind Tiere, die genauer erfasst sind. Die Anzahl ist nie kleiner als die Zahl der aktiven Einzeltiere.
 - Fällt die Anzahl auf 0, wandert die Gruppe ins Archiv; ein Zugang holt sie zurück.
 - Jede Veränderung kann einen Tagebucheintrag mit dem Schlagwort der Gruppe anlegen (Markierung in den Diagrammen).
+- Steckbrief: feste Felder (Herkunft, Fortpflanzung, Temperatur, pH, Wasserwerte, Verhalten, Haltung, Endgröße,
+  Aquariengröße, Ernährung) und eigene Felder. Temperatur (°C) und pH sind Bereiche, die Oberfläche gleicht sie mit
+  den Beckenwerten aus /tank ab.
+- Wert des Besatzes: Anzahl × Preis pro Stück; Einzeltiere mit eigenem Kaufpreis zählen mit diesem. Nur aktive Tiere.
 
 Ansehen dürfen alle, ändern „Benutzer“ und Admin (auth.guard: GET = Viewer, sonst User).
 """
@@ -12,11 +16,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import undefer
 
@@ -25,6 +30,7 @@ from .db import JournalEntry, StockAnimal, StockEvent, StockGroup, StockPhoto, s
 from .i18n import _
 from .users import deleted_names
 
+log = logging.getLogger("aquarium.stock")
 router = APIRouter(prefix="/api/stock", dependencies=[Depends(auth.guard()), Depends(features.require("stock"))])
 
 KINDS = ("fish", "invertebrate", "plant", "coral", "other")
@@ -35,6 +41,12 @@ EVENT_KINDS = ("start", "add", "offspring", "remove", "loss", "count")
 UP = ("start", "add", "offspring")
 DOWN = ("remove", "loss")
 MAX_COUNT = 100_000
+MAX_PRICE = 1_000_000
+SHORT_FIELDS = ("habitat", "water", "size", "tank")  # Steckbrief: einzeilig, bis SHORT_MAX Zeichen
+LONG_FIELDS = ("breeding", "behavior", "keeping", "diet")  # Steckbrief: mehrzeilig, bis LONG_MAX Zeichen
+RANGE_FIELDS = ("temp_min", "temp_max", "ph_min", "ph_max")
+SHORT_MAX, LONG_MAX = 200, 2_000
+EXTRA_MAX, LABEL_MAX = 20, 40  # eigene Felder: Anzahl und Länge der Bezeichnung
 # Kategorie des Tagebucheintrags je Veränderung
 JOURNAL_CATEGORY = {"start": "new_animal", "add": "new_animal", "offspring": "offspring", "remove": "departure",
                     "loss": "loss", "count": "observation"}
@@ -106,12 +118,35 @@ def event_out(e: StockEvent, gone: set[str], animals: dict[int, str]) -> dict:
             "user": e.user or None, "user_deleted": bool(e.user) and e.user in gone}
 
 
+def value_of(g: StockGroup) -> tuple[float | None, int]:
+    """Wert einer Art im Becken: aktive Einzeltiere mit eigenem Kaufpreis zählen mit diesem, alle übrigen Tiere mit dem
+    Preis pro Stück. Rückgabe: (Wert, Zahl der Tiere ohne Preis). Wert None = gar kein Preis bekannt; Archiv = (None, 0)."""
+    if g.archived is not None or g.count <= 0:
+        return None, 0
+    own = [a.price for a in active_animals(g) if a.price is not None]
+    rest = max(0, g.count - len(own))
+    if g.price is not None:
+        return round(sum(own) + rest * g.price, 2), 0
+    return (round(sum(own), 2) if own else None), rest
+
+
+def extra_of(g: StockGroup) -> list[dict]:
+    try:
+        rows = json.loads(g.extra or "[]")
+    except ValueError:
+        return []
+    return [{"label": str(r.get("label", "")), "text": str(r.get("text", ""))} for r in rows if isinstance(r, dict)]
+
+
 def group_out(g: StockGroup) -> dict:
     active = active_animals(g)
+    value, unpriced = value_of(g)
     return {"id": g.id, "name": g.name, "scientific": g.scientific, "kind": g.kind, "count": g.count,
             "introduced": _ms(g.introduced), "notes": g.notes, "tag": g.tag, "photo": g.photo_id,
             "archived": _ms(g.archived) if g.archived else None, "animals_active": len(active), "animals_total": len(g.animals),
-            "males": sum(a.sex == "male" for a in active), "females": sum(a.sex == "female" for a in active)}
+            "males": sum(a.sex == "male" for a in active), "females": sum(a.sex == "female" for a in active),
+            "price": g.price, "value": value, "unpriced": unpriced,
+            **{k: getattr(g, k) for k in RANGE_FIELDS}}
 
 
 def journal_for(s, tag: str, limit: int = 100) -> list[dict]:
@@ -130,6 +165,8 @@ def detail_out(s, g: StockGroup) -> dict:
     gone = deleted_names()
     names = {a.id: a.name for a in g.animals}
     out = group_out(g)
+    out["profile"] = {k: getattr(g, k) for k in (*SHORT_FIELDS, *LONG_FIELDS)}
+    out["extra"] = extra_of(g)
     out["animals"] = [animal_out(a) for a in g.animals]
     events = ordered(g)
     out["events"] = [event_out(e, gone, names) for e in reversed(events)]  # neueste zuerst
@@ -220,7 +257,24 @@ def _drop_photo(s, photo_id: int | None) -> None:
 
 
 # ------------------------------------------------------------------------------------------- Modelle
+class ExtraField(BaseModel):
+    label: str = Field("", max_length=LABEL_MAX)
+    text: str = Field("", max_length=LONG_MAX)
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, v: str) -> str:
+        return _clean(v)
+
+    @field_validator("text")
+    @classmethod
+    def _text(cls, v: str) -> str:
+        return v.strip()
+
+
 class GroupIn(BaseModel):
+    """Stammdaten einer Art. Beim Ändern gelten Preis und Steckbrief nur, wenn sie mitgeschickt werden (ein noch nicht
+    aktualisiertes Gerät löscht sie so nicht)."""
     name: str = Field(min_length=1, max_length=80)
     scientific: str = Field("", max_length=120)
     kind: str = "fish"
@@ -229,11 +283,58 @@ class GroupIn(BaseModel):
     notes: str = Field("", max_length=10_000)
     tag: str = Field("", max_length=40)  # leer = Name
     journal: bool = True  # beim Anlegen: Tagebucheintrag „eingesetzt“
+    price: float | None = Field(None, ge=0, le=MAX_PRICE)  # Preis pro Stück
+    habitat: str = Field("", max_length=SHORT_MAX)
+    water: str = Field("", max_length=SHORT_MAX)
+    size: str = Field("", max_length=SHORT_MAX)
+    tank: str = Field("", max_length=SHORT_MAX)
+    breeding: str = Field("", max_length=LONG_MAX)
+    behavior: str = Field("", max_length=LONG_MAX)
+    keeping: str = Field("", max_length=LONG_MAX)
+    diet: str = Field("", max_length=LONG_MAX)
+    temp_min: float | None = Field(None, ge=0, le=45)  # °C
+    temp_max: float | None = Field(None, ge=0, le=45)
+    ph_min: float | None = Field(None, ge=0, le=14)
+    ph_max: float | None = Field(None, ge=0, le=14)
+    extra: list[ExtraField] = Field(default_factory=list, max_length=EXTRA_MAX)
 
-    @field_validator("name", "scientific")
+    @field_validator("name", "scientific", *SHORT_FIELDS)
     @classmethod
     def _strip(cls, v: str) -> str:
         return _clean(v)
+
+    @field_validator(*LONG_FIELDS)
+    @classmethod
+    def _strip_long(cls, v: str) -> str:
+        return v.strip()
+
+    @field_validator("temp_min", "temp_max", "ph_min", "ph_max", "price")
+    @classmethod
+    def _round(cls, v: float | None) -> float | None:
+        return None if v is None else round(v, 2)
+
+    @field_validator("extra")
+    @classmethod
+    def _extra(cls, v: list[ExtraField]) -> list[ExtraField]:
+        if any(f.text and not f.label for f in v):
+            raise ValueError(_("Bitte jedem eigenen Feld eine Bezeichnung geben."))
+        return [f for f in v if f.text]  # leere Felder fallen weg
+
+    @model_validator(mode="after")
+    def _ranges(self) -> GroupIn:
+        if self.temp_min is not None and self.temp_max is not None and self.temp_min > self.temp_max:
+            raise ValueError(_("Die Temperatur „von“ ist größer als „bis“."))
+        if self.ph_min is not None and self.ph_max is not None and self.ph_min > self.ph_max:
+            raise ValueError(_("Der pH-Wert „von“ ist größer als „bis“."))
+        return self
+
+    def apply_profile(self, g: StockGroup, only_sent: bool) -> None:
+        """Preis und Steckbrief übernehmen; beim Ändern (only_sent) nur die Felder, die mitgeschickt wurden."""
+        for k in ("price", *SHORT_FIELDS, *LONG_FIELDS, *RANGE_FIELDS):
+            if not only_sent or k in self.model_fields_set:
+                setattr(g, k, getattr(self, k))
+        if not only_sent or "extra" in self.model_fields_set:
+            g.extra = json.dumps([f.model_dump() for f in self.extra], ensure_ascii=False)
 
     @field_validator("kind")
     @classmethod
@@ -264,7 +365,7 @@ class AnimalIn(BaseModel):
     introduced: int | None = None
     sex: str = "unknown"
     origin: str = ""
-    price: float | None = Field(None, ge=0, le=1_000_000)
+    price: float | None = Field(None, ge=0, le=MAX_PRICE)
     notes: str = Field("", max_length=10_000)
     added: bool = False  # neu ins Becken gekommen: Anzahl +1 (Zugang)
     journal: bool = True  # nur mit added: Tagebucheintrag
@@ -296,12 +397,54 @@ def list_groups():
     with session() as s:
         groups = list(s.scalars(select(StockGroup).order_by(StockGroup.name)))
         rows = [group_out(g) for g in groups]
-    summary = {k: {"count": 0, "groups": 0} for k in KINDS}
+    summary: dict[str, dict] = {k: {"count": 0, "groups": 0, "value": None, "unpriced": 0} for k in KINDS}
     for g in rows:
         if g["archived"] is None:
-            summary[g["kind"]]["count"] += g["count"]
-            summary[g["kind"]]["groups"] += 1
+            k = summary[g["kind"]]
+            k["count"] += g["count"]
+            k["groups"] += 1
+            if g["value"] is not None:
+                k["value"] = round((k["value"] or 0) + g["value"], 2)
+            if g["unpriced"]:
+                k["unpriced"] += 1  # Arten, bei denen für mindestens ein Tier kein Preis bekannt ist
     return {"groups": rows, "summary": summary}
+
+
+@router.get("/labels")
+def labels():
+    """Bezeichnungen der eigenen Felder aller Arten (Vorschläge im Formular), nach Häufigkeit."""
+    seen: dict[str, tuple[str, int]] = {}
+    with session() as s:
+        for g in s.scalars(select(StockGroup).where(StockGroup.extra != "[]")):
+            for f in extra_of(g):
+                key = f["label"].casefold()
+                label, n = seen.get(key, (f["label"], 0))
+                seen[key] = (label, n + 1)
+    return {"labels": [label for label, _n in sorted(seen.values(), key=lambda x: (-x[1], x[0].casefold()))]}
+
+
+@router.get("/tank")
+async def tank():
+    """Aktuelle Beckentemperatur (°C) und letzter gemessener pH-Wert für den Abgleich mit den Steckbriefen.
+    Fehlt ein Wert oder ist die Quelle nicht erreichbar: null."""
+    from . import water
+    from .temperature import current
+
+    temp = ph = None
+    try:
+        point = (await current()).point
+        if point is not None:
+            temp = {"t": point[0], "v": round(point[1], 2)}
+    except Exception as e:  # noqa: BLE001 - ohne Temperatur fehlt nur der Abgleich
+        log.debug("Beckentemperatur für den Bestand nicht lesbar: %s", e)
+    try:
+        latest = await asyncio.to_thread(lambda: water.get_store().latest())
+        if "ph" in latest:
+            t, v = latest["ph"]
+            ph = {"t": t, "v": v}
+    except Exception as e:  # noqa: BLE001
+        log.debug("pH-Wert für den Bestand nicht lesbar: %s", e)
+    return {"temp": temp, "ph": ph}
 
 
 @router.get("/photos/{photo_id}")
@@ -331,6 +474,7 @@ def create_group(body: GroupIn, request: Request):
     with session() as s:
         g = StockGroup(name=body.name, scientific=body.scientific, kind=body.kind, introduced=when, notes=body.notes.strip(),
                        tag=_tag(body.tag) or _tag(body.name), user=user)
+        body.apply_profile(g, only_sent=False)
         s.add(g)
         e = StockEvent(time=when, kind="start", amount=body.count, user=user)
         g.events.append(e)
@@ -350,6 +494,7 @@ def update_group(group_id: int, body: GroupIn):
             raise HTTPException(422, _("Einzeltiere gibt es nur bei Fischen und Wirbellosen. Bitte zuerst die Einzeltiere löschen."))
         g.name, g.scientific, g.kind, g.notes = body.name, body.scientific, body.kind, body.notes.strip()
         g.tag = _tag(body.tag) or _tag(body.name)
+        body.apply_profile(g, only_sent=True)
         if body.introduced is not None:
             g.introduced = _when(body.introduced)
             for e in g.events:
