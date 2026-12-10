@@ -83,7 +83,11 @@ export interface TimelineRow {
 export interface Timeline { start: number; end: number; devices: TimelineRow[] }
 export interface LogEvent { t: number; device: string; name: string; on: boolean; source: string; user?: string | null; user_deleted?: boolean; scene?: string | null }
 export type TimeMode = 'fixed' | 'sunrise' | 'sunset';
-export interface Slot { start: string; end: string; start_mode: TimeMode; start_offset: number; end_mode: TimeMode; end_offset: number }
+export interface Slot {
+  start: string; end: string; start_mode: TimeMode; start_offset: number; end_mode: TimeMode; end_offset: number;
+  /** Intervall: im Zeitfenster alle interval_every Minuten für interval_on Minuten an (beide leer = durchgehend an) */
+  interval_on?: number | null; interval_every?: number | null;
+}
 export interface SunInfo { sunrise: string; sunset: string }
 export interface ScheduleDraft { device: string; name: string; enabled: boolean; days: number[]; slots: Slot[] }
 export interface Schedule extends ScheduleDraft { id: number }

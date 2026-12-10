@@ -6,12 +6,13 @@ import { RouterLink } from '@angular/router';
 import { PumpSchedulesCard } from '../ui/pump-schedules';
 import { ApiService, Scene, Schedule, ScheduleDevice, ScheduleDraft, Slot, SunInfo, TimeMode } from '../core/api';
 import { sceneIcon, timerText } from '../core/scenes';
+import { UiSlot, durText, fromUiSlot, intervalStarts, toUiSlot } from '../core/schedules';
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
-interface Draft extends ScheduleDraft { id?: number }
+interface Draft extends Omit<ScheduleDraft, 'slots'> { id?: number; slots: UiSlot[] }
 
 import { Session } from '../core/session';
 @Component({
@@ -33,10 +34,10 @@ import { Session } from '../core/session';
       <section class="card">
         <div class="head">
           <h2>{{ dev.name }}</h2>
-          <span class="status" [class.on]="dev.on">{{ dev.on === null ? 'unbekannt' : dev.on ? 'An' : 'Aus' }}</span>
+          <span class="status" [class.on]="dev.on">{{ dev.on === null ? tr('schedules.unbekannt') : dev.on ? tr('scn.on') : tr('scn.off') }}</span>
         </div>
 
-        <div class="band" role="img" [attr.aria-label]="'Heute: ' + todayText(dev)">
+        <div class="band" role="img" [attr.aria-label]="tr('schedules.heute', {p0: todayText(dev)})">
           @for (iv of dev.today; track iv[0]) {
             <i [style.left.%]="iv[0] / 14.4" [style.width.%]="(iv[1] - iv[0]) / 14.4"></i>
           }
@@ -64,7 +65,7 @@ import { Session } from '../core/session';
                     <strong>{{ s.name }}</strong>
                     <span class="muted">{{ daysText(s.days) }} · {{ slotsText(s) }}</span>
                   </div>
-                  <button type="button" role="switch" class="switch" [attr.aria-checked]="s.enabled" [attr.aria-label]="s.name + ' aktiv'"
+                  <button type="button" role="switch" class="switch" [attr.aria-checked]="s.enabled" [attr.aria-label]="tr('schedules.aktiv', {p0: s.name})"
                           [disabled]="!session.canEdit()" (click)="toggle(s)"><span class="knob"></span></button>
                 </div>
                 @if (session.canEdit()) {
@@ -140,9 +141,18 @@ import { Session } from '../core/session';
             <div class="slot">
               @let sunS = locationSet() || sl.start_mode !== 'fixed';
               @let sunE = locationSet() || sl.end_mode !== 'fixed';
+              @let lblS = sl.ivl ? tr('schedules.von') : tr('schedules.ein');
+              @let lblE = sl.ivl ? tr('schedules.bis') : tr('schedules.aus');
+              @let fixedBoth = sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && !!sl.start && !!sl.end;
+              <label class="wide">{{ tr('schedules.schaltart') }}
+                <select [name]="'iv' + i" [(ngModel)]="sl.ivl">
+                  <option [ngValue]="false">{{ tr('schedules.durchgehend_an') }}</option>
+                  <option [ngValue]="true">{{ tr('schedules.intervall') }}</option>
+                </select>
+              </label>
               <div class="tfield">
                 @if (sunS) {
-                  <label>{{ tr('schedules.ein') }}
+                  <label>{{ lblS }}
                     <select [name]="'sm' + i" [(ngModel)]="sl.start_mode" [attr.aria-label]="tr('schedules.einschaltzeit_art')">
                       <option value="fixed">{{ tr('schedules.uhrzeit') }}</option>
                       @if (locationSet() || sl.start_mode === 'sunrise') { <option value="sunrise">{{ tr('schedules.sonnenaufgang') }}</option> }
@@ -151,14 +161,14 @@ import { Session } from '../core/session';
                   </label>
                 }
                 @if (sl.start_mode === 'fixed') {
-                  <label>{{ sunS ? tr('schedules.uhrzeit') : 'Ein' }} <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
+                  <label>{{ sunS ? tr('schedules.uhrzeit') : lblS }} <input type="time" [name]="'s' + i" [(ngModel)]="sl.start" required /></label>
                 } @else {
                   <label class="off">{{ tr('schedules.versatz_in_minuten') }} <input type="number" step="5" inputmode="numeric" [name]="'so' + i" [(ngModel)]="sl.start_offset" /></label>
                 }
               </div>
               <div class="tfield">
                 @if (sunE) {
-                  <label>{{ tr('schedules.aus') }}
+                  <label>{{ lblE }}
                     <select [name]="'em' + i" [(ngModel)]="sl.end_mode" [attr.aria-label]="tr('schedules.ausschaltzeit_art')">
                       <option value="fixed">{{ tr('schedules.uhrzeit') }}</option>
                       @if (locationSet() || sl.end_mode === 'sunrise') { <option value="sunrise">{{ tr('schedules.sonnenaufgang') }}</option> }
@@ -167,14 +177,40 @@ import { Session } from '../core/session';
                   </label>
                 }
                 @if (sl.end_mode === 'fixed') {
-                  <label>{{ sunE ? tr('schedules.uhrzeit') : 'Aus' }} <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
+                  <label>{{ sunE ? tr('schedules.uhrzeit') : lblE }} <input type="time" [name]="'e' + i" [(ngModel)]="sl.end" required /></label>
                 } @else {
                   <label class="off">{{ tr('schedules.versatz_in_minuten') }} <input type="number" step="5" inputmode="numeric" [name]="'eo' + i" [(ngModel)]="sl.end_offset" /></label>
                 }
               </div>
-              @if (d.slots.length > 1 || (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start)) {
+              @if (sl.ivl) {
+                <div class="tfield">
+                  <label [attr.for]="'ev' + i">{{ tr('schedules.alle') }}</label>
+                  <div class="num">
+                    <input type="number" min="1" inputmode="numeric" [id]="'ev' + i" [name]="'ev' + i" [(ngModel)]="sl.evN" required />
+                    <select [name]="'evu' + i" [(ngModel)]="sl.evU" [attr.aria-label]="tr('schedules.einheit')">
+                      <option [ngValue]="1">{{ tr('schedules.minuten') }}</option>
+                      <option [ngValue]="60">{{ tr('schedules.stunden') }}</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="tfield">
+                  <label [attr.for]="'on' + i">{{ tr('schedules.jeweils_an_fuer') }}</label>
+                  <div class="num">
+                    <input type="number" min="1" inputmode="numeric" [id]="'on' + i" [name]="'on' + i" [(ngModel)]="sl.onN" required />
+                    <select [name]="'onu' + i" [(ngModel)]="sl.onU" [attr.aria-label]="tr('schedules.einheit')">
+                      <option [ngValue]="1">{{ tr('schedules.minuten') }}</option>
+                      <option [ngValue]="60">{{ tr('schedules.stunden') }}</option>
+                    </select>
+                  </div>
+                </div>
+                @if (ivlPreview(sl); as pv) { <p class="muted tiny wide pv">{{ pv }}</p> }
+              }
+              @if (d.slots.length > 1 || sl.ivl || (fixedBoth && sl.end <= sl.start)) {
                 <div class="slotfoot">
-                  @if (sl.start_mode === 'fixed' && sl.end_mode === 'fixed' && sl.end && sl.start && sl.end <= sl.start) { <span class="muted tiny">{{ tr('schedules.ueber_mitternacht') }}</span> }
+                  @if (fixedBoth && sl.ivl && sl.end === sl.start) { <span class="muted tiny">{{ tr('schedules.ganzer_tag') }}</span> }
+                  @else if (fixedBoth && sl.end <= sl.start) { <span class="muted tiny">{{ tr('schedules.ueber_mitternacht') }}</span> }
+                  @else if (sl.ivl) { <button type="button" class="link" (click)="wholeDay(sl)">{{ tr('schedules.ganzen_tag_setzen') }}</button> }
+                  @else { <span></span> }
                   @if (d.slots.length > 1) { <button type="button" class="link danger" (click)="d.slots.splice(i, 1)" [attr.aria-label]="tr('schedules.zeitfenster_entfernen')">{{ tr('schedules.entfernen') }}</button> }
                 </div>
               }
@@ -238,6 +274,10 @@ import { Session } from '../core/session';
     .tfield input[type='time'] { display: block; text-align: left; }
     .tfield .off { font-size: 0.8rem; }
     .tiny { font-size: 0.8rem; }
+    .wide { grid-column: 1 / -1; }
+    .pv { margin: 0; }
+    .num { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+    .tfield .num select { padding-left: 10px; padding-right: 26px; background-position: right 8px center; }
     select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; min-height: 46px; color: var(--text); }
     select option { background: var(--deep); color: var(--text); }
     .sun { margin: 0 0 14px; }
@@ -286,8 +326,21 @@ export class SchedulesPage implements OnInit {
     });
   }
 
-  newSlot(start: string, end: string): Slot {
-    return { start, end, start_mode: 'fixed', start_offset: 0, end_mode: 'fixed', end_offset: 0 };
+  newSlot(start: string, end: string): UiSlot {
+    return toUiSlot({ start, end, start_mode: 'fixed', start_offset: 0, end_mode: 'fixed', end_offset: 0 });
+  }
+
+  wholeDay(sl: UiSlot) {
+    Object.assign(sl, { start_mode: 'fixed', end_mode: 'fixed', start: '00:00', end: '00:00' });
+  }
+
+  /** „Ein um 08:00, 11:00, 14:00 … je 15 min“ für Fenster mit festen Uhrzeiten */
+  ivlPreview(sl: UiSlot): string {
+    const s = fromUiSlot(sl);
+    if (!s?.interval_every || !s.interval_on || sl.start_mode !== 'fixed' || sl.end_mode !== 'fixed' || !sl.start || !sl.end) return '';
+    const starts = intervalStarts(sl.start, sl.end, s.interval_every);
+    const shown = starts.slice(0, 6).map(hhmm).join(', ') + (starts.length > 6 ? ' …' : '');
+    return tl('schedules.vorschau', { n: starts.length, t: shown, d: durText(s.interval_on) });
   }
 
   create(device: string) {
@@ -297,7 +350,7 @@ export class SchedulesPage implements OnInit {
 
   edit(s: Schedule) {
     this.formError.set('');
-    this.draft.set({ ...s, days: [...s.days], slots: s.slots.map((x) => ({ ...x })) });
+    this.draft.set({ ...s, days: [...s.days], slots: s.slots.map(toUiSlot) });
   }
 
   toggleDay(d: Draft, i: number) {
@@ -310,10 +363,12 @@ export class SchedulesPage implements OnInit {
     if (!d.name.trim()) { this.formError.set(tl('schedules.bitte_einen_namen_eingeben')); return; }
     if (!d.days.length) { this.formError.set(tl('schedules.bitte_mindestens_einen_wochentag')); return; }
     const bad = d.slots.some((s) => (s.start_mode === 'fixed' && !s.start) || (s.end_mode === 'fixed' && !s.end)
-      || (s.start_mode === 'fixed' && s.end_mode === 'fixed' && s.start === s.end));
+      || (!s.ivl && s.start_mode === 'fixed' && s.end_mode === 'fixed' && s.start === s.end));
     if (bad) { this.formError.set(tl('schedules.jedes_zeitfenster_braucht_eine')); return; }
-    d.slots = d.slots.map((s) => ({ ...s, start_offset: Math.round(Number(s.start_offset) || 0), end_offset: Math.round(Number(s.end_offset) || 0) }));
-    const { id, ...body } = d;
+    const slots = d.slots.map(fromUiSlot);
+    if (slots.some((s) => s === null)) { this.formError.set(tl('schedules.intervall_ungueltig')); return; }
+    const { id, ...rest } = d;
+    const body: ScheduleDraft = { ...rest, slots: slots as Slot[] };
     this.saving.set(true);
     const req = id === undefined ? this.api.createSchedule(body) : this.api.updateSchedule(id, body);
     req.subscribe({
@@ -335,18 +390,29 @@ export class SchedulesPage implements OnInit {
   daysText(days: number[]) {
     const d = [...days].sort();
     if (d.length === 7) return tl('schedules.taeglich');
-    if (d.join() === '0,1,2,3,4') return 'Mo–Fr';
-    if (d.join() === '5,6') return 'Wochenende';
+    if (d.join() === '0,1,2,3,4') return tl('schedules.mo_fr');
+    if (d.join() === '5,6') return tl('schedules.wochenende');
     return d.map((i) => DAYS[i]).join(', ');
   }
   private timeText(mode: TimeMode, t: string, off: number) {
     if (mode === 'fixed') return t;
-    const base = mode === 'sunrise' ? 'Sonnenaufgang' : 'Sonnenuntergang';
+    const base = mode === 'sunrise' ? tl('schedules.sonnenaufgang') : tl('schedules.sonnenuntergang');
     return off ? `${base} ${off > 0 ? '+' : '−'}${Math.abs(off)} min` : base;
   }
-  slotsText(s: Schedule) { return s.slots.map((x) => `${this.timeText(x.start_mode, x.start, x.start_offset)} – ${this.timeText(x.end_mode, x.end, x.end_offset)}`).join(' · '); }
+  slotsText(s: Schedule) {
+    return s.slots.map((x) => {
+      const allDay = x.start_mode === 'fixed' && x.end_mode === 'fixed' && x.start === x.end;
+      const win = allDay ? tl('schedules.ganztags') : `${this.timeText(x.start_mode, x.start, x.start_offset)} – ${this.timeText(x.end_mode, x.end, x.end_offset)}`;
+      if (!x.interval_on || !x.interval_every) return win;
+      return tl('schedules.intervall_text', { every: durText(x.interval_every), on: durText(x.interval_on), win });
+    }).join(' · ');
+  }
   todayText(dev: ScheduleDevice) {
-    return dev.today.length ? dev.today.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ') : tl('schedules.nicht_eingeschaltet');
+    const iv = dev.today;
+    if (!iv.length) return tl('schedules.nicht_eingeschaltet');
+    // Viele kurze Intervalle: zusammenfassen statt einer langen Liste
+    if (iv.length > 6) return tl('schedules.heute_n_mal', { n: iv.length, a: hhmm(iv[0][0]), b: hhmm(iv[iv.length - 1][1]) });
+    return iv.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ');
   }
   when(ms: number) {
     const t = new Date(ms);
