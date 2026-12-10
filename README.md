@@ -58,6 +58,9 @@ cd ~/aquarium_manager && git pull && sudo bash deploy/deploy.sh
 Dienst neu und wartet, bis die App antwortet. Aus dem Release-Zip genauso: entpacken, `sudo bash deploy/deploy.sh`
 (das Frontend liegt dort schon gebaut bei).
 
+- Bricht `git pull` mit „Your local changes to the following files would be overwritten“ bei `frontend/package.json`
+  ab (Build bis 2.21.0), einmal `git checkout -- frontend/package.json` ausführen und erneut aktualisieren. Ab 2.21.1
+  setzt `deploy.sh` solche Änderungen des Builds selbst zurück.
 - `config.yaml`, `aquarium.env` und die Datenbank bleiben erhalten. Vor dem Update sichert `install.sh` die Datenbank
   nach `/var/lib/aquarium/backups/`, die App migriert sie beim Start automatisch.
 - Die Python-Pakete kommen in festen Versionen aus `backend/requirements.lock` und werden installiert, bevor der neue

@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.21.1]
+
+### Behoben
+- **Update per `git pull` brach ab** mit „Your local changes to the following files would be overwritten by merge:
+  frontend/package.json“. Der Frontend-Build in `deploy.sh` hatte die Datei im Projektordner verändert. `deploy.sh`
+  merkt sich jetzt vor dem Build, welche der Dateien `frontend/package.json` und `frontend/package-lock.json`
+  unverändert sind, und setzt sie nach dem Build wieder auf den Stand aus Git zurück. Die Änderung wird dabei kurz
+  angezeigt. Eigene Änderungen an diesen Dateien bleiben unangetastet. Zusätzlich darf Corepack beim Build kein
+  `packageManager`-Feld mehr eintragen.
+
+### Hinweis zum Update
+- Wer beim Update auf 2.21.0 hängen geblieben ist: einmal
+  `cd ~/aquarium_manager && git checkout -- frontend/package.json && git pull && sudo bash deploy/deploy.sh`.
+- Keine Datenbank-Änderung.
+
 ## [2.21.0]
 
 ### Zeitpläne: Intervall-Schaltung
