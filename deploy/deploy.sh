@@ -35,6 +35,10 @@ BUILD_USER="$(stat -c %U "$SRC")"
 BUILD_HOME="$(getent passwd "$BUILD_USER" | cut -d: -f6)"
 [ -n "$BUILD_HOME" ] || { echo "Benutzer $BUILD_USER nicht gefunden."; exit 1; }
 
+# git im Projektordner (gehört er nicht root, braucht git dafür safe.directory)
+git_src() { git -c safe.directory="$SRC" -C "$SRC" "$@"; }
+git_ok() { command -v git >/dev/null && git_src rev-parse --is-inside-work-tree >/dev/null 2>&1; }
+
 build_outdated() {
   [ -f "$FE/dist/aquarium/browser/index.html" ] || return 0
   [ -n "$(find "$FE/src" "$FE/public" "$FE/package.json" "$FE/package-lock.json" -type f \
@@ -124,10 +128,35 @@ if [ "$BUILD" = always ]; then
     fi
   done
 
+  # Der Build darf versionierte Dateien nicht verändern, sonst scheitert das nächste „git pull“
+  # (in 2.21.0 passiert: frontend/package.json war nach dem Build geändert). Saubere Dateien merken ...
+  CLEAN=()
+  if git_ok; then
+    for f in frontend/package.json frontend/package-lock.json; do
+      git_src diff --quiet -- "$f" 2>/dev/null && CLEAN+=("$f")
+    done
+  fi
+
   echo "==> Baue Frontend als $BUILD_USER mit Node.js $("$NODE_BIN" -v) ..."
   runuser -u "$BUILD_USER" -- env HOME="$BUILD_HOME" USER="$BUILD_USER" LOGNAME="$BUILD_USER" \
     PATH="$(dirname "$NODE_BIN"):/usr/local/bin:/usr/bin:/bin" NG_CLI_ANALYTICS=false \
+    COREPACK_ENABLE_AUTO_PIN=0 NPM_CONFIG_UPDATE_NOTIFIER=false \
     bash "$SRC/scripts/build_frontend.sh"
+
+  # ... und vom Build geänderte wieder auf den Stand aus Git setzen (die Änderung wird zur Fehlersuche angezeigt)
+  RESTORED=0
+  for f in "${CLEAN[@]}"; do
+    if ! git_src diff --quiet -- "$f" 2>/dev/null; then
+      echo "==> Der Build hat $f verändert, setze die Datei auf den Stand aus Git zurück:"
+      git_src --no-pager diff --stat -- "$f" || true
+      git_src --no-pager diff -U0 -- "$f" | head -n 20 || true
+      runuser -u "$BUILD_USER" -- git -c safe.directory="$SRC" -C "$SRC" checkout -- "$f" 2>/dev/null \
+        || git_src checkout -- "$f"
+      RESTORED=1
+    fi
+  done
+  # Zurückgesetzte Datei ist jetzt jünger als der Build: Build-Zeitstempel nachziehen, sonst gälte er als veraltet
+  if [ "$RESTORED" = 1 ]; then touch "$FE/dist/aquarium/browser/index.html"; fi
 fi
 
 # ------------------------------------------------------------------- Backend

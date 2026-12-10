@@ -1,6 +1,6 @@
 {
   "name": "aquarium",
-  "version": "2.21.0",
+  "version": "2.21.1",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
@@ -31,5 +31,12 @@
     "prettier": "^3.10.2",
     "typescript": "~6.0.2",
     "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "@parcel/watcher": true,
+    "esbuild": true,
+    "fsevents": true,
+    "lmdb": true,
+    "msgpackr-extract": true
   }
 }

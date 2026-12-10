@@ -2,6 +2,25 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.21.1]
+
+### Behoben
+- **Update per `git pull` brach ab** mit „Your local changes to the following files would be overwritten by merge:
+  frontend/package.json“. Der Frontend-Build in `deploy.sh` hatte die Datei im Projektordner verändert. `deploy.sh`
+  merkt sich jetzt vor dem Build, welche der Dateien `frontend/package.json` und `frontend/package-lock.json`
+  unverändert sind, und setzt sie nach dem Build wieder auf den Stand aus Git zurück. Die Änderung wird dabei kurz
+  angezeigt. Eigene Änderungen an diesen Dateien bleiben unangetastet.
+- **Install-Skripte für npm 11.18+ und 12 freigegeben:** Neuere npm-Versionen blockieren Install-Skripte von
+  Paketen, die nicht in `allowScripts` stehen, und schlagen `npm install-scripts approve` vor. Genau so kam der
+  geänderte `allowScripts`-Block in die `package.json` auf dem Server. Die Freigaben für esbuild, lmdb,
+  msgpackr-extract, @parcel/watcher und fsevents stehen jetzt im Repo, ohne feste Versionsnummer, damit
+  Paket-Updates sie nicht ungültig machen. Ältere npm-Versionen ignorieren das Feld.
+
+### Hinweis zum Update
+- Wer beim Update auf 2.21.0 hängen geblieben ist: einmal
+  `cd ~/aquarium_manager && git checkout -- frontend/package.json && git pull && sudo bash deploy/deploy.sh`.
+- Keine Datenbank-Änderung.
+
 ## [2.21.0]
 
 ### Zeitpläne: Intervall-Schaltung
