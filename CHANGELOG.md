@@ -9,8 +9,12 @@ Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic V
   frontend/package.json“. Der Frontend-Build in `deploy.sh` hatte die Datei im Projektordner verändert. `deploy.sh`
   merkt sich jetzt vor dem Build, welche der Dateien `frontend/package.json` und `frontend/package-lock.json`
   unverändert sind, und setzt sie nach dem Build wieder auf den Stand aus Git zurück. Die Änderung wird dabei kurz
-  angezeigt. Eigene Änderungen an diesen Dateien bleiben unangetastet. Zusätzlich darf Corepack beim Build kein
-  `packageManager`-Feld mehr eintragen.
+  angezeigt. Eigene Änderungen an diesen Dateien bleiben unangetastet.
+- **Install-Skripte für npm 11.18+ und 12 freigegeben:** Neuere npm-Versionen blockieren Install-Skripte von
+  Paketen, die nicht in `allowScripts` stehen, und schlagen `npm install-scripts approve` vor. Genau so kam der
+  geänderte `allowScripts`-Block in die `package.json` auf dem Server. Die Freigaben für esbuild, lmdb,
+  msgpackr-extract, @parcel/watcher und fsevents stehen jetzt im Repo, ohne feste Versionsnummer, damit
+  Paket-Updates sie nicht ungültig machen. Ältere npm-Versionen ignorieren das Feld.
 
 ### Hinweis zum Update
 - Wer beim Update auf 2.21.0 hängen geblieben ist: einmal
