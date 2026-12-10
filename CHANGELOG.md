@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.21.0]
+
+### Zeitpläne: Intervall-Schaltung
+- **Intervall statt durchgehend an:** Jedes Zeitfenster eines Zeitplans hat jetzt die Schaltart „Durchgehend an“ oder
+  „Intervall“. Im Intervall schaltet das Gerät z. B. alle 3 Stunden für 15 Minuten ein. Abstand und Einschaltdauer
+  lassen sich in Minuten oder Stunden eingeben (Abstand 5 Minuten bis 24 Stunden, Dauer kürzer als der Abstand).
+- **Zeitfenster bleibt erhalten:** Von- und Bis-Zeit begrenzen das Intervall, z. B. nur von 8 bis 20 Uhr, auch mit
+  Sonnenauf- und -untergang. „Ganzer Tag“ setzt 00:00 bis 00:00 und schaltet rund um die Uhr. Die erste Phase beginnt
+  am Fensteranfang, die letzte endet spätestens mit dem Fenster.
+- **Vorschau im Formular:** Unter den Eingaben stehen die Einschaltzeiten, z. B. „4× an, um 08:00, 11:00, 14:00,
+  17:00, jeweils 15 min“. Tagesbalken, „Heute“ und der nächste Schaltpunkt zeigen die einzelnen Phasen; bei vielen
+  Phasen fasst „Heute“ sie zusammen („12× an zwischen 00:00 und 22:15“).
+- Intervall-Fenster lassen sich mit normalen Fenstern im selben Zeitplan mischen. Manuelles Schalten übersteuert wie
+  bisher bis zum nächsten Schaltpunkt, bei Intervallen also bis zur nächsten Phase.
+- Einige bisher fest deutsche Texte auf der Zeitpläne-Seite (Gerätestatus, Mo–Fr, Wochenende, Sonnenzeiten) sind
+  jetzt auch auf Englisch übersetzt.
+
+### Hinweis zum Update
+- Datenbank-Migration `0012` (zwei neue Spalten an den Zeitfenstern, vorher automatische Sicherung). Bestehende
+  Zeitpläne bleiben unverändert „durchgehend an“.
+
 ## [2.20.1]
 
 ### Wartung

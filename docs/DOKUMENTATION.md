@@ -74,6 +74,7 @@ Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählb
 
 ### 2.4 Zeitpläne
 - **Gerätezeitpläne:** mehrere Zeitpläne je Gerät, Wochentage, mehrere Zeitfenster je Plan, Fenster über Mitternacht. Ein- und Ausschaltzeit sind wahlweise feste Uhrzeiten oder **Sonnenaufgang/-untergang mit Versatz** (Minuten).
+- **Intervall:** Ein Zeitfenster kann statt „durchgehend an“ auch im Intervall schalten, z. B. alle 3 Stunden für 15 Minuten. Das Fenster begrenzt die Zeit (z. B. nur 8–20 Uhr, auch mit Sonnenzeiten); gleiche Von- und Bis-Uhrzeit heißt „ganzer Tag“. Die Einschaltphasen beginnen am Fensteranfang und wiederholen sich im angegebenen Abstand (5 Minuten bis 24 Stunden); die letzte endet spätestens mit dem Fenster. Die Einschaltdauer muss kürzer als der Abstand sein. Geschaltet wird im Takt des Zeitplans (`scheduler.interval_s`, Standard 30 s), Schaltpunkte können sich also um bis zu diesen Takt verschieben.
 - **Pumpenplan:** Schritte aus Uhrzeit und Prozent; ein Wert gilt ab seiner Uhrzeit bis zum nächsten Schritt, auch über Mitternacht und über Tage hinweg. Pro Wochentag ist nur ein aktiver Plan zulässig; höchstens 24 Schritte je Plan, jede Uhrzeit nur einmal, Prozentwerte innerhalb von `speed_min`–`speed_max`.
 - **Übersteuern:** Manuelles Schalten (in der App, optional auch von außen) übersteuert den Plan bis zum nächsten Schaltpunkt.
 
@@ -244,6 +245,7 @@ auth_sessions      login_failures
 | `start`, `end` | String(5) | `HH:MM`; Ende ≤ Start bedeutet über Mitternacht |
 | `start_mode`, `end_mode` | String(10) | `fixed`, `sunrise` oder `sunset` |
 | `start_offset`, `end_offset` | Integer | Versatz in Minuten bei Sonnenmodus |
+| `interval_on`, `interval_every` | Integer, nullable | Intervall: alle `interval_every` Minuten für `interval_on` Minuten an; beide leer = durchgehend an. Bei Intervall bedeutet Start = Ende ein 24-Stunden-Fenster |
 
 #### `pump_profiles` und `pump_steps` – Pumpenplan
 `pump_profiles`: `id`, `name` (80), `enabled`, `days` (wie bei `schedules`). `pump_steps`: `id`, `profile_id` (FK, Cascade), `time` (`HH:MM`), `percent` (Integer).
@@ -333,6 +335,7 @@ Das Schema wird mit **Alembic** gepflegt (`backend/app/migrations`, Revisionen i
 - **`0009` (2.17.0):** Tabelle `water_values` mit Eindeutigkeit `parameter`+`t` und Index auf `t`. Die Werte selbst übernimmt die App nach dem Start aus der InfluxDB (`water.import_loop`).
 - **`0010` (2.19.0):** Spalte `language` an `users` (Sprache je Benutzer).
 - **`0011` (2.20.0):** Steckbrief, eigene Felder und Preis pro Stück an `stock_groups` (Texte leer, Zahlen leer, `extra` = `[]`).
+- **`0012` (2.21.0):** Intervall-Schaltung: `interval_on` und `interval_every` an `schedule_slots` (leer = durchgehend an, bestehende Zeitpläne bleiben unverändert).
 - `config_overrides` legt die Baseline mit an; Autogenerate ignoriert sie (`include_object` in `env.py`), weil sie nicht über SQLAlchemy läuft.
 
 Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && alembic revision --autogenerate -m "…"` (Datenbank aus `AQUARIUM_CONFIG` bzw. `sqlalchemy.url` in `alembic.ini`), Skript prüfen; Änderungen an bestehenden Tabellen gehören in `op.batch_alter_table`. `alembic check` meldet, ob Modelle und Migrationen auseinanderlaufen. Im Betrieb: `python -m app.migrate status` bzw. `upgrade`.
@@ -475,7 +478,7 @@ Zentrale Klasse `Controls` (Singleton über `get_controls()`):
 - **Ansichten:** `snapshot()` (Geräte, Pumpe, Fütterung, Wasserwechsel, Failsafe, Fehlerzustand), `events()` und `timeline()` fürs Protokoll.
 
 ### 6.5 `schedules.py` und `pump_plan.py` – Zeitpläne
-**Reine Logik** (`schedules.py`): `is_active()`, `today_intervals()`, `next_change()` berechnen aus Plänen und lokaler Zeit den Soll-Zustand, die heutigen Fenster und den nächsten Schaltpunkt. Fenster über Mitternacht wirken auf den Folgetag, mehrere aktive Pläne eines Geräts werden vereinigt (ein Gerät ist an, wenn irgendein Fenster passt). Sonnenzeiten kommen aus `astral` (gecacht je Tag), ohne Standort oder bei Polartag/-nacht entfällt das Fenster.
+**Reine Logik** (`schedules.py`): `is_active()`, `today_intervals()`, `next_change()` berechnen aus Plänen und lokaler Zeit den Soll-Zustand, die heutigen Fenster und den nächsten Schaltpunkt. Fenster über Mitternacht wirken auf den Folgetag, mehrere aktive Pläne eines Geräts werden vereinigt (ein Gerät ist an, wenn irgendein Fenster passt). Sonnenzeiten kommen aus `astral` (gecacht je Tag), ohne Standort oder bei Polartag/-nacht entfällt das Fenster. `_spans()` zerlegt ein Intervall-Fenster in seine Einschaltphasen; alle drei Funktionen rechnen nur noch mit diesen Phasen.
 
 **Dienst** (`Scheduler`):
 - Gerätezeitpläne gelten nur für Geräte mit `schedulable: true` und mindestens einem aktiven Plan. Ohne aktiven Plan schaltet die App das Gerät nie von selbst.

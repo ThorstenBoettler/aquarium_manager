@@ -39,6 +39,9 @@ class Slot(Base):
     start_offset: Mapped[int] = mapped_column(default=0, server_default="0")
     end_mode: Mapped[str] = mapped_column(String(10), default="fixed", server_default="fixed")
     end_offset: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Intervall (2.21.0): im Zeitfenster alle interval_every Minuten für interval_on Minuten an; leer = durchgehend an
+    interval_on: Mapped[int | None] = mapped_column(default=None)
+    interval_every: Mapped[int | None] = mapped_column(default=None)
 
 
 class Schedule(Base):

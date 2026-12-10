@@ -62,6 +62,28 @@ def _span(day: date, sl) -> tuple[datetime, datetime] | None:  # noqa: ANN001
     return s, e
 
 
+def _spans(day: date, sl) -> list[tuple[datetime, datetime]]:  # noqa: ANN001
+    """An-Zeiten eines Zeitfensters: das ganze Fenster oder bei Intervall die einzelnen Einschaltphasen.
+
+    Die Phasen beginnen am Fensteranfang und wiederholen sich alle interval_every Minuten; die letzte endet
+    spätestens mit dem Fenster. Fenster mit gleichem Start und Ende (nur bei Intervall erlaubt) gehen über 24 Stunden.
+    """
+    span = _span(day, sl)
+    if not span:
+        return []
+    on, every = getattr(sl, "interval_on", None), getattr(sl, "interval_every", None)
+    if not on or not every or on >= every:
+        return [span]
+    start, end = span
+    step, dur = timedelta(minutes=every), timedelta(minutes=on)
+    out: list[tuple[datetime, datetime]] = []
+    t = start
+    while t < end:
+        out.append((t, min(t + dur, end)))
+        t += step
+    return out
+
+
 def is_active(schedules: list[Schedule], now: datetime) -> bool:
     """now = lokale Zeit ohne Zeitzone. Slots über Mitternacht zählen zum Starttag."""
     for sc in schedules:
@@ -73,8 +95,7 @@ def is_active(schedules: list[Schedule], now: datetime) -> bool:
             if day.weekday() not in days:
                 continue
             for sl in sc.slots:
-                span = _span(day, sl)
-                if span and span[0] <= now < span[1]:
+                if any(a <= now < b for a, b in _spans(day, sl)):
                     return True
     return False
 
@@ -91,13 +112,11 @@ def today_intervals(schedules: list[Schedule], now: datetime) -> list[list[int]]
             if day.weekday() not in sc.day_list:
                 continue
             for sl in sc.slots:
-                span = _span(day, sl)
-                if not span:
-                    continue
-                a = max(0, int((span[0] - midnight).total_seconds() // 60))
-                b = min(1440, int((span[1] - midnight).total_seconds() // 60))
-                if b > a:
-                    raw.append((a, b))
+                for span in _spans(day, sl):
+                    a = max(0, int((span[0] - midnight).total_seconds() // 60))
+                    b = min(1440, int((span[1] - midnight).total_seconds() // 60))
+                    if b > a:
+                        raw.append((a, b))
     merged: list[list[int]] = []
     for a, b in sorted(raw):
         if merged and a <= merged[-1][1]:
@@ -118,8 +137,7 @@ def next_change(schedules: list[Schedule], now: datetime) -> tuple[datetime, boo
             if day.weekday() not in sc.day_list:
                 continue
             for sl in sc.slots:
-                span = _span(day, sl)
-                if span:
+                for span in _spans(day, sl):
                     candidates.update(t for t in span if t > now)
     for t in sorted(candidates):
         state = is_active(schedules, t)

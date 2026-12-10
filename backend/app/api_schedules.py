@@ -26,12 +26,22 @@ class SlotIn(BaseModel):
     start_offset: int = Field(0, ge=-300, le=300)
     end_mode: str = "fixed"
     end_offset: int = Field(0, ge=-300, le=300)
+    # Intervall: im Zeitfenster alle interval_every Minuten für interval_on Minuten an (beide leer = durchgehend an)
+    interval_on: int | None = Field(None, ge=1, le=1439)
+    interval_every: int | None = Field(None, ge=5, le=1440)
 
     @model_validator(mode="after")
     def _check(self):
         if self.start_mode not in MODES or self.end_mode not in MODES:
             raise ValueError(_("Unbekannter Zeitmodus"))
-        if self.start_mode == "fixed" and self.end_mode == "fixed" and self.start == self.end:
+        interval = self.interval_on is not None or self.interval_every is not None
+        if interval:
+            if self.interval_on is None or self.interval_every is None:
+                raise ValueError(_("Für ein Intervall braucht es Einschaltdauer und Abstand"))
+            if self.interval_on >= self.interval_every:
+                raise ValueError(_("Die Einschaltdauer muss kürzer als der Abstand sein"))
+        # Gleiche Zeiten heißen bei Intervall „ganzer Tag“, sonst wäre das Fenster leer
+        elif self.start_mode == "fixed" and self.end_mode == "fixed" and self.start == self.end:
             raise ValueError(_("Start und Ende dürfen nicht gleich sein"))
         return self
 
@@ -53,7 +63,8 @@ class ScheduleIn(BaseModel):
 def _out(s: Schedule) -> dict:
     return {"id": s.id, "device": s.device_key, "name": s.name, "enabled": s.enabled,
             "days": s.day_list, "slots": [{"start": x.start, "end": x.end, "start_mode": x.start_mode, "start_offset": x.start_offset,
-                       "end_mode": x.end_mode, "end_offset": x.end_offset} for x in s.slots]}
+                       "end_mode": x.end_mode, "end_offset": x.end_offset,
+                       "interval_on": x.interval_on, "interval_every": x.interval_every} for x in s.slots]}
 
 
 def _check_device(key: str) -> None:
@@ -70,7 +81,8 @@ def _fill(s: Schedule, body: ScheduleIn) -> None:
     if not get_config().location.set and any(x.start_mode != "fixed" or x.end_mode != "fixed" for x in body.slots):
         raise HTTPException(400, _("Für Sonnenauf-/untergang fehlt der Standort (Einstellungen > Allgemein)."))
     s.slots = [Slot(start=x.start, end=x.end, start_mode=x.start_mode, start_offset=x.start_offset,
-                    end_mode=x.end_mode, end_offset=x.end_offset) for x in body.slots]
+                    end_mode=x.end_mode, end_offset=x.end_offset,
+                    interval_on=x.interval_on, interval_every=x.interval_every) for x in body.slots]
 
 
 @router.get("")

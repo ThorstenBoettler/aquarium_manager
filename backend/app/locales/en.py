@@ -25,6 +25,8 @@ MESSAGES = {
     "Für Sonnenauf-/untergang fehlt der Standort (Einstellungen > Allgemein).": "The location is missing for sunrise/sunset (Settings > General).",
     "Unbekannter Zeitmodus": "Unknown time mode",
     "Start und Ende dürfen nicht gleich sein": "Start and end must not be equal",
+    "Für ein Intervall braucht es Einschaltdauer und Abstand": "An interval needs an on duration and a repeat time",
+    "Die Einschaltdauer muss kürzer als der Abstand sein": "The on duration must be shorter than the repeat time",
     "Zeitplan nicht gefunden": "Schedule not found",
     "Unbekannter Abschnitt": "Unknown section",
     "Dieser Abschnitt darf nicht leer sein.": "This section must not be empty.",
