@@ -8,7 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from . import auth
+from . import auth, modes
 from .controls import Blocked, get_controls
 from .temperature import PRESETS
 
@@ -81,6 +81,7 @@ async def feeding(body: FeedBody, request: Request):
         await c.feeding(body.start, user=auth.user_of(request).username)
     except httpx.HTTPError as e:
         raise _io_error(e)
+    await modes.settle()  # markierte Geräte sind schon umgeschaltet, wenn die Antwort kommt
     return c.snapshot()
 
 
@@ -93,6 +94,7 @@ async def waterchange(body: WaterchangeBody, request: Request):
         await c.waterchange(body.start, user=auth.user_of(request).username)
     except httpx.HTTPError as e:
         raise _io_error(e)
+    await modes.settle()
     return c.snapshot()
 
 

@@ -61,6 +61,7 @@ Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählb
 - **Strömungspumpe** stufenlos 0–100 % (begrenzt durch `speed_min`/`speed_max`).
 - **Fütterung** starten und abbrechen, mit Restzeit-Anzeige. Die Fütterungslogik selbst (Pumpe pausieren, Zeit) liegt in ioBroker; die App setzt Trigger und liest Status.
 - **Wasserwechsel-Modus** an-/ausschalten (Trigger-Datenpunkt in ioBroker, kein Timer).
+- **Geräte bei Wasserwechsel und Fütterung:** Je Gerät „Beim Wasserwechsel ausschalten“ (`off_waterchange`) und „Beim Füttern ausschalten“ (`off_feeding`), für die Pumpe eine feste Drehzahl (`waterchange_percent`, `feeding_percent`). Die App schaltet beim Start des Modus (egal ob App, Szene oder ioBroker) und stellt danach den vorherigen Zustand bzw. den Zeitplan her, siehe 6.4a.
 - **Szenen** oben auf der Seite, siehe 2.3a.
 
 ### 2.3a Szenen
@@ -352,7 +353,7 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 
 | Measurement | Tags | Field | Inhalt |
 |---|---|---|---|
-| `device_state` | `device`, `source` | `on` (0/1) | Schaltprotokoll: ein Punkt je Zustandswechsel. `device` ist der Geräteschlüssel, zusätzlich `feeding` und `waterchange`. `source`: `app`, `zeitplan`, `extern`, `failsafe`, `regelung` (Heizungsregelung), `iobroker`, `unbekannt` |
+| `device_state` | `device`, `source` | `on` (0/1) | Schaltprotokoll: ein Punkt je Zustandswechsel. `device` ist der Geräteschlüssel, zusätzlich `feeding` und `waterchange`. `source`: `app`, `zeitplan`, `extern`, `failsafe`, `regelung` (Heizungsregelung), `szene`, `wasserwechsel`, `fuetterung`, `iobroker`, `unbekannt` |
 | `water_values` | `parameter` | `value` | Wasserwerte; `parameter` ist der `key` aus `water_parameters`. Nur noch Kopie (Quelle ist SQLite): Anlegen, Ändern und Löschen werden gespiegelt, z. B. für Grafana. Löschen über die Delete-API |
 | `price` | `kind` (`electricity`, `water`, `sewage`) | `value` | Preisverlauf bei dynamischen Preisen: ein Punkt je Preisänderung |
 
@@ -428,9 +429,9 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `AppCfg` | `demo`, `timezone`, `db_path`, `frontend_dir`, `title`, `api_docs` (Swagger UI unter `/api/docs`, Standard aus) |
 | `InfluxCfg` | `url`, `org`, `temperature` (`SeriesCfg`), `app_bucket` |
 | `IoBrokerCfg` | `url`, `poll_interval_s`, `timeout_s` |
-| `DeviceCfg` | `name`, `switch_id`, `confirm_off`, `schedulable`, `power`, `energy`, `state` (je `MeterCfg`) |
+| `DeviceCfg` | `name`, `switch_id`, `confirm_off`, `schedulable`, `off_waterchange`, `off_feeding`, `power`, `energy`, `state` (je `MeterCfg`) |
 | `MeterCfg` | `measurement`, `bucket`, `field`, `filter_tags`, `unit` (`Wh`/`kWh`, nur Energiezähler) |
-| `PumpCfg` | `name`, `speed_id`, `speed_min`, `speed_max`, `power`, `energy` |
+| `PumpCfg` | `name`, `speed_id`, `speed_min`, `speed_max`, `power`, `energy`, `waterchange_percent`, `feeding_percent` (0–100, leer = unverändert) |
 | `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
 | `WaterchangeCfg` | `trigger_id`, `active_id` |
 | `FailsafeCfg` | `enabled`, `device` (nur ohne Heizungsregelung, sonst gilt `heating.device`), `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
@@ -475,13 +476,22 @@ Zentrale Klasse `Controls` (Singleton über `get_controls()`):
 - **Schalten** (`set_device`): lehnt „An“ für das gesperrte Gerät ab, solange das Failsafe ausgelöst hat (`Blocked`, HTTP 409). Danach 0,8 s warten und neu lesen.
 - **Pumpe** (`set_speed`): begrenzt auf `speed_min`/`speed_max`. Eine von außen veränderte Drehzahl (mehr als 1 % Abweichung, kein eigener Befehl, keine laufende Fütterung/Wasserwechsel) wird dem Pumpenplan gemeldet.
 - **Fütterung und Wasserwechsel-Modus:** setzen den Trigger-Datenpunkt; liefern `False`, wenn nichts zu tun war (läuft bereits bzw. läuft nicht).
-- **Ansichten:** `snapshot()` (Geräte, Pumpe, Fütterung, Wasserwechsel, Failsafe, Fehlerzustand), `events()` und `timeline()` fürs Protokoll.
+- **Ansichten:** `snapshot()` (Geräte, Pumpe, Fütterung, Wasserwechsel, Failsafe, Fehlerzustand; je Gerät und Pumpe die Markierungen für Wasserwechsel/Fütterung und `hold`, den Modus, der das Ziel gerade hält), `events()` und `timeline()` fürs Protokoll.
+- **Hook `on_change(key, on, source, user)`:** in `main.py` gesetzt; meldet jeden Wechsel an Zeitplan, Vorrat, Heizungsregelung und `modes`.
+
+### 6.4a `modes.py` – Geräte bei Wasserwechsel und Fütterung
+Ziele sind `dev:<key>` für Geräte mit `off_waterchange`/`off_feeding` (immer aus) und `pump` mit `waterchange_percent`/`feeding_percent`. Der Zustand liegt im Speicher und als JSON in `settings.modes_state` (übersteht einen Neustart): `active` (laufende Modi mit Start und Benutzer), `holds` (Ziel → vorheriger Wert `prev`, Sollwert `value`, haltende Modi, `done`, `manual`) und `releasing` (Zurückschalten steht noch aus).
+- **Start:** `note_change()` erkennt den Wechsel von `feeding`/`waterchange` (auch von außen) und startet eine Aufgabe; `tick()` im Zeitplan-Takt holt verpasste Starts und Enden nach (z. B. während eines Neustarts). Beim Start wird `prev` gemerkt und das Ziel geschaltet (Quelle `wasserwechsel` bzw. `fuetterung`, Benutzer des Modus). Scheitert das Schalten, versucht `tick()` es erneut, solange der Modus läuft. `settle()` wartet auf laufende Moduswechsel; `POST /api/waterchange` und `/api/feeding` antworten erst danach, Szenen führen ihre übrigen Aktionen erst danach aus.
+- **Halten:** `held()` sperrt die Ziele für Zeitpläne und Intervalle (`Scheduler.tick`), automatisch ausgelöste Szenen (`scenes.run` ohne Benutzer) und das Zurückstellen am Szenenende. Hält das Ziel schon der andere Modus, wird nur der Modus ergänzt (Pumpe: der kleinere Wert gilt). Schaltet jemand ein gehaltenes Gerät (Quelle nicht `wasserwechsel`/`fuetterung`), wird es `manual` und bleibt am Ende so. Die Heizungsregelung wartet, solange die Fütterung ihren Heizstab hält (Zustand `feeding`); beim Wasserwechsel greift sie ohnehin nicht ein.
+- **Ende:** Ein Ziel wird erst frei, wenn kein Modus es mehr hält. Zurückgestellt wird nur, was der Modus selbst geschaltet hat und noch im Sollzustand ist: Heizstab der Regelung → die Regelung entscheidet; Gerät mit Zeitplan → Übersteuerung löschen, `Scheduler.tick()` stellt den Plan her; Pumpe mit Pumpenplan → `tick_pump()`; sonst `prev` (vorher aus bleibt aus). Scheitert das Zurückschalten, versucht `tick()` es bis zu 30 Minuten lang erneut.
+- **Hängende Fütterung:** Meldet ioBroker die Fütterung länger als 60 Minuten als aktiv, gibt `tick()` ihre Ziele trotzdem frei (wie beim Ende) und `Notifier.gather()` meldet `feed:long` (Kategorie `system`).
+- **Einstellungen:** Die Felder `off_waterchange`/`off_feeding` und `waterchange_percent`/`feeding_percent` gelten sofort (`api_settings.HOT_FIELDS`), obwohl `devices` und `pump` sonst einen Neustart brauchen; ein unverändert gespeicherter Neustart-Abschnitt verlangt keinen Neustart mehr.
 
 ### 6.5 `schedules.py` und `pump_plan.py` – Zeitpläne
 **Reine Logik** (`schedules.py`): `is_active()`, `today_intervals()`, `next_change()` berechnen aus Plänen und lokaler Zeit den Soll-Zustand, die heutigen Fenster und den nächsten Schaltpunkt. Fenster über Mitternacht wirken auf den Folgetag, mehrere aktive Pläne eines Geräts werden vereinigt (ein Gerät ist an, wenn irgendein Fenster passt). Sonnenzeiten kommen aus `astral` (gecacht je Tag), ohne Standort oder bei Polartag/-nacht entfällt das Fenster. `_spans()` zerlegt ein Intervall-Fenster in seine Einschaltphasen; alle drei Funktionen rechnen nur noch mit diesen Phasen.
 
 **Dienst** (`Scheduler`):
-- Gerätezeitpläne gelten nur für Geräte mit `schedulable: true` und mindestens einem aktiven Plan. Ohne aktiven Plan schaltet die App das Gerät nie von selbst.
+- Gerätezeitpläne gelten nur für Geräte mit `schedulable: true` und mindestens einem aktiven Plan. Ohne aktiven Plan schaltet die App das Gerät nie von selbst. Geräte, die eine Szene mit Dauer oder Wasserwechsel/Fütterung halten (`scenes.held()`, `modes.held()`), lässt `tick()` aus.
 - `tick()` vergleicht Soll und Ist und schaltet bei Abweichung (Quelle `zeitplan`); ist der Ist-Zustand unbekannt, passiert nichts. So wird der Soll-Zustand nach Neustart, Stromausfall oder Verbindungsproblem wiederhergestellt.
 - **Übersteuern:** `note_change()` merkt ein manuelles Schalten (Quelle `app`, bei `external_overrides: true` auch `extern`). Die Übersteuerung endet, sobald sich der Soll-Zustand ändert (nächster Schaltpunkt).
 - **Pumpenplan** (`pump_plan.py`): `pump_percent()` sucht den zuletzt gültigen Schritt (bis zu 7 Tage zurück), `next_pump_change()` den nächsten, `day_curve()` liefert die Tageskurve fürs Diagramm. `tick_pump()` setzt die Drehzahl bei mehr als 1 % Abweichung; während Fütterung oder Wasserwechsel greift er nicht ein und stellt danach den Planwert wieder her. Übersteuerung wie bei Geräten.
@@ -500,7 +510,7 @@ Der Schutz arbeitet nur, solange App, InfluxDB und ioBroker laufen, und ersetzt 
 1. Zustand unbekannt (ioBroker weg) → nichts tun.
 2. Kein Messwert oder älter als `no_data_min` → ausschalten, Zustand `no_data` (Push `heating:no_data`).
 3. An und länger als das Limit am Stück an → ausschalten, Sperre `lock` (Push `heating:runtime`). „An seit“ kommt aus dem ioBroker-Zeitstempel `lc`. Limit = `max_on_min`, oder `waterchange_max_on_min`, solange der Wasserwechsel-Modus läuft, er vor weniger als `waterchange_window_h` Stunden endete oder ein Wasserwechsel so kurz zurück eingetragen ist. Die Sperre endet bei Soll erreicht, nach `retry_after_min` oder über `POST /api/heating/resume`.
-4. Failsafe ausgelöst, manuelle Pause (`note_change` bei Quelle `app`/`extern`, `manual_pause_min`) oder Wasserwechsel-Modus aktiv → nicht eingreifen.
+4. Failsafe ausgelöst, manuelle Pause (`note_change` bei Quelle `app`/`extern`, `manual_pause_min`), Wasserwechsel-Modus aktiv oder Heizstab von der Fütterung gehalten (`modes.reason`, Zustand `feeding`) → nicht eingreifen.
 5. Zweipunktregler: aus und `temp < target − hysteresis` und mindestens `min_off_min` aus → an; an und `temp > target + hysteresis` und mindestens `min_on_min` an → aus. Quelle im Protokoll: `regelung`.
 
 Laufzeitsperre (`lock`) und Pause (`pause_until`) speichert `save_state()` bei jeder Änderung als JSON in `settings.heating_state`; `run()` lädt sie mit `load_state()` vor dem ersten Takt (abgelaufene Pause fällt weg). Der Messwert kommt aus `temperature.current()`, also bei InfluxDB-Ausfall aus der Ersatzquelle. `snapshot()` steht in `/api/controls` unter `heating` (mit `source`). `periods()` liefert Heizphasen aus dem Schaltprotokoll (bzw. ioBroker-Log) für `GET /api/heating/periods` (max. 31 Tage, Diagramm) und `on_seconds()` für den Urlaubsbericht. Zeitpläne ignorieren das Gerät (`schedules.compute_status`, `api_schedules._check_device`).
@@ -551,7 +561,8 @@ Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt 
 | `down:influx` | `connection` | InfluxDB länger als `connection_after_min` nicht erreichbar |
 | `down:iobroker` | `connection` | ioBroker länger als `connection_after_min` nicht erreichbar |
 | `failsafe` | `failsafe` | Sicherheitsabschaltung aktiv |
-| `wc:long` | `waterchange_mode` | Wasserwechsel-Modus länger als 2 Stunden aktiv |
+| `wc:long` | `waterchange_mode` | Wasserwechsel-Modus länger als 2 Stunden aktiv (nennt die Geräte, die er noch aus hält) |
+| `feed:long` | `system` | Fütterung laut ioBroker länger als 60 Minuten aktiv, Geräte wurden trotzdem zurückgeschaltet |
 | `wv:<Parameter>:<Zeitpunkt>` | `water_values` | Wasserwert außerhalb des Sollbereichs (je Messung) |
 | `system:tasks` | `system` | eine Hintergrundaufgabe hängt (`watchdog.stuck()`), Stufe Alarm |
 | `system:backup` | `system` | letzte automatische Sicherung oder ihre Kopie fehlgeschlagen |

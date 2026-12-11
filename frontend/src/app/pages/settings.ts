@@ -15,9 +15,12 @@ import { ExportButton } from '../ui/export-button';
 
 interface DevRow {
   key: string; isNew: boolean; name: string; switch_id: string; confirm_off: boolean; schedulable: boolean;
+  off_waterchange: boolean; off_feeding: boolean;
   power: string; energy: string; energy_unit: string; state: string; orig: any;
 }
 const SLUG = /^[a-z][a-z0-9_]{0,29}$/;
+/** Drehzahl-Feld: leer (oder ungültig) = unverändert. */
+const pct = (v: unknown): number | null => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
 const meter = (orig: any, measurement: string, unit?: string) => {
   const m = measurement.trim();
   return m ? { ...(orig ?? {}), measurement: m, ...(unit ? { unit } : {}) } : null;
@@ -486,6 +489,8 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
                 } @else {
                   <label class="check"><input type="checkbox" [name]="'sc' + i" [(ngModel)]="r.schedulable" /> {{ tr('settings.zeitplaene_erlauben') }}</label>
                 }
+                @if (wcOn) { <label class="check"><input type="checkbox" [name]="'ow' + i" [(ngModel)]="r.off_waterchange" /> {{ tr('settings.off_waterchange') }}</label> }
+                @if (feedOn) { <label class="check"><input type="checkbox" [name]="'of' + i" [(ngModel)]="r.off_feeding" /> {{ tr('settings.off_feeding') }}</label> }
               </div>
               <div class="grid">
                 <label class="wide">{{ tr('settings.leistung_in_w_measurement') }}<input [name]="'p' + i" [(ngModel)]="r.power" /></label>
@@ -524,6 +529,13 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
               </div>
             </div>
             <div class="testrow"><button type="button" class="link" (click)="testState('pump', pump.speed_id)">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
+            @if (feedOn || wcOn) {
+              <div class="grid">
+                @if (feedOn) { <label>{{ tr('settings.pump_feeding_percent') }} <input type="number" min="0" max="100" name="pfp" [placeholder]="tr('settings.unveraendert')" [(ngModel)]="pump.feeding_percent" /></label> }
+                @if (wcOn) { <label>{{ tr('settings.pump_wc_percent') }} <input type="number" min="0" max="100" name="pwp" [placeholder]="tr('settings.unveraendert')" [(ngModel)]="pump.waterchange_percent" /></label> }
+              </div>
+              <p class="muted hint">{{ tr('settings.pump_modes_hint') }}</p>
+            }
           }
 
           <h3>{{ tr('control.fuetterung') }}</h3>
@@ -546,6 +558,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             </div>
             <div class="testrow"><button type="button" class="link" (click)="testState('wc', wc.active_id)">{{ tr('settings.aktiv_status_testen') }}</button><span class="res" [attr.data-ok]="ok('wc')">{{ tests()['wc'] }}</span></div>
           }
+          @if (feedOn || wcOn) { <p class="muted hint">{{ tr('settings.modes_devices_hint') }}</p> }
           <ng-container *ngTemplateOutlet="actions; context: { save: 'savePump', secs: ['pump', 'feeding', 'waterchange'] }" />
         }
       </section>
@@ -837,6 +850,7 @@ export class SettingsPage implements OnInit {
     this.h.hysteresis_c = dIn(this.h.hysteresis_c);
     this.devices = Object.entries<any>(s['devices']).map(([key, v]) => ({
       key, isNew: false, name: v.name, switch_id: v.switch_id, confirm_off: v.confirm_off, schedulable: v.schedulable,
+      off_waterchange: !!v.off_waterchange, off_feeding: !!v.off_feeding,
       power: v.power?.measurement ?? '', energy: v.energy?.measurement ?? '', energy_unit: v.energy?.unit ?? 'Wh', state: v.state?.measurement ?? '', orig: v,
     }));
     this.pumpOn = !!s['pump']; this.pump = s['pump'] ?? { name: tl('settings.stroemungspumpe'), speed_id: '', speed_min: 0, speed_max: 100, power: null, energy: null };
@@ -929,7 +943,7 @@ export class SettingsPage implements OnInit {
     })();
   }
   addDevice() {
-    this.devices.push({ key: '', isNew: true, name: '', switch_id: '', confirm_off: false, schedulable: false, power: '', energy: '', energy_unit: 'Wh', state: '', orig: {} });
+    this.devices.push({ key: '', isNew: true, name: '', switch_id: '', confirm_off: false, schedulable: false, off_waterchange: false, off_feeding: false, power: '', energy: '', energy_unit: 'Wh', state: '', orig: {} });
   }
   removeDevice(i: number) { this.devices.splice(i, 1); this.removing.set(null); }
   saveDevices() {
@@ -938,13 +952,14 @@ export class SettingsPage implements OnInit {
       if (!SLUG.test(r.key)) throw { error: { detail: [tl('set.slug_invalid', { k: r.key })] } };
       if (out[r.key]) throw { error: { detail: [tl('set.slug_dup', { k: r.key })] } };
       out[r.key] = { ...r.orig, name: r.name, switch_id: r.switch_id.trim(), confirm_off: r.confirm_off, schedulable: r.schedulable,
+        off_waterchange: r.off_waterchange, off_feeding: r.off_feeding,
         power: meter(r.orig.power, r.power), energy: meter(r.orig.energy, r.energy, r.energy_unit), state: meter(r.orig.state, r.state) };
     }
     return this.put('devices', out);
   }
   savePump() {
     return (async () => {
-      await this.put('pump', this.pumpOn ? { ...this.pump, speed_id: this.pump.speed_id.trim(), power: meter(this.pump.power, this.pumpPower), energy: meter(this.pump.energy, this.pumpEnergy, this.pumpUnit) } : null);
+      await this.put('pump', this.pumpOn ? { ...this.pump, speed_id: this.pump.speed_id.trim(), feeding_percent: pct(this.pump.feeding_percent), waterchange_percent: pct(this.pump.waterchange_percent), power: meter(this.pump.power, this.pumpPower), energy: meter(this.pump.energy, this.pumpEnergy, this.pumpUnit) } : null);
       await this.put('feeding', this.feedOn ? this.feed : null);
       await this.put('waterchange', this.wcOn ? this.wc : null);
     })();

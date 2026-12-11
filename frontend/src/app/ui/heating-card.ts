@@ -40,7 +40,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; }
     .state { margin: 6px 0 2px; font-weight: 500; }
     .heat[data-state='no_data'] .state, .heat[data-state='locked'] .state, .heat[data-state='failsafe'] .state { color: var(--alarm); }
-    .heat[data-state='pause'] .state, .heat[data-state='waterchange'] .state { color: var(--warn); }
+    .heat[data-state='pause'] .state, .heat[data-state='waterchange'] .state, .heat[data-state='feeding'] .state { color: var(--warn); }
     .heat[data-state='no_data'], .heat[data-state='locked'], .heat[data-state='failsafe'] { border-color: var(--alarm); }
     .small { margin: 0; font-size: 0.88rem; }
     .btn { margin-top: 10px; }
@@ -68,6 +68,7 @@ export class HeatingCard {
       case 'no_data': return tl('heat.s_no_data');
       case 'failsafe': return tl('heat.s_failsafe');
       case 'waterchange': return tl('heat.s_waterchange');
+      case 'feeding': return tl('heat.s_feeding');
       case 'unknown': return tl('heat.s_unknown');
       default: return '';
     }

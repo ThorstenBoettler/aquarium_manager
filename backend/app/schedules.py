@@ -241,15 +241,16 @@ class Scheduler:
         return desired
 
     async def tick(self) -> None:
+        from . import modes
         from .scenes import held
 
         ctl = get_controls()
         desired = await asyncio.to_thread(self.compute_status)
-        hold = held()
+        hold = held() | modes.held()  # Szenen mit Dauer, Wasserwechsel und Fütterung halten ihre Geräte
         for key, (want, _) in desired.items():
             actual = ctl.on.get(key)
             if actual is None or actual == want or key in self.override or f"dev:{key}" in hold:
-                continue  # Szene mit Dauer hält das Gerät: erst nach ihrem Ende wieder nach Plan
+                continue  # Szene mit Dauer bzw. Modus hält das Gerät: erst nach dem Ende wieder nach Plan
             log.info("Zeitplan: %s -> %s", key, "an" if want else "aus")
             try:
                 await ctl.set_device(key, want, source="zeitplan")
@@ -276,9 +277,13 @@ class Scheduler:
 
     async def run(self) -> None:
         await asyncio.sleep(3)  # erst den ersten Status von ioBroker abwarten
-        from . import scenes
+        from . import modes, scenes
 
         while True:
+            try:
+                await modes.tick()  # Wasserwechsel/Fütterung: Geräte aus bzw. zurück, verpasste Wechsel nachholen
+            except Exception:  # noqa: BLE001
+                log.exception("Abgleich Wasserwechsel/Fütterung fehlgeschlagen")
             try:
                 await scenes.tick()  # Szenen beenden bzw. per Zeitplan auslösen
             except Exception:  # noqa: BLE001

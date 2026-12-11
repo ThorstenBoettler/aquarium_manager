@@ -71,13 +71,46 @@ def _check(section: str, value: dict | None) -> object:
     return cand
 
 
+# Felder in Neustart-Abschnitten, die trotzdem sofort gelten (z. B. Haken „Beim Wasserwechsel ausschalten“)
+HOT_FIELDS = {"devices": ("off_waterchange", "off_feeding"), "pump": ("waterchange_percent", "feeding_percent")}
+
+
+def _hot_fields(section: str, live: config.Config, fresh: config.Config) -> bool:
+    """Wurden in einem Neustart-Abschnitt nur sofort wirksame Felder geändert? Dann in die laufende Konfiguration
+    übernehmen und True zurückgeben."""
+    fields = HOT_FIELDS.get(section)
+    if not fields:
+        return False
+
+    def rest(cfg: config.Config) -> object:
+        v = section_value(cfg, section)
+        if section == "devices":
+            return {k: {f: x for f, x in d.items() if f not in fields} for k, d in v.items()}  # type: ignore[union-attr]
+        return {f: x for f, x in v.items() if f not in fields} if isinstance(v, dict) else v
+
+    if rest(live) != rest(fresh):
+        return False
+    if section == "devices":
+        for key, dev in fresh.devices.items():
+            for f in fields:
+                setattr(live.devices[key], f, getattr(dev, f))
+    elif live.pump and fresh.pump:
+        for f in fields:
+            setattr(live.pump, f, getattr(fresh.pump, f))
+    return True
+
+
 def _apply_hot(section: str) -> bool:
     """Sofort wirksame Abschnitte in die laufende Konfiguration übernehmen. Gibt zurück, ob ein Neustart nötig ist."""
     path, hot = SECTIONS[section]
     if hot:
         live, fresh = get_config(), build_config(valid_overrides())
         setattr(live, path[0], getattr(fresh, path[0]))
-    return not hot
+        return False
+    live, fresh = get_config(), build_config(valid_overrides())
+    if section_value(live, section) == section_value(fresh, section):
+        return False  # nichts geändert (die Seite speichert z. B. Pumpe, Fütterung und Wasserwechsel zusammen)
+    return not _hot_fields(section, live, fresh)
 
 
 def _supervised() -> bool:

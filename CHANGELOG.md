@@ -2,6 +2,37 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.23.0]
+
+### Geräte bei Wasserwechsel und Fütterung
+- **Je Gerät einstellbar:** Unter Einstellungen → Geräte gibt es die Haken „Beim Wasserwechsel ausschalten“ und „Beim
+  Füttern ausschalten“, unter Pumpe „Beim Wasserwechsel auf (%)“ und „Beim Füttern auf (%)“ (leer = unverändert).
+  Standard aus; die Haken wirken sofort, ohne Neustart.
+- **Start:** Sobald der Modus läuft, schaltet die App die markierten Geräte aus, auch wenn er per Szene oder direkt in
+  ioBroker gestartet wurde (dann nach wenigen Sekunden). Vorher merkt sie sich die Zustände; das übersteht einen
+  Neustart der App. Im Schaltprotokoll steht als Quelle „Wasserwechsel“ bzw. „Fütterung“ mit dem Benutzer. Klappt das
+  Schalten nicht, versucht die App es erneut, solange der Modus läuft.
+- **Während des Modus:** Zeitpläne, Intervalle, automatisch ausgelöste Szenen und das Ende einer Szene schalten
+  markierte Geräte nicht ein. Von Hand (auch per Szene) darf jeder schalten; das Gerät bleibt dann am Ende so. In der
+  Steuerung steht „Aus wegen Wasserwechsel“ bzw. „Aus wegen Fütterung“. Ist der Heizstab der Regelung fürs Füttern
+  markiert, wartet die Regelung bis zum Ende.
+- **Ende:** Der Heizstab der Regelung geht an die Regelung zurück, Geräte mit Zeitplan bekommen den Planzustand, die
+  Pumpe den Pumpenplan, alle anderen ihren Zustand von vorher. Was vorher schon aus war, bleibt aus. Endet der Modus,
+  während die App nicht läuft, holt sie das beim nächsten Start nach.
+- **Füttern während des Wasserwechsels:** Ein Gerät, das für beides markiert ist, kommt erst zurück, wenn beides vorbei
+  ist, in den Zustand von vor dem ersten.
+- **Anzeige:** Unter „Fütterung starten“ und beim Wasserwechsel-Modus steht, was ausgeht. Die Erinnerung
+  „Wasserwechsel-Modus noch aktiv“ nennt die Geräte, die noch aus sind.
+- **Hängende Fütterung:** Meldet ioBroker die Fütterung länger als 60 Minuten als aktiv, schaltet die App die Geräte
+  trotzdem zurück und meldet „Fütterung hängt“ (Kategorie App/System).
+- Wird ein Neustart-Abschnitt der Einstellungen unverändert gespeichert (z. B. Fütterung und Wasserwechsel zusammen
+  mit der Pumpe), verlangt die Seite keinen Neustart mehr.
+
+### Hinweis zum Update
+- Schaltet dein ioBroker-Skript für Fütterung oder Wasserwechsel heute schon Geräte oder die Pumpe, nimm sie dort
+  heraus, sobald du sie in der App markierst. Sonst schalten beide.
+- Keine Datenbank-Änderung (der Zustand liegt in der vorhandenen Tabelle `settings`).
+
 ## [2.22.0]
 
 ### Wasserwechsel: Temperaturalarm pausiert

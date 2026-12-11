@@ -6,7 +6,8 @@ Zustand. Mindestlaufzeit und Mindestpause schonen das Relais. Sicherheit geht im
 - Heizstab länger als erlaubt am Stück an: aus, Alarm und Sperre (nach einem Wasserwechsel gilt ein höheres Limit);
 - die Sicherheitsabschaltung bei Übertemperatur (failsafe.py) läuft im selben Takt mit.
 Manuelles Schalten (App oder von außen) pausiert die Regelung für eine einstellbare Zeit. Solange der
-Wasserwechsel-Modus läuft, greift die Regelung nicht ein (wie beim Pumpenplan).
+Wasserwechsel-Modus läuft, greift die Regelung nicht ein (wie beim Pumpenplan), während der Fütterung nur dann nicht,
+wenn der Heizstab dafür markiert ist (modes.py).
 """
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ def last_waterchange() -> float | None:
 
 class Heating:
     def __init__(self) -> None:
-        self.state = "off"          # off | unknown | no_data | locked | failsafe | pause | waterchange | heating | idle
+        self.state = "off"          # off | unknown | no_data | locked | failsafe | pause | waterchange | feeding | heating | idle
         self.temp: float | None = None
         self.temp_at: int | None = None   # ms
         self.no_data_since: float | None = None
@@ -213,6 +214,12 @@ class Heating:
             return
         if ctl.wc_active:
             self.state = "waterchange"
+            return
+        from . import modes
+
+        hold = modes.reason(f"dev:{key}")
+        if hold:  # Heizstab ist für die Fütterung markiert: die Regelung wartet bis zum Ende
+            self.state = hold
             return
 
         # 4. Zweipunktregelung mit Schaltabstand, Mindestlaufzeit und Mindestpause

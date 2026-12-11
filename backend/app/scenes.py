@@ -4,7 +4,8 @@ Eine Szene ist eine Liste von Aktionen (Gerät an/aus, Pumpe auf %, Fütterung s
 beenden). Mit Dauer merkt sie sich die vorherigen Zustände und stellt sie danach wieder her; Ziele, die inzwischen
 jemand anders umgeschaltet hat, bleiben dabei unangetastet. Solange eine Szene mit Dauer läuft, greifen Zeitpläne und
 Pumpenplan bei ihren Geräten nicht ein. Ohne Dauer wirkt sie wie Schalten von Hand (übersteuert den Zeitplan bis zum
-nächsten Schaltpunkt).
+nächsten Schaltpunkt). Was Wasserwechsel oder Fütterung gerade halten (modes.held()), schalten automatisch ausgelöste
+Szenen und das Zurückstellen am Szenenende nicht; von Hand ausgelöste Szenen schon.
 
 Sicherheit geht vor: Den Heizstab der Temperaturregelung darf eine Szene nur ausschalten. Die Regelung pausiert dann
 (bis zum Ende der Szene bzw. für die Pause nach manuellem Schalten) und übernimmt danach wieder. Die
@@ -21,6 +22,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from . import modes
 from .config import get_config
 from .controls import Blocked, get_controls
 from .db import Scene, session, utcnow
@@ -206,8 +208,10 @@ async def _apply(actions: list[dict], user: str | None, name: str) -> list[dict]
                 await ctl.set_speed(a["percent"], source=SOURCE)
             elif a["type"] == "feeding":
                 await ctl.feeding(True, user=user, source=SOURCE, scene=name)
+                await modes.settle()  # markierte Geräte zuerst, die übrigen Aktionen der Szene danach
             elif a["type"] == "waterchange":
                 await ctl.waterchange(a["start"], user=user, source=SOURCE, scene=name)
+                await modes.settle()
         except Blocked as e:
             errors.append({"target": target(a), "error": str(e)})
         except Exception as e:  # noqa: BLE001 - die übrigen Aktionen trotzdem ausführen
@@ -255,6 +259,9 @@ async def _run(scene_id: int, user: str | None) -> dict:
             return sc.name, actions_of(sc), sc.duration_min
 
     name, actions, duration = await asyncio.to_thread(load)
+    if user is None:  # automatisch ausgelöst: was Wasserwechsel/Fütterung gerade halten, bleibt, wie es ist
+        hold = modes.held()
+        actions = [a for a in actions if target(a) not in hold]
     targets = {target(a) for a in actions}
     until: datetime | None = None
     if duration:
@@ -336,8 +343,8 @@ async def _finish(scene_id: int, user: str | None) -> dict:
     errors: list[dict] = []
     back: list[dict] = []
     for t, prev in restore.items():
-        if t in held():
-            continue  # inzwischen hält eine andere Szene das Ziel
+        if t in held() or t in modes.held():
+            continue  # inzwischen hält eine andere Szene bzw. Wasserwechsel/Fütterung das Ziel
         if t == f"dev:{heater}":
             get_heating().pause_until, get_heating().pause_scene = None, None  # die Regelung entscheidet wieder selbst
             continue

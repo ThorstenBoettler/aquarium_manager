@@ -25,12 +25,13 @@ Es gibt drei Ebenen, die sich in dieser Reihenfolge überlagern:
 2. **Einstellungen in der App**: gespeicherte Werte (in der Datenbank) haben je Abschnitt Vorrang vor der `config.yaml`; „Auf config.yaml zurücksetzen“ verwirft sie
 3. `/etc/aquarium/aquarium.env`: Geheimnisse (Influx-Token, Secret Key, optional ioBroker-Zugangsdaten)
 
-Sofort wirksam sind Beckeninhalt, Preise, Standort, Temperaturgrenzen, Salz/Leitungswasser und Benachrichtigungen. Für Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe und Zeitplan-Optionen bietet die Seite „Jetzt neu starten“ an (die App ist etwa 5 Sekunden weg und lädt sich selbst neu). Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Tokens stehen bewusst nur in den Dateien.
+Sofort wirksam sind Beckeninhalt, Preise, Standort, Temperaturgrenzen, Salz/Leitungswasser und Benachrichtigungen. Für Sensor, Geräte, Pumpe, Fütterung, Wasserwechsel-Modus, Failsafe und Zeitplan-Optionen bietet die Seite „Jetzt neu starten“ an (nicht für die Haken „Beim Wasserwechsel/Füttern ausschalten“ und die Pumpen-Drehzahl dafür, die gelten sofort) (die App ist etwa 5 Sekunden weg und lädt sich selbst neu). Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Tokens stehen bewusst nur in den Dateien.
 
 ### Datenpunkte und Messreihen
 
 - **Temperatur:** In der InfluxDB (Data Explorer, Script-Editor) die Abfrage ansehen, mit der du die Temperatur anzeigst. Daraus kommen `bucket`, `measurement`, `field` und eventuelle `filter_tags`. Der ioBroker-Influx-Adapter nutzt meist die State-ID als Measurement.
 - **Geräte:** Je Gerät die ioBroker-State-ID zum Schalten (`switch_id`). IDs mit Sonderzeichen wie `#` werden automatisch kodiert. Verlangt der REST-Adapter eine Anmeldung, `IOBROKER_USER` und `IOBROKER_PASS` in `aquarium.env` setzen.
+- **Wasserwechsel und Fütterung:** Je Gerät „Beim Wasserwechsel ausschalten“ und „Beim Füttern ausschalten“, unter Pumpe „Beim Füttern auf (%)“ und „Beim Wasserwechsel auf (%)“ (leer = unverändert). Die App schaltet dann beim Start des Modus, egal ob er aus der App, einer Szene oder direkt aus ioBroker kommt, und stellt danach den vorherigen Zustand her; Geräte mit Zeitplan bekommen den Planzustand, der Heizstab der Regelung geht an die Regelung zurück. Wer selbst schaltet, gewinnt: so geschaltete Geräte bleiben am Ende, wie sie sind. Die Haken wirken ohne Neustart. **Wichtig:** Schaltet dein ioBroker-Skript für Fütterung oder Wasserwechsel dieselben Geräte oder die Pumpe, dort herausnehmen, sonst schalten beide.
 - **Strom:** Pro Gerät `power:` (Leistung) und `energy:` (Zähler) mit dem Measurement aus der InfluxDB, `unit` muss `Wh` oder `kWh` entsprechen. Kosten und kWh stammen aus den Zählern (Tagesdifferenz, Zähler-Resets werden erkannt), die Leistung dient der Anzeige. Stimmt der Verbrauch um Faktor 1000 nicht, ist die Einheit falsch.
 - Neben jedem Datenpunkt gibt es **„Testen“**: Die App liest den Wert und zeigt ihn an.
 
