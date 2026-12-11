@@ -108,3 +108,64 @@ def test_trend_alte_messungen_zaehlen_nicht():
 def test_trend_ohne_sollbereich_nur_richtung():
     t = trend(_pts([600, 640, 680, 720]), None, None, None, 0)
     assert t["direction"] == "up" and t["rating"] == "neutral" and t["cross"] is None
+
+
+# ---------------------------------------------------------------- Wasserwechsel in Diagrammen
+def test_markierungen_wasserwechsel_und_modus(make_config, monkeypatch):
+    from datetime import timedelta, timezone
+
+    from fastapi.testclient import TestClient
+
+    make_config()
+    from app.controls import get_controls
+    from app.db import demo_water_change_times
+    from app.events import demo_wc_mode
+    from app.main import app
+
+    ms = lambda d: int(d.timestamp() * 1000)  # noqa: E731
+    wc = demo_water_change_times()[0].replace(tzinfo=timezone.utc)  # gestern 10 Uhr UTC
+    mode_on, mode_off = demo_wc_mode(wc)
+    with TestClient(app) as c:
+        r = c.get("/api/water/markers", params={"start": ms(wc - timedelta(days=1)), "end": ms(wc + timedelta(hours=6))})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["mode"] is True
+        assert [(x["t"], x["liters"], x["percent"], x["note"]) for x in d["changes"]] == [(ms(wc), 112.5, 25.0, "Demo")]
+        assert d["periods"] == [[ms(mode_on), ms(mode_off)]]
+
+        # Zeitraum beginnt mitten im Modus: Band ab Start; Wasserwerte brauchen keine Zeiträume
+        mid = mode_on + timedelta(minutes=20)
+        assert c.get("/api/water/markers", params={"start": ms(mid), "end": ms(wc + timedelta(hours=1))}).json()["periods"] == [[ms(mid), ms(mode_off)]]
+        d = c.get("/api/water/markers", params={"start": ms(wc - timedelta(days=30)), "end": ms(wc), "periods": False}).json()
+        assert d["periods"] == [] and len(d["changes"]) == 5  # wöchentlich: gestern und 4 Wochen davor
+        assert c.get("/api/water/markers", params={"start": 10, "end": 5}).status_code == 400
+
+        # Modus läuft noch: Band bis jetzt
+        store = get_controls().store
+        from datetime import datetime
+
+        now = datetime.now(timezone.utc)
+        store.events.append({"t": ms(now - timedelta(minutes=10)), "device": "waterchange", "on": True, "source": "app"})
+        p = c.get("/api/water/markers", params={"start": ms(now - timedelta(hours=1)), "end": ms(now + timedelta(hours=1))}).json()["periods"]
+        assert len(p) == 1 and p[0][0] == ms(now - timedelta(minutes=10)) and abs(p[0][1] - ms(datetime.now(timezone.utc))) < 5000
+
+        # Schaltprotokoll nicht erreichbar: Wechsel trotzdem, nur ohne Band
+        async def kaputt(*a, **k):
+            raise RuntimeError("InfluxDB weg")
+        monkeypatch.setattr(store, "query", kaputt)
+        d = c.get("/api/water/markers", params={"start": ms(wc - timedelta(days=1)), "end": ms(wc + timedelta(hours=6))}).json()
+        assert d["periods"] == [] and len(d["changes"]) == 1
+
+
+def test_demo_temperatur_sinkt_beim_wasserwechsel(make_config):
+    from datetime import timedelta, timezone
+
+    make_config()
+    from app.db import demo_water_change_times
+    from app.temperature import DemoProvider
+
+    wc = demo_water_change_times()[0].replace(tzinfo=timezone.utc)
+    pts = dict(DemoProvider().series(wc - timedelta(hours=2), wc + timedelta(hours=2), 300))
+    t = int(wc.timestamp() * 1000)
+    assert pts[t] < DemoProvider._value(t / 1000) - 0.5  # kurz vor Ende des Modus deutlich kühler
+    assert pts[t - 2 * 3600_000] == round(DemoProvider._value(t / 1000 - 7200), 2)  # vorher unverändert

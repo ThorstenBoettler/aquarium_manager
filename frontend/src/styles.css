@@ -19,6 +19,8 @@
   --card-edge: rgba(120, 220, 215, 0.14);
   --bg: radial-gradient(120% 80% at 80% -10%, #0e4457 0%, transparent 60%), linear-gradient(180deg, #06202c 0%, #04141c 100%);
   --band: rgba(53, 208, 192, 0.10);
+  --water: #6f95ff;
+  --water-band: rgba(111, 149, 255, 0.16);
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -34,6 +36,8 @@
   --card-edge: rgba(10, 80, 90, 0.14);
   --bg: radial-gradient(120% 80% at 80% -10%, #c9ece9 0%, transparent 60%), linear-gradient(180deg, #eef9f8 0%, #dff0ef 100%);
   --band: rgba(11, 157, 144, 0.10);
+  --water: #2f63d8;
+  --water-band: rgba(47, 99, 216, 0.11);
   color-scheme: light;
 }
 

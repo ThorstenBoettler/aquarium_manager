@@ -594,6 +594,13 @@ def _demo_scenes(s: Session, cfg) -> None:  # noqa: ANN001
                         timers=json.dumps(timers), user="admin"))
 
 
+def demo_water_change_times(now: datetime | None = None) -> list[datetime]:
+    """Demo: Zeitpunkte der Wasserwechsel (UTC ohne Zeitzone), gestern 10 Uhr UTC und dann wöchentlich zurück.
+    Schaltprotokoll (Wasserwechsel-Modus) und Temperaturverlauf der Demo richten sich danach."""
+    base = (now or utcnow()).replace(hour=10, minute=0, second=0, microsecond=0)
+    return [base - timedelta(days=7 * w + 1) for w in range(39)]
+
+
 def init_db() -> None:
     _factory()
     cfg = get_config()
@@ -603,9 +610,8 @@ def init_db() -> None:
     if cfg.app.demo:  # Demo: einen Beispiel-Zeitplan und Wasserwechsel anlegen
         with session() as s:
             if not s.scalars(select(WaterChange)).first():
-                now = utcnow().replace(hour=10, minute=0, second=0, microsecond=0)
-                for w in range(1, 40):
-                    s.add(WaterChange(time=now - timedelta(days=7 * w + 1), liters=112.5, percent=25.0, note="Demo"))
+                for t in demo_water_change_times():
+                    s.add(WaterChange(time=t, liters=112.5, percent=25.0, note="Demo"))
         with session() as s:
             if not s.scalars(select(SupplyItem)).first():
                 now = utcnow()

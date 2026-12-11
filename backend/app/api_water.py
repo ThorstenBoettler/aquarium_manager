@@ -324,6 +324,51 @@ def delete_change(cid: int):
     get_heating().note_waterchange()
 
 
+# ---------------------------------------------------------- Diagramme
+MARKERS_MAX = 500
+PERIODS_MAX_DAYS = 400
+
+
+@router.get("/markers")
+async def markers(start: int, end: int, periods: bool = True):
+    """Wasserwechsel für die Diagramme: eingetragene Wechsel (`changes`, Linien) und die Zeiträume des
+    Wasserwechsel-Modus aus dem Schaltprotokoll (`periods` [[an_ms, aus_ms], ...], Band). `periods=false` lässt die
+    Zeiträume weg (Wasserwerte), `mode` sagt, ob es den Wasserwechsel-Modus überhaupt gibt."""
+    if end < start:
+        raise HTTPException(400, _("Das Ende darf nicht vor dem Start liegen."))
+    a, b = _from_ms(start), _from_ms(end)
+    with session() as s:
+        rows = s.execute(select(WaterChange.id, WaterChange.time, WaterChange.liters, WaterChange.percent, WaterChange.note)
+                         .where(WaterChange.time >= a.replace(tzinfo=None), WaterChange.time <= b.replace(tzinfo=None))
+                         .order_by(WaterChange.time).limit(MARKERS_MAX)).all()
+    has_mode = get_config().waterchange is not None
+    return {
+        "changes": [{"id": i, "t": _ms(t), "liters": liters, "percent": pct, "note": note} for i, t, liters, pct, note in rows],
+        "periods": await mode_periods(a, b) if periods and has_mode else [],
+        "mode": has_mode,
+    }
+
+
+async def mode_periods(start: datetime, stop: datetime) -> list[list[int]]:
+    """Zeiträume des Wasserwechsel-Modus laut Schaltprotokoll; läuft er noch, endet der letzte jetzt.
+    Ohne erreichbares Protokoll (InfluxDB) oder bei sehr langen Zeiträumen: keine (die Linien reichen dann)."""
+    from .controls import WATERCHANGE, get_controls
+    from .events import build_intervals
+
+    stop = min(stop, datetime.now(timezone.utc))
+    if stop <= start or stop - start > timedelta(days=PERIODS_MAX_DAYS):
+        return []
+    s_ms, e_ms = int(start.timestamp() * 1000), int(stop.timestamp() * 1000)
+    store = get_controls().store
+    try:
+        on_before = (await store.states_before(start)).get(WATERCHANGE, False)
+        evs = await store.query(start, stop, WATERCHANGE)
+    except Exception as e:  # noqa: BLE001 - Diagramm kommt ohne Band aus
+        log.warning("Schaltprotokoll für den Wasserwechsel-Modus nicht lesbar: %s", e)
+        return []
+    return [[a, b] for a, b in build_intervals(evs, on_before, s_ms, e_ms) if b > a]
+
+
 @router.put("/settings")
 def put_settings(body: SettingsIn):
     set_setting("water_change_interval_days", str(body.water_change_interval_days))

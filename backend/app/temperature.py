@@ -139,15 +139,38 @@ class DemoProvider:
     """Erzeugt einen glaubwürdigen Temperaturverlauf (Tagesgang + Heizzyklen)."""
 
     @staticmethod
-    def _value(t: float) -> float:
+    def _value(t: float, wcs: tuple[tuple[float, float], ...] = ()) -> float:
         day = math.sin((t % 86400) / 86400 * 2 * math.pi - 2.2)
         heater = math.sin(t / 1900) * 0.18
         noise = math.sin(t / 97) * 0.03
-        return 25.7 + 0.45 * day + heater + noise
+        return 25.7 + 0.45 * day + heater + noise + DemoProvider._wc_effect(t, wcs)
+
+    @staticmethod
+    def _wc_effect(t: float, wcs: tuple[tuple[float, float], ...]) -> float:
+        """Wasserwechsel: Fühler im sinkenden Wasser/an der Luft, danach etwas kühleres Frischwasser."""
+        for a, b in wcs:
+            if a <= t <= b:
+                return -0.8 * (1 - math.exp(-(t - a) / 900))
+            if b < t < b + 4 * 3600:
+                return -0.5 * math.exp(-(t - b) / 3600)
+        return 0.0
+
+    @staticmethod
+    def _wc_windows() -> tuple[tuple[float, float], ...]:
+        from .db import demo_water_change_times
+        from .events import demo_wc_mode
+
+        if not get_config().waterchange:
+            return ()
+        out = []
+        for wc in demo_water_change_times():
+            a, b = demo_wc_mode(wc.replace(tzinfo=timezone.utc))
+            out.append((a.timestamp(), b.timestamp()))
+        return tuple(out)
 
     def last(self) -> Point | None:
         now = time.time() - 40
-        return int(now * 1000), round(self._value(now), 2)
+        return int(now * 1000), round(self._value(now, self._wc_windows()), 2)
 
     def mean(self, start: datetime, stop: datetime) -> float | None:
         pts = self.series(start, stop, 300)
@@ -164,8 +187,9 @@ class DemoProvider:
         end = min(stop.timestamp(), time.time())
         t = start.timestamp() - start.timestamp() % every_s
         out: list[Point] = []
+        wcs = tuple(w for w in self._wc_windows() if w[1] + 4 * 3600 >= t and w[0] <= end)
         while t <= end:
-            out.append((int(t * 1000), round(self._value(t), 2)))
+            out.append((int(t * 1000), round(self._value(t, wcs), 2)))
             t += every_s
         return out
 

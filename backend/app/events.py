@@ -111,6 +111,11 @@ class InfluxEventStore:
         return await asyncio.to_thread(self._query, start, stop, device)
 
 
+def demo_wc_mode(entry: datetime) -> tuple[datetime, datetime]:
+    """Demo: Wasserwechsel-Modus zu einem eingetragenen Wechsel (45 Min. davor bis 5 Min. danach)."""
+    return entry - timedelta(minutes=45), entry + timedelta(minutes=5)
+
+
 class MemoryEventStore:
     """Demo: Ereignisse im Speicher, vorbefüllt mit einer glaubwürdigen Woche."""
 
@@ -146,6 +151,14 @@ class MemoryEventStore:
             t = start + timedelta(days=d, hours=18)
             self.events.append({"t": ms(t), "device": "feeding", "on": True, "source": "app", "user": "admin"})
             self.events.append({"t": ms(t + timedelta(minutes=10)), "device": "feeding", "on": False, "source": "extern"})
+        if cfg.waterchange:  # Wasserwechsel-Modus passend zu den eingetragenen Demo-Wasserwechseln
+            from .db import demo_water_change_times
+
+            for wc in demo_water_change_times():
+                a, b = demo_wc_mode(wc.replace(tzinfo=timezone.utc))
+                if a >= start:
+                    self.events.append({"t": ms(a), "device": "waterchange", "on": True, "source": "app", "user": "admin"})
+                    self.events.append({"t": ms(b), "device": "waterchange", "on": False, "source": "app", "user": "admin"})
         now_ms = int(time.time() * 1000)
         self.events = sorted((e for e in self.events if e["t"] < now_ms - 60_000), key=lambda e: e["t"])
 

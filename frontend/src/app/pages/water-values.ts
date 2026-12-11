@@ -5,7 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { JournalMarkers, markerSeries, markerTooltip, markersNear } from '../core/journal';
 import { MarkerToggle } from '../ui/marker-toggle';
-import { ApiService, JournalMarker, WaterEntry, WaterParam, WaterSeries, WaterTrend, fmt } from '../core/api';
+import { ApiService, JournalMarker, WaterEntry, WaterParam, WaterSeries, WaterTrend, WcMarker, fmt } from '../core/api';
+import { WaterChangeMarkers, wcNear, wcSeries, wcTooltip } from '../core/wc-markers';
 import { TREND_ARROW, ago, crossText, parseNum, remText, targetText, toLocalInput, trendLabel, trendRate } from '../core/format';
 import { ReminderStore } from '../core/reminders';
 import { ThemeService, Session } from '../core/session';
@@ -71,6 +72,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
           <div class="chips" role="group" [attr.aria-label]="tr('costs.zeitraum')">
             @for (r of ranges; track r.key) { <button type="button" [class.on]="range() === r.key" (click)="setRange(r.key)">{{ tr(r.label) }}</button> }
             <app-marker-toggle />
+            <app-marker-toggle kind="wc" />
           </div>
         </div>
         @if (p.trend; as td) {
@@ -87,7 +89,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
           <p class="muted small0">{{ tr('trend.none') }}</p>
         }
         <div class="chart-box">
-          @if (chartOption(); as opt) { <app-echart [option]="opt" (markClick)="openEntry($event)" /> }
+          @if (chartOption(); as opt) { <app-echart [option]="opt" (markClick)="openEntry($event)" (wcClick)="openChange($event)" /> }
         </div>
         @if (series()?.points?.length === 0) { <p class="muted">{{ tr('water_values.fuer_diesen_zeitraum_gibt') }}</p> }
         @if (series()?.stats; as st) {
@@ -198,6 +200,8 @@ export class WaterValues implements OnInit {
   private jm = inject(JournalMarkers);
   private router = inject(Router);
   markers = signal<JournalMarker[]>([]);
+  private wm = inject(WaterChangeMarkers);
+  wcChanges = signal<WcMarker[]>([]);
   ranges = RANGES;
   params = signal<WaterParam[]>([]);
   loaded = signal(false);
@@ -252,6 +256,7 @@ export class WaterValues implements OnInit {
         const days = { '30d': 30, '90d': 90, '1y': 365 }[this.range()];
         const start = days ? Date.now() - days * 86_400_000 : (s.points[0]?.[0] ?? Date.now() - 365 * 86_400_000);
         this.jm.load(start, Date.now()).then((m) => this.markers.set(m));
+        this.wm.load(start, Date.now(), false).then((w) => this.wcChanges.set(w.changes));
       },
       error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
@@ -259,6 +264,7 @@ export class WaterValues implements OnInit {
   }
 
   openEntry(id: number) { this.router.navigate(['/tagebuch'], { queryParams: { eintrag: id } }); }
+  openChange(id: number) { this.router.navigate(['/wasser/wechsel'], { queryParams: { eintrag: id } }); }
 
   select(key: string) { this.selected.set(key); this.editing.set(null); this.deleting.set(null); this.loadDetail(); }
   setRange(r: string) { this.range.set(r); this.loadDetail(); }
@@ -312,6 +318,7 @@ export class WaterValues implements OnInit {
     this.theme.mode();
     const marks = this.jm.show() ? this.markers() : [];
     if (!s) return null;
+    const wcs = this.wm.show() ? wcInRange(this.wcChanges(), s.points) : [];
     const c = chartColors();
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
     const alarm = getComputedStyle(document.documentElement).getPropertyValue('--alarm').trim();
@@ -333,9 +340,10 @@ export class WaterValues implements OnInit {
           const m = (ps as any[]).find((x) => x.seriesIndex === 0);
           if (!m) return '';
           const near = markerTooltip(markersNear(marks, m.value[0], 12 * 3_600_000));
-          return `${dt.format(m.value[0])}<br/><b>${fmt(m.value[1], d)} ${s.unit}</b>${near}`;
+          const wc = wcTooltip(wcNear(wcs, m.value[0], 12 * 3_600_000));
+          return `${dt.format(m.value[0])}<br/><b>${fmt(m.value[1], d)} ${s.unit}</b>${wc}${near}`;
         } },
-      xAxis: { type: 'time', ...xRange(s.points, marks), axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
+      xAxis: { type: 'time', ...xRange(s.points, [...marks, ...wcs].sort((a, b) => a.t - b.t)), axisLine: { lineStyle: { color: c.edge } }, axisTick: { show: false },
         axisLabel: { color: c.muted, hideOverlap: true, formatter: (v: number) => dayFmt.format(v) }, splitLine: { show: false } },
       yAxis: { type: 'value', min: +yMin.toFixed(4), max: +yMax.toFixed(4), axisLabel: { color: c.muted, showMaxLabel: false, showMinLabel: false, formatter: (v: number) => fmt(v, Math.min(d, 2)) },
         splitLine: { lineStyle: { color: c.edge, type: 'dashed' } } },
@@ -355,14 +363,25 @@ export class WaterValues implements OnInit {
         type: 'line', name: tl('trend.line'), data: forecast, silent: true, z: 1, symbol: ['none', 'circle'], symbolSize: 7,
         lineStyle: { width: 2, type: 'dotted', color: alarm }, itemStyle: { color: alarm },
       }] : []),
+      ...wcSeries(wcs),
       ...markerSeries(marks),
       ],
     };
   });
 }
 
-/** x-Achse so weit, dass auch Tagebucheinträge vor der ersten bzw. nach der letzten Messung sichtbar sind. */
-function xRange(points: [number, number][], marks: JournalMarker[]): object {
+/**
+ * Wasserwechsel ab der ersten Messung (danach bis heute): Wechsel lange vor der ersten Messung würden die x-Achse
+ * nur strecken, ein Wechsel nach der letzten Messung zeigt dagegen, warum der nächste Wert anders ausfallen dürfte.
+ */
+export function wcInRange(changes: WcMarker[], points: [number, number][]): WcMarker[] {
+  if (!points.length) return [];
+  const from = points[0][0] - 86_400_000 / 2;
+  return changes.filter((c) => c.t >= from);
+}
+
+/** x-Achse so weit, dass auch Markierungen vor der ersten bzw. nach der letzten Messung sichtbar sind. */
+function xRange(points: [number, number][], marks: { t: number }[]): object {
   if (!marks.length || !points.length) return {};
   const pad = 86_400_000 / 2;
   return { min: (v: { min: number }) => Math.min(v.min, marks[0].t - pad), max: (v: { max: number }) => Math.max(v.max, marks[marks.length - 1].t + pad) };

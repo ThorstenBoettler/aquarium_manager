@@ -2,6 +2,23 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.25.0]
+
+### Wasserwechsel in den Diagrammen
+- **Neuer Knopf „Wasserwechsel“** neben „Tagebuch“ im Temperaturverlauf und bei den Wasserwerten. Er blendet die
+  Wasserwechsel ein und aus, ist standardmäßig an und wird je Browser gemerkt (gilt für alle Diagramme).
+- **Eingetragene Wasserwechsel** erscheinen als durchgezogene blaue Linie mit Tropfen. Der Tooltip zeigt Menge
+  (Liter und %) und Notiz; ein Klick öffnet die Wasserwechsel-Seite und hebt den Eintrag hervor.
+- **Wasserwechsel-Modus** (Start bis Ende laut Schaltprotokoll) erscheint im Temperaturverlauf als hellblaues Band über
+  die ganze Höhe, mit Uhrzeit im Tooltip. So erklärt sich ein Knick in der Temperatur, wenn der Fühler kurz draußen war
+  oder das Frischwasser kühler ist. Läuft der Modus noch, reicht das Band bis jetzt. Zeiten, in denen die App nicht
+  lief, kennt das Schaltprotokoll nicht; dann fehlt das Band, die Linie bleibt.
+- Bei den Wasserwerten gibt es nur die Linien. Wasserwechsel lange vor der ersten Messung im Zeitraum bleiben weg, damit
+  die Achse nicht gestreckt wird; ein Wechsel nach der letzten Messung wird angezeigt.
+- Die Übersicht (24-Stunden-Diagramm) bleibt unverändert.
+- Neue Abfrage `GET /api/water/markers?start=…&end=…` (auch für Betrachter). Die Demo zeigt den Wasserwechsel von
+  gestern samt Modus und Temperaturknick.
+
 ## [2.24.0]
 
 ### Fütterung und Wasserwechsel ohne ioBroker-Skript

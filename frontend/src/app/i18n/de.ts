@@ -1267,4 +1267,10 @@ export const de: Record<string, string> = {
   'feat.export': "CSV-Export",
   'feat.export_off': "Aus: Alle CSV-Knöpfe und „Daten exportieren“ verschwinden. Die Datenbank-Sicherung bleibt.",
   'st.intro_nojournal': "Welche Tiere und Pflanzen im Becken leben. Zugang, Nachwuchs, Abgang und Verlust passen die Anzahl an.",
+  'wcm.title': "Wasserwechsel",
+  'wcm.markers': "Wasserwechsel",
+  'wcm.markers_hint': "Wasserwechsel im Diagramm ein- oder ausblenden. Klick auf eine Linie öffnet den Eintrag.",
+  'wcm.legend': "{n, plural, one {# Wasserwechsel} other {# Wasserwechsel}}",
+  'wcm.mode': "Wasserwechsel-Modus",
+  'wcm.mode_span': "Wasserwechsel-Modus {from}–{to}",
 };
