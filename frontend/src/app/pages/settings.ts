@@ -547,6 +547,10 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
               <label class="wide">{{ tr('settings.restzeit_in_sekunden') }}<input name="fr" [(ngModel)]="feed.remaining_id" /></label>
             </div>
             <div class="testrow"><button type="button" class="link" (click)="testState('feed', feed.active_id)">{{ tr('settings.aktiv_status_testen') }}</button><span class="res" [attr.data-ok]="ok('feed')">{{ tests()['feed'] }}</span></div>
+            <label class="check"><input type="checkbox" name="fm" [(ngModel)]="feed.managed" /> {{ tr('settings.managed') }}</label>
+            @if (feed.managed) {
+              <div class="grid"><label>{{ tr('settings.feed_duration') }} <input type="number" min="1" max="60" name="fdm" [(ngModel)]="feed.duration_min" /></label></div>
+            }
           }
 
           <h3>{{ tr('settings.wasserwechsel_modus') }}</h3>
@@ -557,7 +561,9 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
               <label class="wide">{{ tr('settings.aktiv_status') }}<input name="wa" [(ngModel)]="wc.active_id" /></label>
             </div>
             <div class="testrow"><button type="button" class="link" (click)="testState('wc', wc.active_id)">{{ tr('settings.aktiv_status_testen') }}</button><span class="res" [attr.data-ok]="ok('wc')">{{ tests()['wc'] }}</span></div>
+            <label class="check"><input type="checkbox" name="wm" [(ngModel)]="wc.managed" /> {{ tr('settings.managed') }}</label>
           }
+          @if ((feedOn && feed.managed) || (wcOn && wc.managed)) { <p class="muted hint">{{ tr('settings.managed_hint') }}</p> }
           @if (feedOn || wcOn) { <p class="muted hint">{{ tr('settings.modes_devices_hint') }}</p> }
           <ng-container *ngTemplateOutlet="actions; context: { save: 'savePump', secs: ['pump', 'feeding', 'waterchange'] }" />
         }
@@ -855,8 +861,8 @@ export class SettingsPage implements OnInit {
     }));
     this.pumpOn = !!s['pump']; this.pump = s['pump'] ?? { name: tl('settings.stroemungspumpe'), speed_id: '', speed_min: 0, speed_max: 100, power: null, energy: null };
     this.pumpPower = this.pump.power?.measurement ?? ''; this.pumpEnergy = this.pump.energy?.measurement ?? ''; this.pumpUnit = this.pump.energy?.unit ?? 'Wh';
-    this.feedOn = !!s['feeding']; this.feed = s['feeding'] ?? { trigger_id: '', active_id: '', remaining_id: '' };
-    this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '' };
+    this.feedOn = !!s['feeding']; this.feed = s['feeding'] ?? { trigger_id: '', active_id: '', remaining_id: '', managed: false, duration_min: 10 };
+    this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '', managed: false };
     this.sched = s['scheduler']; this.tap = s['tapwater']; this.salt = s['salt']; this.salt2 = s['salt2'] ?? { name: 'Mineralsalz 2' }; this.notif = s['notifications'];
     this.notif.hysteresis_c = dIn(this.notif.hysteresis_c);
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
@@ -960,7 +966,7 @@ export class SettingsPage implements OnInit {
   savePump() {
     return (async () => {
       await this.put('pump', this.pumpOn ? { ...this.pump, speed_id: this.pump.speed_id.trim(), feeding_percent: pct(this.pump.feeding_percent), waterchange_percent: pct(this.pump.waterchange_percent), power: meter(this.pump.power, this.pumpPower), energy: meter(this.pump.energy, this.pumpEnergy, this.pumpUnit) } : null);
-      await this.put('feeding', this.feedOn ? this.feed : null);
+      await this.put('feeding', this.feedOn ? { ...this.feed, duration_min: Math.round(Number(this.feed.duration_min)) || 10 } : null);
       await this.put('waterchange', this.wcOn ? this.wc : null);
     })();
   }

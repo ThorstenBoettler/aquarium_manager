@@ -117,11 +117,16 @@ class FeedingCfg(BaseModel):
     trigger_id: str  # true = starten, false = abbrechen
     active_id: str
     remaining_id: str
+    # True: die App steuert den Ablauf selbst (Aktiv-Status, Restzeit, Ende nach duration_min) und braucht kein
+    # ioBroker-Skript; sie reagiert weiter auf den Trigger. False: ein ioBroker-Skript setzt Aktiv-Status und Restzeit.
+    managed: bool = False
+    duration_min: int = Field(10, ge=1, le=60)
 
 
 class WaterchangeCfg(BaseModel):
     trigger_id: str  # true = Wasserwechsel-Modus starten, false = beenden
     active_id: str   # Status (wird nicht automatisch zurückgesetzt, kein Timer)
+    managed: bool = False  # True: die App setzt den Aktiv-Status selbst (kein ioBroker-Skript nötig)
 
 
 class FailsafeCfg(BaseModel):

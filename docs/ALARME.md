@@ -94,7 +94,8 @@ Solange er läuft, greifen Pumpenplan und Heizungsregelung nicht ein und Tempera
 die Meldung dann dazu). Die Meldung nennt auch die Geräte, die der Modus noch ausgeschaltet hält, z. B. den Filter.
 
 ### „Fütterung hängt“
-ioBroker meldet die Fütterung seit über einer Stunde als aktiv. Die App hat die Geräte, die beim Füttern ausgehen,
+ioBroker meldet die Fütterung seit über einer Stunde als aktiv (nur wenn ein ioBroker-Skript die Fütterung steuert, nicht
+mit „Ablauf steuert die App“). Die App hat die Geräte, die beim Füttern ausgehen,
 trotzdem wieder in den vorherigen Zustand gebracht, damit z. B. der Filter nicht stundenlang steht. Für Admins: das
 Fütterungsskript in ioBroker prüfen und die Fütterung unter **Steuerung** abbrechen.
 

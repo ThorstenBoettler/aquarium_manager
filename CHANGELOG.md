@@ -2,6 +2,29 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.24.0]
+
+### Fütterung und Wasserwechsel ohne ioBroker-Skript
+- **Neuer Haken „Ablauf steuert die App (kein ioBroker-Skript nötig)“** unter Einstellungen → Pumpe & Fütterung, je
+  bei Fütterung und Wasserwechsel. Standard aus; wirkt sofort, ohne Neustart.
+- **Fütterung:** Die App setzt Trigger und Aktiv-Status in ioBroker, zählt die Restzeit herunter (alle 5 Sekunden) und
+  beendet die Fütterung nach der eingestellten Dauer (neues Feld, Standard 10 Minuten). Danach kommen Geräte und
+  Pumpe wie eingestellt zurück. Abbrechen geht per Knopf oder Trigger = false in ioBroker. Erneutes Auslösen während
+  einer laufenden Fütterung startet die Zeit nicht neu.
+- **Wasserwechsel:** Die App setzt den Aktiv-Status passend zu Start und Ende. Es gibt weiter kein automatisches Ende.
+- **Start von außen:** Die App liest den Trigger mit und reagiert, wenn ihn jemand in ioBroker ändert (VIS, Taster,
+  Sprachassistent), nach wenigen Sekunden.
+- **Neustart und Ausfall:** Der Zustand steht in der Datenbank. Nach einem Neustart läuft die Fütterung weiter oder
+  endet sofort, wenn ihre Zeit um ist. Ist ioBroker kurz weg, endet die Fütterung trotzdem pünktlich, und die App
+  schreibt die Datenpunkte nach, sobald ioBroker wieder da ist.
+- Beim Einschalten läuft ein gerade in ioBroker aktiver Modus in der App weiter. Die Meldung „Fütterung hängt“ gibt es
+  mit dem Haken nicht mehr, weil die App die Fütterung selbst beendet.
+
+**Umstellen:** Warten, bis weder Fütterung noch Wasserwechsel läuft, dann die Skripte in ioBroker stoppen (ein
+Fütterungsskript stellt beim Stoppen oft die Pumpe zurück, wenn gerade gefüttert wird) und danach die Haken setzen. Soll
+die Pumpe beim Füttern stehen, „Beim Füttern auf (%)“ auf 0 setzen. Die Datenpunkte bleiben; einen Datenpunkt für
+gemerkte Gerätezustände aus dem Wasserwechsel-Skript braucht die App nicht.
+
 ## [2.23.0]
 
 ### Geräte bei Wasserwechsel und Fütterung

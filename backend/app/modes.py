@@ -13,7 +13,8 @@ zurück.
 - Ende: Heizstab der Regelung → die Regelung übernimmt; Gerät mit Zeitplan bzw. Pumpe mit Pumpenplan → der Plan stellt
   den Sollzustand her; sonst der vorherige Zustand. Was vorher schon aus war, bleibt aus.
 - Meldet ioBroker die Fütterung länger als `FEED_MAX_S` als aktiv (Skript hängt), gibt die App die Ziele trotzdem frei
-  und der Notifier meldet es (`feed:long`).
+  und der Notifier meldet es (`feed:long`). Steuert die App die Fütterung selbst (`feeding.managed`, siehe
+  mode_runner.py), entfällt das: sie beendet sie nach der eingestellten Dauer.
 """
 from __future__ import annotations
 
@@ -341,7 +342,8 @@ async def tick(now: float | None = None) -> None:
             elif active is False and mode in _state["active"]:
                 await _end(mode)
         feed = _state["active"].get(FEEDING)
-        if feed and not feed.get("expired") and now - feed["since"] > FEED_MAX_S:
+        script = not (get_config().feeding and get_config().feeding.managed)  # steuert die App, endet sie pünktlich
+        if feed and script and not feed.get("expired") and now - feed["since"] > FEED_MAX_S:
             log.warning("Fütterung seit über %d Minuten aktiv: Geräte werden zurückgeschaltet", FEED_MAX_S // 60)
             feed["expired"] = True
             _drop_mode(FEEDING, feed.get("user"))

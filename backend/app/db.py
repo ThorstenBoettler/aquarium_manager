@@ -414,7 +414,7 @@ OLD_DEFAULTS = {
 DEFAULTS_VERSION = "2"
 SETTING_DEFAULTS = {"water_change_interval_days": "7", "language": "de", "guest_access": "",
                     "backup_auto_last": "", "backup_auto_status": "", "heating_state": "", "water_values_imported": "",
-                    "modes_state": ""}
+                    "modes_state": "", "mode_runs": ""}
 
 
 def get_setting(key: str) -> str:

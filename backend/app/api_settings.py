@@ -72,7 +72,8 @@ def _check(section: str, value: dict | None) -> object:
 
 
 # Felder in Neustart-Abschnitten, die trotzdem sofort gelten (z. B. Haken „Beim Wasserwechsel ausschalten“)
-HOT_FIELDS = {"devices": ("off_waterchange", "off_feeding"), "pump": ("waterchange_percent", "feeding_percent")}
+HOT_FIELDS = {"devices": ("off_waterchange", "off_feeding"), "pump": ("waterchange_percent", "feeding_percent"),
+              "feeding": ("managed", "duration_min"), "waterchange": ("managed",)}
 
 
 def _hot_fields(section: str, live: config.Config, fresh: config.Config) -> bool:
@@ -94,9 +95,12 @@ def _hot_fields(section: str, live: config.Config, fresh: config.Config) -> bool
         for key, dev in fresh.devices.items():
             for f in fields:
                 setattr(live.devices[key], f, getattr(dev, f))
-    elif live.pump and fresh.pump:
+    else:
+        lv, fv = getattr(live, section), getattr(fresh, section)
+        if lv is None or fv is None:
+            return False
         for f in fields:
-            setattr(live.pump, f, getattr(fresh.pump, f))
+            setattr(lv, f, getattr(fv, f))
     return True
 
 

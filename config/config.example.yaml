@@ -87,6 +87,8 @@ feeding:
   trigger_id:   0_userdata.0.Aquarium.tunze.feed_trigger        # true = starten, false = abbrechen
   active_id:    0_userdata.0.Aquarium.tunze.feed_active
   remaining_id: 0_userdata.0.Aquarium.tunze.feed_remaining_sec
+  managed: false       # true = die App führt den Ablauf selbst (kein ioBroker-Skript nötig)
+  duration_min: 10     # Dauer der Fütterung, nur mit managed: true
 
 # ----------------------------------------------------------------
 scheduler:
@@ -116,6 +118,7 @@ tank:
 waterchange:
   trigger_id: 0_userdata.0.Aquarium.waterchange.waterchange_trigger   # true = starten, false = beenden
   active_id:  0_userdata.0.Aquarium.waterchange.waterchange_active    # Status, wird nicht automatisch zurückgesetzt
+  managed: false   # true = die App setzt den Status selbst (kein ioBroker-Skript nötig)
 
 # Zusätzliche Software-Absicherung des Heizstabs bei Übertemperatur (standardmäßig AUS).
 # Sie ersetzt nicht den Schutz in Hardware (Thermostat, Shelly-Schutzfunktionen, ioBroker-Skript).

@@ -18,7 +18,7 @@ State = dict[str, Any]  # {"val": ..., "lc": ms, "ts": ms, "ack": bool}
 
 class Backend(Protocol):
     async def get_many(self, ids: list[str]) -> tuple[dict[str, State | None], bool]: ...
-    async def set(self, state_id: str, value: Any) -> None: ...
+    async def set(self, state_id: str, value: Any, ack: bool = False) -> None: ...
 
 
 def _path(state_id: str) -> str:
@@ -55,15 +55,20 @@ class IoBroker:
                 out[state_id] = res
         return out, reachable
 
-    async def set(self, state_id: str, value: Any) -> None:
-        r = await self.client.patch(_path(state_id), json={"val": value, "ack": False})
+    async def set(self, state_id: str, value: Any, ack: bool = False) -> None:
+        """ack=False: Befehl (ein Adapter/Skript führt ihn aus), ack=True: bestätigter Status."""
+        r = await self.client.patch(_path(state_id), json={"val": value, "ack": ack})
         if r.status_code in (404, 405):  # Fallback für ältere Adapter-Versionen
-            r = await self.client.get(_path(state_id), params={"value": str(value).lower()})
+            params = {"value": str(value).lower()}
+            if ack:
+                params["ack"] = "true"
+            r = await self.client.get(_path(state_id), params=params)
         r.raise_for_status()
 
 
 class DemoIoBroker:
-    """Simuliert Shellys, Pumpe und Fütterung im Speicher."""
+    """Simuliert Shellys, Pumpe und Fütterung im Speicher. Steuert die App Fütterung bzw. Wasserwechsel selbst
+    (`managed`), sind deren Datenpunkte einfache Werte wie in ioBroker ohne Skript."""
 
     FEED_SECONDS = 600
 
@@ -85,8 +90,16 @@ class DemoIoBroker:
         self.wc = cfg.waterchange
         if self.wc:
             self.values[self.wc.active_id] = False
+            self.values[self.wc.trigger_id] = False
             self.changed[self.wc.active_id] = now - 7200
+        self.values.update({self.feed.trigger_id: False, self.feed.active_id: False, self.feed.remaining_id: 0})
         self.feed_started: float | None = None
+
+    @staticmethod
+    def _script(section: str) -> bool:
+        """Simuliert das ioBroker-Skript (Standard) oder sind es einfache Datenpunkte, die die App selbst setzt?"""
+        cfg = getattr(get_config(), section)
+        return not (cfg and cfg.managed)
 
     def _feed_remaining(self) -> int:
         if self.feed_started is None:
@@ -95,30 +108,29 @@ class DemoIoBroker:
 
     async def get_many(self, ids: list[str]) -> tuple[dict[str, State | None], bool]:
         out: dict[str, State | None] = {}
+        feed_script, wc_script = self._script("feeding"), self._script("waterchange")
         for i in ids:
-            if i == self.feed.active_id:
+            if feed_script and i in (self.feed.active_id, self.feed.trigger_id):
                 val: Any = self._feed_remaining() > 0
-            elif i == self.feed.remaining_id:
+            elif feed_script and i == self.feed.remaining_id:
                 val = self._feed_remaining()
-            elif i == self.feed.trigger_id:
-                val = self._feed_remaining() > 0
             elif i == "demo.price.electricity":
                 from .prices import demo_price
 
                 val = demo_price(int(time.time() * 1000))
-            elif self.wc and i == self.wc.trigger_id:
+            elif wc_script and self.wc and i == self.wc.trigger_id:
                 val = self.values.get(self.wc.active_id, False)
             else:
                 val = self.values.get(i)
             out[i] = {"val": val, "lc": int(self.changed.get(i, time.time()) * 1000), "ack": True}
         return out, True
 
-    async def set(self, state_id: str, value: Any) -> None:
-        if state_id == self.feed.trigger_id:
+    async def set(self, state_id: str, value: Any, ack: bool = False) -> None:
+        if state_id == self.feed.trigger_id and self._script("feeding"):
             self.feed_started = time.time() if value else None
             self.changed[self.feed.active_id] = time.time()
             return
-        if self.wc and state_id == self.wc.trigger_id:
+        if self.wc and state_id == self.wc.trigger_id and self._script("waterchange"):
             state_id = self.wc.active_id
         self.values[state_id] = value
         self.changed[state_id] = time.time()
