@@ -54,6 +54,8 @@ Eine Zahl an einem Menüpunkt zählt, was dort fällig ist.
   Von Hand schalten gilt bis zum nächsten Schaltpunkt des Zeitplans.
 - **Wasserwechsel:** Wasser → Wasserwechsel. Vorher den Wasserwechsel-Modus starten (je nach Einrichtung gehen dann
   z. B. Filter und Heizstab aus), danach die Menge mit „Wasserwechsel eintragen“ festhalten und den Modus beenden.
+  Solange der Modus läuft und eine halbe Stunde danach kommen keine Temperaturalarme, weil der Fühler meist an der
+  Luft hängt. Die Übersicht zeigt das mit „Temperaturalarm pausiert“ an.
   Der Salzrechner zeigt, wie viel Salz in das neue Wasser gehört.
 - **Wasserwerte:** Wasser → „Werte eintragen“. Die Farbe zeigt, ob der Wert im Sollbereich liegt.
 - **Wartung erledigt:** Wartung → bei der Aufgabe „Erledigt“.

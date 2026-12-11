@@ -20,6 +20,8 @@ export interface TempStatus {
   trend_delta_per_h: number;
   limits: Limits;
   stats_24h: Stats | null;
+  /** Temperaturalarm ruht wegen Wasserwechsel; until = Ende der Nachlaufzeit (null = solange der Modus läuft). */
+  alarm_pause?: { until: number | null } | null;
 }
 export interface Dashboard {
   temperature: TempStatus | null;

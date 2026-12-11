@@ -19,6 +19,33 @@ from .units import t as tu
 log = logging.getLogger("aquarium.notifier")
 WC_LONG_S = 2 * 3600     # Wasserwechsel-Modus so lange aktiv, bevor gemeldet wird
 RETRY_S = 5 * 60         # Alarm konnte keinem Gerät zugestellt werden: so lange bis zum nächsten Versuch
+WC_UNKNOWN_GRACE_S = 5 * 60  # Wasserwechsel-Modus gerade unbekannt (ioBroker weg): Temperaturpause mindestens so lange
+
+
+def temp_alarm_pause(now: float | None = None) -> dict | None:
+    """Ruht der Temperaturalarm wegen des Wasserwechsel-Modus? None = nein, sonst {"until": ms}; until None = solange
+    der Modus läuft.
+
+    Beim Wasserwechsel hängt der Fühler meist an der Luft. Die Pause gilt, solange der Modus läuft, und danach noch
+    `notifications.waterchange_temp_after_min` Minuten. Als Ende zählt der Zeitstempel aus ioBroker (übersteht einen
+    Neustart der App) bzw. der Moment, in dem die App den Modus zuletzt aktiv gesehen hat (kurzer ioBroker-Aussetzer)."""
+    cfg = get_config()
+    ncfg = cfg.notifications
+    if not cfg.waterchange or not ncfg.waterchange_temp_pause:
+        return None
+    ctl = get_controls()
+    if ctl.wc_active:
+        return {"until": None}
+    now = time.time() if now is None else now
+    after = ncfg.waterchange_temp_after_min * 60
+    end = getattr(ctl, "wc_last_active", None) or 0.0
+    if ctl.wc_active is False and ctl.wc_changed:
+        end = max(end, ctl.wc_changed / 1000)
+    elif ctl.wc_active is None:
+        after = max(after, WC_UNKNOWN_GRACE_S)
+    if end and now < end + after:
+        return {"until": int((end + after) * 1000)}
+    return None
 
 
 def task_name(key: str) -> str:
@@ -107,11 +134,16 @@ class Notifier:
             self.temp_value = value
             if age_min > lim.stale_after_min:
                 out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
-            self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
-            if self.temp_level == 2:
-                out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
-            elif self.temp_level == 1:
-                out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
+            if temp_alarm_pause(now):
+                # Wasserwechsel: Der Fühler misst Luft. Stufe einfrieren und den Alarm als unbekannt führen, damit ein
+                # schon gemeldeter Alarm stehen bleibt (keine falsche Entwarnung) und kein neuer dazukommt.
+                unknown.add("temp")
+            else:
+                self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
+                if self.temp_level == 2:
+                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
+                elif self.temp_level == 1:
+                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
 
         # ioBroker
         if ctl.io_ok or not ctl.updated:
@@ -137,7 +169,10 @@ class Notifier:
             out["heating:runtime"] = Alert("heating", _("Heizstab lief zu lange"), _("Der Heizstab war {n} Minuten am Stück an (Limit {m} Minuten) und wurde abgeschaltet. Sensor und Heizstab prüfen.", n=lk["run_min"], m=lk["limit_min"]) + after, level=2)
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
-            out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?"), "/wasser/wechsel")
+            body = _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?")
+            if temp_alarm_pause(now):
+                body += " " + _("Bis zum Ende des Modus sind Temperaturalarme pausiert.")
+            out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), body, "/wasser/wechsel")
 
         # Die App selbst: hängende Hintergrundaufgabe, fehlgeschlagene automatische Sicherung
         bad = watchdog.stuck()

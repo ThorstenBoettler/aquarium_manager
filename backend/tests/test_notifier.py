@@ -176,6 +176,79 @@ def test_disabled_category_sends_nothing(env):  # noqa: ANN001
     assert env.run() == []
 
 
+def test_waterchange_pauses_temperature_alarm(env):  # noqa: ANN001
+    env.ctl.wc_active = True
+    env.prov.value = 21.0                        # Fühler an der Luft
+    assert env.run() == []
+    env.ctl.wc_active, env.ctl.wc_changed = False, int(env.clock[0] * 1000)  # Modus endet jetzt
+    env.prov.value = 23.0                        # frisches Wasser noch kalt
+    assert env.run(60) == []
+    assert env.run(28 * 60) == []                # Nachlaufzeit (30 Min.) läuft noch
+    msgs = env.run(2 * 60)
+    assert tags(msgs) == ["temp"] and "Alarm" in msgs[0][1]
+
+
+def test_waterchange_keeps_running_alarm_without_false_all_clear(env):  # noqa: ANN001
+    env.prov.value = 23.6
+    assert tags(env.run()) == ["temp"]
+    env.ctl.wc_active = True
+    env.prov.value = 25.0                        # Luft misst zufällig „normal“
+    assert env.run() == []                       # keine Entwarnung
+    env.prov.value = 30.0
+    assert env.run() == []                       # und keine Verschärfung
+    env.ctl.wc_active, env.ctl.wc_changed = False, int(env.clock[0] * 1000)
+    env.prov.value = 23.6
+    assert env.run(31 * 60) == []                # danach unverändert: schon gemeldet, keine Wiederholung
+    env.prov.value = 25.5
+    msgs = env.run()
+    assert tags(msgs) == ["temp"] and msgs[0][1] == "Temperatur wieder normal"
+
+
+def test_waterchange_pause_can_be_disabled(env):  # noqa: ANN001
+    from app.config import get_config
+
+    get_config().notifications.waterchange_temp_pause = False
+    env.ctl.wc_active = True
+    env.prov.value = 21.0
+    assert tags(env.run()) == ["temp"]
+
+
+def test_waterchange_pause_without_grace_period(env):  # noqa: ANN001
+    from app.config import get_config
+
+    get_config().notifications.waterchange_temp_after_min = 0
+    env.ctl.wc_active = True
+    env.prov.value = 21.0
+    assert env.run() == []
+    env.ctl.wc_active, env.ctl.wc_changed = False, int(env.clock[0] * 1000)
+    assert tags(env.run()) == ["temp"]
+
+
+def test_waterchange_pause_survives_short_iobroker_outage(env):  # noqa: ANN001
+    from app.config import get_config
+
+    get_config().notifications.waterchange_temp_after_min = 0
+    env.ctl.wc_active = True
+    env.prov.value = 21.0
+    assert env.run() == []
+    env.ctl.wc_last_active = env.clock[0]
+    env.ctl.wc_active = None                     # ioBroker kurz weg: Modus unbekannt
+    assert env.run() == []
+    assert tags(env.run(5 * 60)) == ["temp"]     # nach der Schonfrist wird wieder gemeldet
+
+
+def test_waterchange_pause_old_mode_end_does_not_pause(env):  # noqa: ANN001
+    env.ctl.wc_active, env.ctl.wc_changed = False, int((env.clock[0] - 2 * 3600) * 1000)
+    env.prov.value = 21.0
+    assert tags(env.run()) == ["temp"]
+
+
+def test_waterchange_reminder_mentions_pause(env):  # noqa: ANN001
+    env.ctl.wc_active, env.ctl.wc_changed = True, int((env.clock[0] - 3 * 3600) * 1000)
+    msgs = env.run()
+    assert tags(msgs) == ["wc:long"] and "Temperaturalarme pausiert" in msgs[0][2]
+
+
 def test_alarm_ohne_zustellung_wird_wiederholt(env, monkeypatch):  # noqa: ANN001
     """Erreicht ein Alarm kein Gerät, gilt er nicht als gemeldet: neuer Versuch nach RETRY_S statt nach repeat_hours."""
     from app import notifier, push
