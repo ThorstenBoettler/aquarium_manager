@@ -5,8 +5,9 @@ import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { JournalMarker, Limits, Point, fmt } from '../core/api';
+import { JournalMarker, Limits, Point, WcMarker, fmt } from '../core/api';
 import { markerSeries, markerTooltip, markersNear } from '../core/journal';
+import { markTarget, wcBandSeries, wcNear, wcPeriodAt, wcSeries, wcTooltip } from '../core/wc-markers';
 import { tempUnit, toU, uSym } from '../core/units';
 import { ThemeService } from '../core/session';
 
@@ -30,6 +31,11 @@ export class TempChart {
   /** Tagebucheinträge als senkrechte Markierungen; Klick meldet die Eintrags-ID */
   markers = input<JournalMarker[]>([]);
   markerClick = output<number>();
+  /** Eingetragene Wasserwechsel als Linien mit Tropfen; Klick meldet die ID des Wechsels */
+  wcChanges = input<WcMarker[]>([]);
+  /** Zeiträume des Wasserwechsel-Modus [an, aus] in ms: als Band über die volle Höhe */
+  wcPeriods = input<[number, number][]>([]);
+  wcClick = output<number>();
 
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private theme = inject(ThemeService);
@@ -42,11 +48,14 @@ export class TempChart {
       const ro = new ResizeObserver(() => this.chart?.resize());
       ro.observe(this.host().nativeElement);
       destroyRef.onDestroy(() => { ro.disconnect(); this.chart?.dispose(); });
-      this.chart.on('click', (p: any) => { if (p.componentType === 'markLine' && p.data?.id) this.markerClick.emit(Number(p.data.id)); });
+      this.chart.on('click', (p: any) => {
+        const hit = markTarget(p);
+        if (hit) (hit.kind === 'wc' ? this.wcClick : this.markerClick).emit(hit.id);
+      });
       this.render();
     });
     effect(() => {
-      this.points(); this.limits(); this.compact(); this.heating(); this.markers(); this.theme.mode(); tempUnit();
+      this.points(); this.limits(); this.compact(); this.heating(); this.markers(); this.wcChanges(); this.wcPeriods(); this.theme.mode(); tempUnit();
       this.render();
     });
   }
@@ -90,8 +99,10 @@ export class TempChart {
           formatter: (p: any) => {
             const x = p[0].value[0];
             const on = this.heating().some(([a, b]) => a <= x && x <= b);
-            const near = markerTooltip(markersNear(this.markers(), x, Math.max(span / 100, 15 * 60_000)));
-            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}${near}`;
+            const tol = Math.max(span / 100, 15 * 60_000);
+            const near = markerTooltip(markersNear(this.markers(), x, tol));
+            const wc = wcTooltip(wcNear(this.wcChanges(), x, tol), wcPeriodAt(this.wcPeriods(), x));
+            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}${wc}${near}`;
           },
         },
         xAxis: {
@@ -140,6 +151,8 @@ export class TempChart {
             markArea: { silent: true, itemStyle: { color: heatColor, opacity: 0.75 },
               data: heat.map(([a, b]) => [{ xAxis: a, yAxis: yMin }, { xAxis: b, yAxis: heatTop }]) },
           }] : []),
+          ...wcBandSeries(this.wcPeriods()),
+          ...wcSeries(this.wcChanges(), compact),
           ...markerSeries(this.markers(), compact),
         ],
       },

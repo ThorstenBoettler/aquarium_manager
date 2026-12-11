@@ -3,8 +3,9 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { ApiService, History, JournalMarker, fmt, fmtT } from '../core/api';
+import { ApiService, History, JournalMarker, WcMarkers, fmt, fmtT } from '../core/api';
 import { JournalMarkers } from '../core/journal';
+import { WaterChangeMarkers } from '../core/wc-markers';
 import { MarkerToggle } from '../ui/marker-toggle';
 import { uSym } from '../core/units';
 import { TempChart } from '../ui/temp-chart';
@@ -31,6 +32,7 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
       }
       <button type="button" [class.on]="range() === 'custom'" (click)="range.set('custom')">{{ tr('costs.eigener_zeitraum') }}</button>
       <app-marker-toggle class="push-right" />
+      <app-marker-toggle kind="wc" />
       @if (data(); as d) { <app-export-button path="temperature" [params]="exportParams(d)" /> }
     </div>
 
@@ -48,7 +50,8 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
       <div class="chart-box">
         @if (data(); as d) {
           @if (d.points.length) {
-            <app-temp-chart [points]="d.points" [limits]="d.limits" [heating]="heating()" [markers]="shownMarkers()" (markerClick)="openEntry($event)" />
+            <app-temp-chart [points]="d.points" [limits]="d.limits" [heating]="heating()" [markers]="shownMarkers()" (markerClick)="openEntry($event)"
+              [wcChanges]="shownWc().changes" [wcPeriods]="shownWc().periods" (wcClick)="openChange($event)" />
           } @else {
             <p class="muted empty">{{ tr('history.fuer_diesen_zeitraum_gibt') }}</p>
           }
@@ -57,6 +60,8 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
       @if (data(); as d) {
         <p class="muted small">{{ tr('history.jeder_punkt_ist_der', {p0: (windowText(d.window_s))}) }}
           @if (heating().length) { <span class="legend"><span class="sw"></span>{{ tr('heat.legend') }}</span> }
+          @if (shownWc().changes.length) { <span class="legend"><span class="sw wc"></span>{{ tr('wcm.legend', { n: shownWc().changes.length }) }}</span> }
+          @if (shownWc().periods.length) { <span class="legend"><span class="sw wcb"></span>{{ tr('wcm.mode') }}</span> }
           @if (shownMarkers().length) { <span class="legend"><span class="sw jr"></span>{{ tr('jr.legend', { n: shownMarkers().length }) }}</span> }</p>
       }
     </section>
@@ -82,6 +87,8 @@ const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() *
     .legend { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; }
     .sw { display: inline-block; width: 14px; height: 6px; border-radius: 2px; background: var(--warn); }
     .sw.jr { width: 0; height: 12px; border-left: 2px dashed var(--muted); background: none; border-radius: 0; }
+    .sw.wc { width: 0; height: 12px; border-left: 2px solid var(--water); background: none; border-radius: 0; }
+    .sw.wcb { width: 12px; height: 12px; background: var(--water-band); border: 1px solid color-mix(in srgb, var(--water) 40%, transparent); }
     .empty { display: grid; place-items: center; height: 100%; margin: 0; }
     .small { font-size: 0.85rem; margin: 10px 0 0; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
@@ -101,6 +108,9 @@ export class HistoryPage implements OnInit {
   private router = inject(Router);
   markers = signal<JournalMarker[]>([]);
   shownMarkers = computed(() => (this.jm.show() ? this.markers() : []));
+  private wm = inject(WaterChangeMarkers);
+  wc = signal<WcMarkers>({ changes: [], periods: [], mode: false });
+  shownWc = computed(() => (this.wm.show() ? this.wc() : { changes: [], periods: [], mode: false }));
   error = signal('');
   fmtN = fmt;
   fmtT = fmtT;
@@ -130,12 +140,15 @@ export class HistoryPage implements OnInit {
         this.api.heatingPeriods({ start: new Date(d.start).toISOString(), end: new Date(d.end).toISOString() })
           .subscribe({ next: (r) => this.heating.set(r.periods), error: () => {} });
         this.jm.load(d.start, d.end).then((m) => this.markers.set(m));
+        this.wc.set({ changes: [], periods: [], mode: false });
+        this.wm.load(d.start, d.end).then((w) => this.wc.set(w));
       },
       error: (e) => this.error.set(e.error?.detail ?? tl('history.der_verlauf_konnte_nicht')),
     });
   }
 
   openEntry(id: number) { this.router.navigate(['/tagebuch'], { queryParams: { eintrag: id } }); }
+  openChange(id: number) { this.router.navigate(['/wasser/wechsel'], { queryParams: { eintrag: id } }); }
 
   /** Export über genau den angezeigten Zeitraum (feiner aufgelöst als das Diagramm). */
   exportParams(d: History) {

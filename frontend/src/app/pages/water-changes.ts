@@ -2,7 +2,7 @@ import { ExportButton } from '../ui/export-button';
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService, SaltPlan, SupplyItem, WaterChange, WaterChanges, fmt, fmtEur } from '../core/api';
 import { qty, waterChangeAmount } from '../core/supplies';
 import { ago, parseNum, remText, toLocalInput } from '../core/format';
@@ -141,7 +141,7 @@ import { modeText } from '../core/modes';
         @if (d.changes.length === 0) { <p class="muted">{{ tr('water_changes.noch_keine_eintraege') }}</p> }
         <ul>
           @for (c of d.changes; track c.id) {
-            <li>
+            <li [class.hl]="focusId() === c.id" [attr.id]="'wechsel-' + c.id">
               <div class="txt">
                 <strong>{{ dt(c.t) }}</strong>
                 <span class="muted">{{ amount(c) }}{{ c.cost !== null ? ' · ' + eur(c.cost) : '' }}{{ c.note ? ' · ' + c.note : '' }}{{ c.user ? ' · ' + userLabel(c.user, c.user_deleted) : '' }}</span>
@@ -199,6 +199,7 @@ import { modeText } from '../core/modes';
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     ul { list-style: none; margin: 0; padding: 0; }
     li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--card-edge); }
+    li.hl { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; padding-left: 10px; padding-right: 10px; scroll-margin: 90px; }
     .txt { display: grid; line-height: 1.3; }
     .supplies { border: 1px solid var(--card-edge); border-radius: 14px; padding: 10px 12px 12px; margin: 0; display: grid; gap: 8px; min-width: 0; }
     .supplies legend { padding: 0 6px; color: var(--text); font-weight: 600; font-size: 0.92rem; }
@@ -222,6 +223,9 @@ export class WaterChangesPage implements OnInit {
   private reminderStore = inject(ReminderStore);
   private destroyRef = inject(DestroyRef);
   store = inject(ControlStore);
+  private route = inject(ActivatedRoute);
+  /** Aus dem Diagramm geöffneter Wechsel (?eintrag=ID): hervorheben und hinscrollen */
+  focusId = signal<number | null>(null);
   data = signal<WaterChanges | null>(null);
   error = signal('');
   formError = signal('');
@@ -249,6 +253,8 @@ export class WaterChangesPage implements OnInit {
   rem = () => remText(this.data()?.reminder ?? null);
 
   ngOnInit() {
+    const id = Number(this.route.snapshot.queryParamMap.get('eintrag'));
+    this.focusId.set(Number.isInteger(id) && id > 0 ? id : null);
     this.load(); this.store.watch(this.destroyRef);
     if (this.session.canEdit() && this.session.on('supplies')) {  // Vorrat ausgeschaltet: nur die Mengen, kein Abbuchen
       this.api.supplies().subscribe({
@@ -287,10 +293,19 @@ export class WaterChangesPage implements OnInit {
     return m < 60 ? tl('wc.min', { m }) : tl('wc.h_min', { h: Math.floor(m / 60), m: m % 60 });
   }
 
+  private scrolled = false;
+
   private load() {
     this.reminderStore.load();
-    this.api.waterChanges().subscribe({
-      next: (d) => { this.data.set(d); this.interval = String(d.interval_days); this.error.set(''); },
+    const focus = this.focusId();
+    this.api.waterChanges(focus ? 500 : undefined).subscribe({  // älterer Wechsel aus dem Diagramm: weiter zurück laden
+      next: (d) => {
+        this.data.set(d); this.interval = String(d.interval_days); this.error.set('');
+        if (focus && !this.scrolled) {
+          this.scrolled = true;
+          setTimeout(() => document.getElementById('wechsel-' + focus)?.scrollIntoView({ block: 'center' }));
+        }
+      },
       error: () => this.error.set(tl('water_changes.die_wasserwechsel_konnten_nicht')),
     });
   }

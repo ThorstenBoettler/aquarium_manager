@@ -90,6 +90,7 @@ Zeitleiste und Ereignisliste je Gerät mit Quelle (*App*, *Zeitplan*, *Extern*, 
 - **Parameter** (pH, GH, KH, Ammonium, Nitrit, Nitrat, Leitwert, Phosphat und eigene) mit Einheit, Nachkommastellen, Zielwert, Sollbereich und Erinnerungsintervall.
 - **Messwerte** erfassen, korrigieren, löschen (in der App-Datenbank, Kopie in der InfluxDB, siehe 6.11); Verläufe über 30 Tage bis alle Daten; Ampel (ok/warn/alarm); Mini-Verlauf und Trendpfeil je Parameter, Trendlinie mit Prognose bis zur Grenze (`trend()` in `water.py`).
 - **Wasserwechsel** mit Menge in Litern oder Prozent, Notiz, Kosten; Erinnerungsintervall.
+- **Wasserwechsel in Diagrammen** (ab 2.25.0): Knopf „Wasserwechsel“ neben „Tagebuch“ (`localStorage` `aq.wcMarkers`, Standard an). Eingetragene Wechsel = durchgezogene Linie mit Tropfen (`markLine`-`id` `wc:<id>`, Klick öffnet `/wasser/wechsel?eintrag=<id>` mit hervorgehobenem Eintrag), im Temperaturverlauf zusätzlich die Zeiträume des Wasserwechsel-Modus als Band über die volle Höhe (`markArea`). Daten: `GET /api/water/markers?start&end[&periods=false]` liefert `changes` (aus `water_changes`), `periods` (Gerät `waterchange` im Schaltprotokoll über `events.build_intervals`, höchstens 400 Tage, läuft der Modus noch, endet der letzte Zeitraum jetzt; ohne erreichbares Protokoll leer) und `mode`. Helfer in `core/wc-markers.ts`; die Wasserwerte zeigen nur Linien ab der ersten Messung im Zeitraum. Die Übersicht zeigt keine Wasserwechsel.
 - **Salzrechner** für KH und GH nach dem Wasserwechsel, mit einem oder zwei Salzen (siehe 6.11).
 
 ### 2.8 Wartung

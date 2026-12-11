@@ -171,6 +171,10 @@ export interface JournalList {
 }
 export interface JournalQuery { category?: string; tag?: string; q?: string; start?: number; end?: number; limit?: number; offset?: number }
 export interface JournalMarker { id: number; t: number; title: string; category: string }
+/** Eingetragener Wasserwechsel als Markierung im Diagramm */
+export interface WcMarker { id: number; t: number; liters: number | null; percent: number | null; note: string }
+/** Wasserwechsel für Diagramme: Einträge, Zeiträume des Wasserwechsel-Modus [an, aus] in ms, ob es den Modus gibt */
+export interface WcMarkers { changes: WcMarker[]; periods: [number, number][]; mode: boolean }
 export type StockKind = 'fish' | 'invertebrate' | 'plant' | 'coral' | 'other';
 export type StockEventKind = 'start' | 'add' | 'offspring' | 'remove' | 'loss' | 'count';
 export interface StockGroup {
@@ -384,7 +388,12 @@ export class ApiService {
   deleteValue(key: string, t: number): Observable<void> { return this.http.delete<void>(`/api/water/values/${key}/${t}`); }
   waterSeries(key: string, range: string): Observable<WaterSeries> { return this.http.get<WaterSeries>(`/api/water/values/${key}`, { params: { range } }); }
   waterEntries(key: string, limit: number): Observable<WaterEntry[]> { return this.http.get<WaterEntry[]>('/api/water/entries', { params: { key, limit } }); }
-  waterChanges(): Observable<WaterChanges> { return this.http.get<WaterChanges>('/api/water/changes'); }
+  waterChanges(limit?: number): Observable<WaterChanges> {
+    return this.http.get<WaterChanges>('/api/water/changes', { params: limit ? { limit } : {} });
+  }
+  waterChangeMarkers(start: number, end: number, periods = true): Observable<WcMarkers> {
+    return this.http.get<WcMarkers>('/api/water/markers', { params: { start, end, periods } });
+  }
   addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string; supplies?: { id: number; amount: number }[] }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
   deleteChange(id: number): Observable<void> { return this.http.delete<void>(`/api/water/changes/${id}`); }
   setChangeInterval(days: number): Observable<unknown> { return this.http.put('/api/water/settings', { water_change_interval_days: days }); }

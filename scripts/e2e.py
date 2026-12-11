@@ -1,5 +1,6 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
-schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief.
+schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel stehen im
+Temperaturverlauf.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -82,6 +83,41 @@ def stock_profile(page: Page, label: str, errors: list[str]) -> None:
         errors.append(f"{label} Bestand: Wert oder Steckbrief fehlt ({e})")
 
 
+def water_change_markers(page: Page, tok: str, errors: list[str]) -> None:
+    """Temperaturverlauf (7 Tage): Demo-Wasserwechsel von gestern als Linie und Modus-Band, Knopf blendet beides aus;
+    der Wechsel lässt sich auf der Wasserwechsel-Seite hervorheben."""
+    import time
+
+    now = int(time.time() * 1000)
+    changes = api(f"/api/water/markers?start={now - 3 * 86_400_000}&end={now}", token=tok)["changes"]
+    page.goto(BASE + "/verlauf")
+    page.locator(".chips button", has_text="7 Tage").click()
+    legend = page.locator(".legend", has_text="1 Wasserwechsel")
+    band = page.locator(".legend", has_text="Wasserwechsel-Modus")
+    try:
+        legend.wait_for(timeout=10_000)
+        band.wait_for(timeout=10_000)
+        btn = page.locator("app-marker-toggle button", has_text="Wasserwechsel")
+        btn.click()
+        legend.wait_for(state="detached", timeout=5_000)
+        if btn.get_attribute("aria-pressed") != "false" or band.count():
+            errors.append("Verlauf: Knopf „Wasserwechsel“ blendet nicht aus")
+        btn.click()
+        legend.wait_for(timeout=5_000)
+        print("  Verlauf: Wasserwechsel-Linie und Modus-Band, Knopf blendet aus und ein")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Verlauf: Wasserwechsel fehlen im Diagramm ({e})")
+    if len(changes) != 1:
+        errors.append(f"Demo: genau ein Wasserwechsel in den letzten 3 Tagen erwartet, gefunden {len(changes)}")
+        return
+    page.goto(BASE + f"/wasser/wechsel?eintrag={changes[0]['id']}")
+    try:
+        page.locator(f"li.hl#wechsel-{changes[0]['id']}").wait_for(timeout=10_000)
+        print("  Wasserwechsel-Seite: Eintrag aus dem Diagramm hervorgehoben")
+    except Exception:  # noqa: BLE001
+        errors.append("Wasserwechsel-Seite: Eintrag aus dem Diagramm nicht hervorgehoben")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -108,6 +144,7 @@ def main() -> int:
             stock_profile(page, label, errors)
             if label == "Desktop":
                 toggle_device(page, errors)
+                water_change_markers(page, tok, errors)
             else:
                 mobile_menu(page, errors)
             ctx.close()
@@ -117,7 +154,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel im Verlauf, Handy-Menü.")
     return 0
 
 

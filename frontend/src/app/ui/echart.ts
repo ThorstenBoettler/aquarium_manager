@@ -3,6 +3,7 @@ import * as echarts from 'echarts/core';
 import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import { markTarget } from '../core/wc-markers';
 
 echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
@@ -24,6 +25,8 @@ export class EChart {
   option = input.required<echarts.EChartsCoreOption>();
   /** Klick auf eine Markierungslinie mit ID (z. B. Tagebucheintrag) */
   markClick = output<number>();
+  /** Klick auf einen Wasserwechsel (ID des Wechsels) */
+  wcClick = output<number>();
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private chart?: echarts.ECharts;
 
@@ -34,7 +37,10 @@ export class EChart {
       const ro = new ResizeObserver(() => this.chart?.resize());
       ro.observe(this.host().nativeElement);
       destroyRef.onDestroy(() => { ro.disconnect(); this.chart?.dispose(); });
-      this.chart.on('click', (p: any) => { if (p.componentType === 'markLine' && p.data?.id) this.markClick.emit(Number(p.data.id)); });
+      this.chart.on('click', (p: any) => {
+        const hit = markTarget(p);
+        if (hit) (hit.kind === 'wc' ? this.wcClick : this.markClick).emit(hit.id);
+      });
       this.chart.setOption(this.option(), true);
     });
     effect(() => { const o = this.option(); this.chart?.setOption(o, true); });
