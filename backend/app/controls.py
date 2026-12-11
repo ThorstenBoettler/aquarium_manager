@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import watchdog
+from . import mode_runner, watchdog
 from .config import get_config
 from .events import (
     EventStore, InfluxEventStore, MemoryEventStore, build_intervals, range_days, split_by_day,
@@ -69,8 +69,12 @@ class Controls:
         if self.cfg.feeding:
             ids["feed_active"] = self.cfg.feeding.active_id
             ids["feed_remaining"] = self.cfg.feeding.remaining_id
+            if self.cfg.feeding.managed:
+                ids["feed_trigger"] = self.cfg.feeding.trigger_id
         if self.cfg.waterchange:
             ids["wc_active"] = self.cfg.waterchange.active_id
+            if self.cfg.waterchange.managed:
+                ids["wc_trigger"] = self.cfg.waterchange.trigger_id
         from .prices import KINDS, get_prices
 
         for kind in KINDS:
@@ -88,6 +92,7 @@ class Controls:
             self.updated = time.time()
             if not reachable:
                 self._mark_unknown()
+                mode_runner.apply_offline(self)  # steuert die App Fütterung/Wasserwechsel, gilt ihr Zustand weiter
                 return
             get = lambda name: states.get(ids.get(name, ""))  # noqa: E731
 
@@ -111,12 +116,14 @@ class Controls:
                     self.feed_remaining = int(float(r["val"])) if r else None
                 except (TypeError, ValueError):
                     self.feed_remaining = None
-                if self.feed_active is not None:
-                    known[FEEDING] = self.feed_active
             if self.cfg.waterchange:
                 w = get("wc_active")
                 self.wc_active = _bool(w["val"]) if w else None
                 self.wc_changed = w.get("lc") if w else None
+            await mode_runner.sync(self, get)  # steuert die App den Ablauf selbst, gilt ihr Zustand
+            if self.cfg.feeding and self.feed_active is not None:
+                known[FEEDING] = self.feed_active
+            if self.cfg.waterchange:
                 if self.wc_active:
                     self.wc_last_active = time.time()
                 if self.wc_active is not None:
@@ -251,6 +258,8 @@ class Controls:
         """Gibt False zurück, wenn nichts zu tun war (läuft bereits / läuft nicht)."""
         fd = self.cfg.feeding
         assert fd
+        if fd.managed:
+            return await self._managed(FEEDING, start, user, source, scene)
         await self.refresh()
         if self.feed_active is not None and self.feed_active == start:
             return False
@@ -264,12 +273,24 @@ class Controls:
         """Wasserwechsel-Modus starten/beenden. False, wenn nichts zu tun war."""
         wc = self.cfg.waterchange
         assert wc
+        if wc.managed:
+            return await self._managed(WATERCHANGE, start, user, source, scene)
         await self.refresh()
         if self.wc_active is not None and self.wc_active == start:
             return False
         self._actions[WATERCHANGE] = (time.time(), source, start, user, scene)
         await self.io.set(wc.trigger_id, start)
         await asyncio.sleep(0.8)
+        await self.refresh()
+        return True
+
+    async def _managed(self, mode: str, start: bool, user: str | None, source: str, scene: str | None) -> bool:
+        """Die App steuert den Ablauf selbst: Zustand setzen, refresh() schreibt die Datenpunkte und protokolliert."""
+        await self.ensure_fresh()  # erst eine Änderung von außen übernehmen (z. B. gerade in ioBroker beendet)
+        self._actions[mode] = (time.time(), source, start, user, scene)
+        if not await mode_runner.command(mode, start, user):
+            self._actions.pop(mode, None)
+            return False
         await self.refresh()
         return True
 

@@ -59,8 +59,8 @@ Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählb
 ### 2.3 Steuerung
 - **Geräte** ein-/ausschalten, optional mit Sicherheitsabfrage beim Ausschalten (`confirm_off`).
 - **Strömungspumpe** stufenlos 0–100 % (begrenzt durch `speed_min`/`speed_max`).
-- **Fütterung** starten und abbrechen, mit Restzeit-Anzeige. Die Fütterungslogik selbst (Pumpe pausieren, Zeit) liegt in ioBroker; die App setzt Trigger und liest Status.
-- **Wasserwechsel-Modus** an-/ausschalten (Trigger-Datenpunkt in ioBroker, kein Timer).
+- **Fütterung** starten und abbrechen, mit Restzeit-Anzeige. Den Ablauf (Aktiv-Status, Restzeit, Ende) führt entweder ein ioBroker-Skript (die App setzt den Trigger und liest den Status) oder mit `feeding.managed` die App selbst (Dauer `duration_min`, siehe 6.4b).
+- **Wasserwechsel-Modus** an-/ausschalten (Trigger-Datenpunkt in ioBroker, kein Timer; mit `waterchange.managed` setzt die App auch den Status selbst).
 - **Geräte bei Wasserwechsel und Fütterung:** Je Gerät „Beim Wasserwechsel ausschalten“ (`off_waterchange`) und „Beim Füttern ausschalten“ (`off_feeding`), für die Pumpe eine feste Drehzahl (`waterchange_percent`, `feeding_percent`). Die App schaltet beim Start des Modus (egal ob App, Szene oder ioBroker) und stellt danach den vorherigen Zustand bzw. den Zeitplan her, siehe 6.4a.
 - **Szenen** oben auf der Seite, siehe 2.3a.
 
@@ -409,8 +409,8 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `temperature_series` | `influx.temperature` | Neustart |
 | `devices` | `devices` | Neustart |
 | `pump` | `pump` | Neustart |
-| `feeding` | `feeding` | Neustart |
-| `waterchange` | `waterchange` | Neustart |
+| `feeding` | `feeding` | Neustart (`managed`, `duration_min` sofort) |
+| `waterchange` | `waterchange` | Neustart (`managed` sofort) |
 | `failsafe` | `failsafe` | Neustart |
 | `heating` | `heating` | sofort |
 | `display` | `display` | sofort |
@@ -432,8 +432,8 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `DeviceCfg` | `name`, `switch_id`, `confirm_off`, `schedulable`, `off_waterchange`, `off_feeding`, `power`, `energy`, `state` (je `MeterCfg`) |
 | `MeterCfg` | `measurement`, `bucket`, `field`, `filter_tags`, `unit` (`Wh`/`kWh`, nur Energiezähler) |
 | `PumpCfg` | `name`, `speed_id`, `speed_min`, `speed_max`, `power`, `energy`, `waterchange_percent`, `feeding_percent` (0–100, leer = unverändert) |
-| `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id` |
-| `WaterchangeCfg` | `trigger_id`, `active_id` |
+| `FeedingCfg` | `trigger_id`, `active_id`, `remaining_id`, `managed` (App führt den Ablauf, Standard aus), `duration_min` (1–60, Standard 10) |
+| `WaterchangeCfg` | `trigger_id`, `active_id`, `managed` |
 | `FailsafeCfg` | `enabled`, `device` (nur ohne Heizungsregelung, sonst gilt `heating.device`), `max_temp`, `release_temp`, `off_if_no_data_min`, `interval_s` |
 | `DisplayCfg` | `temperature_unit` (`C`/`F`). Intern bleibt alles in °C; `units.py` rechnet Zahlen in Texten um, `i18n._` und das Frontend-`t()` tauschen „°C“ gegen „°F“. Frontend: `core/units.ts` (`toU`, `fromU`, `dU`, `fmtT`), Einheit aus `/api/auth/status` |
 | `HeatingCfg` | `device`, `hysteresis_c`, `min_on_min`, `min_off_min`, `manual_pause_min`, `no_data_min`, `max_on_min`, `waterchange_max_on_min`, `waterchange_window_h`, `retry_after_min`, `interval_s` |
@@ -465,17 +465,17 @@ Schnittstelle `Provider` mit `last()`, `mean()`, `stats()` und `series()`. `Infl
 **Ersatzquelle:** `temperature.current()` liefert den aktuellen Messwert für Heizungsregelung, Failsafe, Notifier und Dashboard als `Reading(point, source, influx_error)`. Ist `temperature_source.fallback_state` gesetzt und liefert die InfluxDB einen Fehler, nichts oder einen Wert, der älter als 5 Minuten ist (`FALLBACK_AFTER_S`), liest `read_fallback()` den Datenpunkt direkt über ioBroker (`val` als Zahl, Zeit aus `ts`, sonst `lc`); der neuere der beiden Werte gewinnt, `source` ist dann `iobroker`. Nicht als Zahl lesbare Werte werden ignoriert. Verlauf, Mittel und Statistik kommen weiter nur aus der InfluxDB. Im Demo-Modus gibt es keine Ersatzquelle.
 
 ### 6.3 `iobroker.py` – ioBroker-Zugriff
-`IoBroker` spricht die REST-API: Lesen über `GET /v1/state/<id>` (alle IDs parallel), Schreiben über `PATCH` mit `{"val": …, "ack": false}`, bei 404/405 Rückfall auf `GET …?value=…`. State-IDs werden vollständig URL-kodiert (wichtig für `#` bei Shelly). Nicht erreichbare oder unlesbare IDs liefern `None`; erreichbar gilt die Verbindung, sobald mindestens eine ID antwortet. `DemoIoBroker` simuliert Geräte, Pumpe, Fütterung (10 Minuten) und Wasserwechsel im Speicher.
+`IoBroker` spricht die REST-API: Lesen über `GET /v1/state/<id>` (alle IDs parallel), Schreiben über `PATCH` mit `{"val": …, "ack": false}` (Befehl; Status, den die App selbst führt, mit `ack: true`), bei 404/405 Rückfall auf `GET …?value=…`. State-IDs werden vollständig URL-kodiert (wichtig für `#` bei Shelly). Nicht erreichbare oder unlesbare IDs liefern `None`; erreichbar gilt die Verbindung, sobald mindestens eine ID antwortet. `DemoIoBroker` simuliert Geräte, Pumpe, Fütterung (10 Minuten) und Wasserwechsel im Speicher; die Fütterung und den Wasserwechsel wie ein ioBroker-Skript, mit `managed` als einfache Datenpunkte.
 
 ### 6.4 `controls.py` – Gerätesteuerung und Protokollierung
 Zentrale Klasse `Controls` (Singleton über `get_controls()`):
 
 - **Polling** (`refresh`): liest alle konfigurierten Datenpunkte, aktualisiert Zustand von Geräten, Pumpe, Fütterung, Wasserwechsel-Modus und Preisen und erkennt Zustandswechsel. Ein Lock verhindert parallele Abfragen; `ensure_fresh()` liest bei Bedarf nach.
-- **ioBroker nicht erreichbar:** Antwortet keine ID, setzt `refresh` alle Zustände (Geräte, Pumpe, Fütterung, Wasserwechsel-Modus) auf unbekannt (`None`), statt die letzten Werte stehen zu lassen. Zeitpläne lassen solche Geräte aus, die Heizungsregelung zeigt „unbekannt“ und rechnet nicht mit einem veralteten Zustand.
+- **ioBroker nicht erreichbar:** Antwortet keine ID, setzt `refresh` alle Zustände (Geräte, Pumpe, Fütterung, Wasserwechsel-Modus) auf unbekannt (`None`), statt die letzten Werte stehen zu lassen. Führt die App Fütterung bzw. Wasserwechsel selbst (`managed`), gilt deren Zustand weiter (`mode_runner.apply_offline`). Zeitpläne lassen solche Geräte aus, die Heizungsregelung zeigt „unbekannt“ und rechnet nicht mit einem veralteten Zustand.
 - **Herkunft eines Wechsels:** Vor jedem Befehl merkt sich die App (`_actions`) Zeit, Quelle und Zielzustand. Taucht innerhalb von 30 s (`ACTION_WINDOW_S`) der passende Wechsel auf, gilt die Quelle des Befehls (`app`, `zeitplan`, `failsafe`), sonst `extern`. Beim ersten Durchlauf wird der Zustand mit dem letzten protokollierten verglichen; Abweichungen werden als `unbekannt` eingetragen, außer das Gerät hat einen ioBroker-Log (`state`), den `statelog` mit echter Zeit nachträgt.
 - **Schalten** (`set_device`): lehnt „An“ für das gesperrte Gerät ab, solange das Failsafe ausgelöst hat (`Blocked`, HTTP 409). Danach 0,8 s warten und neu lesen.
 - **Pumpe** (`set_speed`): begrenzt auf `speed_min`/`speed_max`. Eine von außen veränderte Drehzahl (mehr als 1 % Abweichung, kein eigener Befehl, keine laufende Fütterung/Wasserwechsel) wird dem Pumpenplan gemeldet.
-- **Fütterung und Wasserwechsel-Modus:** setzen den Trigger-Datenpunkt; liefern `False`, wenn nichts zu tun war (läuft bereits bzw. läuft nicht).
+- **Fütterung und Wasserwechsel-Modus:** setzen den Trigger-Datenpunkt, mit `managed` den Zustand in `mode_runner` (6.4b); liefern `False`, wenn nichts zu tun war (läuft bereits bzw. läuft nicht).
 - **Ansichten:** `snapshot()` (Geräte, Pumpe, Fütterung, Wasserwechsel, Failsafe, Fehlerzustand; je Gerät und Pumpe die Markierungen für Wasserwechsel/Fütterung und `hold`, den Modus, der das Ziel gerade hält), `events()` und `timeline()` fürs Protokoll.
 - **Hook `on_change(key, on, source, user)`:** in `main.py` gesetzt; meldet jeden Wechsel an Zeitplan, Vorrat, Heizungsregelung und `modes`.
 
@@ -484,8 +484,15 @@ Ziele sind `dev:<key>` für Geräte mit `off_waterchange`/`off_feeding` (immer a
 - **Start:** `note_change()` erkennt den Wechsel von `feeding`/`waterchange` (auch von außen) und startet eine Aufgabe; `tick()` im Zeitplan-Takt holt verpasste Starts und Enden nach (z. B. während eines Neustarts). Beim Start wird `prev` gemerkt und das Ziel geschaltet (Quelle `wasserwechsel` bzw. `fuetterung`, Benutzer des Modus). Scheitert das Schalten, versucht `tick()` es erneut, solange der Modus läuft. `settle()` wartet auf laufende Moduswechsel; `POST /api/waterchange` und `/api/feeding` antworten erst danach, Szenen führen ihre übrigen Aktionen erst danach aus.
 - **Halten:** `held()` sperrt die Ziele für Zeitpläne und Intervalle (`Scheduler.tick`), automatisch ausgelöste Szenen (`scenes.run` ohne Benutzer) und das Zurückstellen am Szenenende. Hält das Ziel schon der andere Modus, wird nur der Modus ergänzt (Pumpe: der kleinere Wert gilt). Schaltet jemand ein gehaltenes Gerät (Quelle nicht `wasserwechsel`/`fuetterung`), wird es `manual` und bleibt am Ende so. Die Heizungsregelung wartet, solange die Fütterung ihren Heizstab hält (Zustand `feeding`); beim Wasserwechsel greift sie ohnehin nicht ein.
 - **Ende:** Ein Ziel wird erst frei, wenn kein Modus es mehr hält. Zurückgestellt wird nur, was der Modus selbst geschaltet hat und noch im Sollzustand ist: Heizstab der Regelung → die Regelung entscheidet; Gerät mit Zeitplan → Übersteuerung löschen, `Scheduler.tick()` stellt den Plan her; Pumpe mit Pumpenplan → `tick_pump()`; sonst `prev` (vorher aus bleibt aus). Scheitert das Zurückschalten, versucht `tick()` es bis zu 30 Minuten lang erneut.
-- **Hängende Fütterung:** Meldet ioBroker die Fütterung länger als 60 Minuten als aktiv, gibt `tick()` ihre Ziele trotzdem frei (wie beim Ende) und `Notifier.gather()` meldet `feed:long` (Kategorie `system`).
-- **Einstellungen:** Die Felder `off_waterchange`/`off_feeding` und `waterchange_percent`/`feeding_percent` gelten sofort (`api_settings.HOT_FIELDS`), obwohl `devices` und `pump` sonst einen Neustart brauchen; ein unverändert gespeicherter Neustart-Abschnitt verlangt keinen Neustart mehr.
+- **Hängende Fütterung** (nur ohne `feeding.managed`): Meldet ioBroker die Fütterung länger als 60 Minuten als aktiv, gibt `tick()` ihre Ziele trotzdem frei (wie beim Ende) und `Notifier.gather()` meldet `feed:long` (Kategorie `system`).
+- **Einstellungen:** Die Felder `off_waterchange`/`off_feeding`, `waterchange_percent`/`feeding_percent` und `managed`/`duration_min` gelten sofort (`api_settings.HOT_FIELDS`), obwohl `devices`, `pump`, `feeding` und `waterchange` sonst einen Neustart brauchen; ein unverändert gespeicherter Neustart-Abschnitt verlangt keinen Neustart mehr.
+
+### 6.4b `mode_runner.py` – Fütterung und Wasserwechsel ohne ioBroker-Skript
+Mit `feeding.managed` bzw. `waterchange.managed` führt die App den Ablauf selbst, ein ioBroker-Skript ist nicht mehr nötig. Der Zustand liegt als JSON in `settings.mode_runs`: `runs` (laufender Modus mit `since`, `until` (nur Fütterung) und Benutzer), `ended` (letztes Ende) und `seen` (zuletzt gesehener oder geschriebener Wert des Triggers).
+- **Abgleich:** `controls.refresh()` liest dann auch die Trigger und ruft `sync()`. Weicht der Trigger von `seen` ab, hat ihn jemand in ioBroker geändert (VIS, Taster): Start bzw. Ende (Quelle `extern`). Verglichen wird mit `seen`, nicht mit dem Zustand, damit ein nicht geschriebener Trigger nicht als Abbruch gilt; erneutes Auslösen startet die Zeit nicht neu. Danach gelten `feed_active`/`feed_remaining`/`wc_active`/`wc_changed` aus dem Zustand der App, und Aktiv-Status, Trigger und Restzeit werden in ioBroker nachgeführt (`ack: true`, Restzeit höchstens alle 5 Sekunden, nur vorhandene Datenpunkte, Fehler holt der nächste Durchlauf nach).
+- **Befehle:** `Controls.feeding()`/`waterchange()` rufen `command()` und dann `refresh()`; das Schaltprotokoll zeigt Quelle und Benutzer wie bisher. Die Fütterung endet nach `duration_min` Minuten (Quelle `app`), der Wasserwechsel nie von selbst.
+- **Neustart und Ausfall:** Der Zustand übersteht einen Neustart; eine inzwischen abgelaufene Fütterung endet beim ersten Abgleich. Ist ioBroker nicht erreichbar, gilt der Zustand der App trotzdem (`apply_offline`), die Fütterung endet pünktlich, die Datenpunkte folgen, sobald ioBroker wieder antwortet.
+- **Umschalten:** Beim Einschalten übernimmt `sync()` einen in ioBroker laufenden Modus (Beginn = `lc` des Aktiv-Status). Beim Ausschalten wird der gemerkte Zustand verworfen.
 
 ### 6.5 `schedules.py` und `pump_plan.py` – Zeitpläne
 **Reine Logik** (`schedules.py`): `is_active()`, `today_intervals()`, `next_change()` berechnen aus Plänen und lokaler Zeit den Soll-Zustand, die heutigen Fenster und den nächsten Schaltpunkt. Fenster über Mitternacht wirken auf den Folgetag, mehrere aktive Pläne eines Geräts werden vereinigt (ein Gerät ist an, wenn irgendein Fenster passt). Sonnenzeiten kommen aus `astral` (gecacht je Tag), ohne Standort oder bei Polartag/-nacht entfällt das Fenster. `_spans()` zerlegt ein Intervall-Fenster in seine Einschaltphasen; alle drei Funktionen rechnen nur noch mit diesen Phasen.
@@ -562,7 +569,7 @@ Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt 
 | `down:iobroker` | `connection` | ioBroker länger als `connection_after_min` nicht erreichbar |
 | `failsafe` | `failsafe` | Sicherheitsabschaltung aktiv |
 | `wc:long` | `waterchange_mode` | Wasserwechsel-Modus länger als 2 Stunden aktiv (nennt die Geräte, die er noch aus hält) |
-| `feed:long` | `system` | Fütterung laut ioBroker länger als 60 Minuten aktiv, Geräte wurden trotzdem zurückgeschaltet |
+| `feed:long` | `system` | Fütterung laut ioBroker länger als 60 Minuten aktiv, Geräte wurden trotzdem zurückgeschaltet (nur ohne `feeding.managed`) |
 | `wv:<Parameter>:<Zeitpunkt>` | `water_values` | Wasserwert außerhalb des Sollbereichs (je Messung) |
 | `system:tasks` | `system` | eine Hintergrundaufgabe hängt (`watchdog.stuck()`), Stufe Alarm |
 | `system:backup` | `system` | letzte automatische Sicherung oder ihre Kopie fehlgeschlagen |
@@ -571,7 +578,7 @@ Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederh
 
 **Sprache je Empfänger:** `gather()` läuft zuerst in der Serversprache; haben Empfänger eine andere Sprache (`push.recipient_languages()`), läuft es für jede davon noch einmal unter `i18n.use(lang)` (nur wenn überhaupt eine Kategorie aktiv ist). Die Meldungen werden als Funktionen an `push.send_all` übergeben und dort je Sprache erzeugt; dasselbe gilt für Entwarnung, Wartung, Vorrat, Übersicht und Urlaub. Das Ermitteln ist ohne Nebenwirkung und nutzt die Caches aus 6.2.
 
-**Wasserwechsel-Pause (`temp_alarm_pause`):** Mit `waterchange_temp_pause` (Standard an) ruht `temp`, solange der Wasserwechsel-Modus läuft und danach `waterchange_temp_after_min` Minuten (Standard 30, 0–240). Das Ende ist der ioBroker-Zeitstempel `lc` des Status-Datenpunkts (übersteht einen Neustart) bzw. `Controls.wc_last_active`, der letzte Moment, in dem die App den Modus aktiv gesehen hat; ist der Modus unbekannt (ioBroker weg), gilt mindestens eine Schonfrist von 5 Minuten. Während der Pause steht `temp` in `unknown` und die Stufe bleibt eingefroren: ein schon gemeldeter Alarm bleibt stehen, es gibt weder neue Alarme noch eine Entwarnung. `temp:stale`, Sicherheitsabschaltung und Heizungsregelung sind nicht betroffen. `wc:long` erwähnt die Pause, `/api/dashboard` liefert sie als `temperature.alarm_pause` (`{until}` in ms, `null` = solange der Modus läuft) und lässt dann den roten Temperaturhinweis weg.
+**Wasserwechsel-Pause (`temp_alarm_pause`):** Mit `waterchange_temp_pause` (Standard an) ruht `temp`, solange der Wasserwechsel-Modus läuft und danach `waterchange_temp_after_min` Minuten (Standard 30, 0–240). Das Ende ist der ioBroker-Zeitstempel `lc` des Status-Datenpunkts bzw. mit `waterchange.managed` das von der App gemerkte Ende (übersteht beides einen Neustart) bzw. `Controls.wc_last_active`, der letzte Moment, in dem die App den Modus aktiv gesehen hat; ist der Modus unbekannt (ioBroker weg), gilt mindestens eine Schonfrist von 5 Minuten. Während der Pause steht `temp` in `unknown` und die Stufe bleibt eingefroren: ein schon gemeldeter Alarm bleibt stehen, es gibt weder neue Alarme noch eine Entwarnung. `temp:stale`, Sicherheitsabschaltung und Heizungsregelung sind nicht betroffen. `wc:long` erwähnt die Pause, `/api/dashboard` liefert sie als `temperature.alarm_pause` (`{until}` in ms, `null` = solange der Modus läuft) und lässt dann den roten Temperaturhinweis weg.
 
 **Hysterese (`temp_level`):** Die Temperaturstufe 0/1/2 wird erst verlassen, wenn der Wert um `hysteresis_c` wieder auf der besseren Seite der jeweiligen Schwelle liegt (z. B. max 27 °C, Hysterese 0,3: Alarm ab 27,0x °C, Ende erst unter 26,7 °C).
 
