@@ -10,6 +10,7 @@ import { ScenesCard } from '../ui/scenes-card';
 import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
+import { modeText } from '../core/modes';
 @Component({
   selector: 'app-control',
   imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard],
@@ -48,6 +49,7 @@ import { Session } from '../core/session';
               }
             </div>
             @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
+            @if (p.hold) { <p class="muted small plan">{{ tr(p.hold === 'waterchange' ? 'modes.pump_hold_waterchange' : 'modes.pump_hold_feeding') }}</p> }
             @if (c.pump_schedule; as ps) {
               <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
             }
@@ -63,9 +65,11 @@ import { Session } from '../core/session';
             @if (f.active) {
               <div class="speed"><span class="num">{{ clock() }}</span><span class="unit">{{ tr('control.min') }}</span></div>
               <p class="muted">{{ tr('control.fuetterungsmodus_laeuft') }}</p>
+              @if (modeText(c, 'feeding'); as m) { <p class="muted small">{{ tr('modes.until_end', { text: m }) }}</p> }
               @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button> }
             } @else {
               <p class="muted">{{ tr('control.startet_den_fuetterungsmodus_der') }}</p>
+              @if (modeText(c, 'feeding'); as m) { <p class="muted small modes">{{ m }}</p> }
               @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button> }
             }
           </section>
@@ -104,6 +108,7 @@ import { Session } from '../core/session';
 })
 export class Control implements OnInit {
   protected readonly tr = t;
+  protected readonly modeText = modeText;
   protected readonly fmtT = fmtT;
   store = inject(ControlStore);
   session = inject(Session);

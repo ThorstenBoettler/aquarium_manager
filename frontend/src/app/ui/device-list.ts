@@ -3,6 +3,7 @@ import { dtf, locale, t, tl } from '../core/i18n';
 import { DeviceInfo, fmtT } from '../core/api';
 import { ControlStore } from '../core/controls';
 import { Session } from '../core/session';
+import { holdText } from '../core/modes';
 
 const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2-digit', minute: '2-digit' }).format(d) };
 
@@ -78,6 +79,7 @@ export class DeviceList {
   }
 
   hint(d: DeviceInfo) {
+    if (d.hold) return holdText(d);
     const h = this.store.data()?.heating;
     if (d.heater && h) return tl('heat.device_hint', { v: fmtT(h.target), n: h.pause_min });
     const sc = d.schedule;

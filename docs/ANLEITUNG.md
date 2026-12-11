@@ -49,11 +49,14 @@ Eine Zahl an einem Menüpunkt zählt, was dort fällig ist.
 
 ## Häufige Handgriffe
 
-- **Füttern:** Steuerung → „Fütterung starten“. Ein Countdown läuft, abbrechen geht jederzeit.
+- **Füttern:** Steuerung → „Fütterung starten“. Ein Countdown läuft, abbrechen geht jederzeit. Unter dem Knopf steht,
+  welche Geräte dabei ausgehen (z. B. der Filter); danach kommen sie von selbst zurück.
 - **Gerät schalten:** Schalter antippen. Bei manchen Geräten (z. B. Filter) fragt die App vor dem Ausschalten nach.
   Von Hand schalten gilt bis zum nächsten Schaltpunkt des Zeitplans.
 - **Wasserwechsel:** Wasser → Wasserwechsel. Vorher den Wasserwechsel-Modus starten (je nach Einrichtung gehen dann
-  z. B. Filter und Heizstab aus), danach die Menge mit „Wasserwechsel eintragen“ festhalten und den Modus beenden.
+  z. B. Filter und Heizstab aus, die Seite zeigt welche), danach die Menge mit „Wasserwechsel eintragen“ festhalten und
+  den Modus beenden. Die Geräte kommen dann zurück wie vorher, Geräte mit Zeitplan nach Plan. Was du zwischendurch
+  selbst schaltest, bleibt so. In der Steuerung steht bei den Geräten „Aus wegen Wasserwechsel“.
   Solange der Modus läuft und eine halbe Stunde danach kommen keine Temperaturalarme, weil der Fühler meist an der
   Luft hängt. Die Übersicht zeigt das mit „Temperaturalarm pausiert“ an.
   Der Salzrechner zeigt, wie viel Salz in das neue Wasser gehört.

@@ -59,7 +59,7 @@ class Controls:
         self._seeded = False
         self._actions: dict[str, tuple[float, str, bool, str | None, str | None]] = {}
         self._lock = asyncio.Lock()
-        self.on_change = None  # Hook (key, on, source), vom Zeitplan gesetzt
+        self.on_change = None  # Hook (key, on, source, user), in main.py gesetzt
 
     # ------------------------------------------------------------ Lesen
     def _ids(self) -> dict[str, str]:
@@ -161,7 +161,7 @@ class Controls:
                 source, user, scene = self._pop_action(key, on) or ("extern", None, None)
                 await self._log(key, on, source, user, scene)
                 if self.on_change:
-                    self.on_change(key, on, source)
+                    self.on_change(key, on, source, user)
 
     def _pop_action(self, key: str, on: bool) -> tuple[str, str | None, str | None] | None:
         """(Quelle, Benutzer, Szene) des eigenen Befehls, der zu diesem Zustandswechsel passt."""
@@ -275,6 +275,7 @@ class Controls:
 
     # ----------------------------------------------------------- Ansicht
     def snapshot(self) -> dict:
+        from . import modes
         from .heating import get_heating
 
         cfg = self.cfg
@@ -283,10 +284,13 @@ class Controls:
             "devices": [
                 {"key": k, "name": d.name, "on": self.on.get(k), "confirm_off": d.confirm_off,
                  "schedulable": d.schedulable and k != heater, "heater": k == heater,
-                 "changed": self.changed.get(k), "schedule": self._sched(k)}
+                 "changed": self.changed.get(k), "schedule": self._sched(k),
+                 "off_waterchange": d.off_waterchange, "off_feeding": d.off_feeding, "hold": modes.reason(f"dev:{k}")}
                 for k, d in cfg.devices.items()
             ],
-            "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max}
+            "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max,
+                     "waterchange_percent": cfg.pump.waterchange_percent, "feeding_percent": cfg.pump.feeding_percent,
+                     "hold": modes.reason("pump")}
             if cfg.pump else None,
             "pump_schedule": self._pump_sched(),
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,

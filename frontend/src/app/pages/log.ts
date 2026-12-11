@@ -11,6 +11,8 @@ const SOURCES: Record<string, { label: string; hint: string }> = {
   failsafe: { label: 'src.failsafe', hint: 'src.failsafe_hint' },
   regelung: { label: 'src.heating', hint: 'src.heating_hint' },
   szene: { label: 'src.scene', hint: 'src.scene_hint' },
+  wasserwechsel: { label: 'src.waterchange', hint: 'src.waterchange_hint' },
+  fuetterung: { label: 'src.feeding', hint: 'src.feeding_hint' },
   iobroker: { label: 'ioBroker-Log', hint: 'log.aus_dem_iobroker_log' },
   unbekannt: { label: 'src.unknown', hint: 'log.die_aenderung_geschah_waehrend' },
 };

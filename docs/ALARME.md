@@ -91,7 +91,12 @@ Ein eingetragener Messwert liegt außerhalb seines Sollbereichs (die Nachricht n
 ### „Wasserwechsel-Modus noch aktiv“
 Der Wasserwechsel-Modus läuft seit über 2 Stunden. Vermutlich vergessen: Unter **Wasser → Wasserwechsel** beenden.
 Solange er läuft, greifen Pumpenplan und Heizungsregelung nicht ein und Temperaturalarme sind pausiert (das sagt
-die Meldung dann dazu).
+die Meldung dann dazu). Die Meldung nennt auch die Geräte, die der Modus noch ausgeschaltet hält, z. B. den Filter.
+
+### „Fütterung hängt“
+ioBroker meldet die Fütterung seit über einer Stunde als aktiv. Die App hat die Geräte, die beim Füttern ausgehen,
+trotzdem wieder in den vorherigen Zustand gebracht, damit z. B. der Filter nicht stundenlang steht. Für Admins: das
+Fütterungsskript in ioBroker prüfen und die Fütterung unter **Steuerung** abbrechen.
 
 ## Erinnerungen
 

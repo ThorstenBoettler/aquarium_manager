@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import features, i18n, push, watchdog
+from . import features, i18n, modes, push, watchdog
 from .config import get_config
-from .controls import get_controls
+from .controls import WATERCHANGE, get_controls
 from .failsafe import get_failsafe
 from .temperature import current
 from .units import t as tu
@@ -170,9 +170,14 @@ class Notifier:
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
             body = _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?")
+            off = modes.held_off_names(WATERCHANGE)
+            if off:
+                body += " " + _("Noch aus: {list}.", list=", ".join(off))
             if temp_alarm_pause(now):
                 body += " " + _("Bis zum Ende des Modus sind Temperaturalarme pausiert.")
             out["wc:long"] = Alert("waterchange_mode", _("Wasserwechsel-Modus noch aktiv"), body, "/wasser/wechsel")
+        if modes.feeding_stuck():
+            out["feed:long"] = Alert("system", _("Fütterung hängt"), _("ioBroker meldet die Fütterung seit über einer Stunde als aktiv. Die Geräte sind wieder im vorherigen Zustand; bitte das Fütterungsskript in ioBroker prüfen."), "/steuerung")
 
         # Die App selbst: hängende Hintergrundaufgabe, fehlgeschlagene automatische Sicherung
         bad = watchdog.stuck()

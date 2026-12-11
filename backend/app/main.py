@@ -33,8 +33,13 @@ async def lifespan(_: FastAPI):
         log.warning("AQUARIUM_PIN_HASH wird seit 2.0.0 nicht mehr verwendet (Anmeldung mit Benutzerkonten) "
                     "und kann aus aquarium.env entfernt werden")
     ctl, sched = get_controls(), get_scheduler()
-    def on_change(key: str, on: bool, source: str) -> None:
+    from . import modes
+
+    modes.load()  # gemerkte Gerätezustände von Wasserwechsel/Fütterung (überstehen einen Neustart)
+
+    def on_change(key: str, on: bool, source: str, user: str | None = None) -> None:
         sched.note_change(key, on, source)
+        modes.note_change(key, on, source, user)  # Wasserwechsel/Fütterung: Geräte aus bzw. zurück
         api_supplies.note_change(key, on, source)  # Fütterung: Futterverbrauch abbuchen
 
         get_heating().note_change(key, on, source)  # Heizstab von Hand geschaltet: Regelung pausiert

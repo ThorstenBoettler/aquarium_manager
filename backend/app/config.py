@@ -94,6 +94,8 @@ class DeviceCfg(BaseModel):
     switch_id: str
     confirm_off: bool = False  # Sicherheitsabfrage beim Ausschalten
     schedulable: bool = False  # Zeitpläne möglich
+    off_waterchange: bool = False  # solange der Wasserwechsel-Modus läuft ausschalten (danach wieder wie vorher)
+    off_feeding: bool = False      # während der Fütterung ausschalten
     power: MeterCfg | None = None   # aktuelle Leistung in W
     energy: MeterCfg | None = None  # Energiezähler
     state: MeterCfg | None = None   # von ioBroker geloggter Schaltzustand (füllt Lücken im Schaltprotokoll)
@@ -106,6 +108,9 @@ class PumpCfg(BaseModel):
     speed_max: int = 100
     power: MeterCfg | None = None
     energy: MeterCfg | None = None
+    # Drehzahl während Wasserwechsel-Modus bzw. Fütterung (leer = unverändert); danach Pumpenplan bzw. alter Wert
+    waterchange_percent: int | None = Field(None, ge=0, le=100)
+    feeding_percent: int | None = Field(None, ge=0, le=100)
 
 
 class FeedingCfg(BaseModel):
