@@ -112,6 +112,18 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label class="wide">{{ tr('settings.absender_e_mail_adresse') }} <input name="nmail" [placeholder]="tr('settings.du_beispiel_de')" [(ngModel)]="notif.contact" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.alarm_hinweis_grenzwerte') }}</p>
+          @if (wcOn) {
+          <h3>{{ tr('settings.wc_temp_title') }}</h3>
+          <div class="checks col">
+            <label class="check"><input type="checkbox" name="nwcp" [(ngModel)]="notif.waterchange_temp_pause" /> {{ tr('settings.wc_temp_pause') }}</label>
+          </div>
+          @if (notif.waterchange_temp_pause) {
+          <div class="grid">
+            <label>{{ tr('settings.wc_temp_after') }} <input type="number" min="0" max="240" name="nwca" [(ngModel)]="notif.waterchange_temp_after_min" /></label>
+          </div>
+          }
+          <p class="muted hint">{{ tr('settings.wc_temp_hint') }}</p>
+          }
           @if (session.on('vacation')) {
           <h3>{{ tr('settings.urlaubsmodus') }}</h3>
           <div class="grid">

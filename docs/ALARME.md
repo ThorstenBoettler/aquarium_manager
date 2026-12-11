@@ -25,6 +25,10 @@ Das Wasser ist wärmer oder kälter als eingestellt. „Knapp“ heißt: nur wen
   oder sein eigener Regler steht zu niedrig.
 - Zeigt das Thermometer im Becken etwas anderes als die App, liegt es am Sensor (verrutscht, außerhalb des Wassers,
   Batterie leer).
+- Während des Wasserwechsel-Modus kommen diese beiden Meldungen nicht, weil der Fühler dann meist an der Luft hängt.
+  Nach dem Ende wartet die App noch eine Nachlaufzeit (Standard 30 Minuten), bis sich das frische Wasser angeglichen
+  hat. Ein vorher schon gemeldeter Alarm bleibt bestehen. Einstellbar unter **Einstellungen → Benachrichtigungen →
+  Wasserwechsel** (Admin).
 
 ### „Temperaturwert veraltet“ / „Keine Temperaturwerte“
 Der Temperatursensor hat seit einer Weile nichts geliefert. Die App weiß dann nicht, wie warm das Wasser ist, und
@@ -86,7 +90,8 @@ Ein eingetragener Messwert liegt außerhalb seines Sollbereichs (die Nachricht n
 
 ### „Wasserwechsel-Modus noch aktiv“
 Der Wasserwechsel-Modus läuft seit über 2 Stunden. Vermutlich vergessen: Unter **Wasser → Wasserwechsel** beenden.
-Solange er läuft, greifen Pumpenplan und Heizungsregelung nicht ein.
+Solange er läuft, greifen Pumpenplan und Heizungsregelung nicht ein und Temperaturalarme sind pausiert (das sagt
+die Meldung dann dazu).
 
 ## Erinnerungen
 

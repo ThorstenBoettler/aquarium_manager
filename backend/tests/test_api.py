@@ -180,3 +180,24 @@ def test_wasserwerte_mit_verlauf_und_trend(client_factory):
     assert nitrat["trend"]["rating"] in ("good", "bad", "neutral")
     # Ammonium im Demo nur alle paar Wochen: ohne genug Messungen kein Trend, aber kein Fehler
     assert all("trend" in p and "spark" in p for p in params)
+
+
+def test_uebersicht_zeigt_alarmpause_beim_wasserwechsel(client_factory):
+    import asyncio
+    import time
+
+    from app.config import get_config
+    from app.controls import get_controls
+
+    c = client_factory()
+    ctl, trigger = get_controls(), get_config().waterchange.trigger_id
+    assert c.get("/api/dashboard").json()["temperature"]["alarm_pause"] is None
+    asyncio.run(ctl.io.set(trigger, True))  # Demo-ioBroker: nur Werte im Speicher
+    ctl.updated = 0
+    c.get("/api/controls")                   # liest den Zustand in der Schleife der App neu
+    assert c.get("/api/dashboard").json()["temperature"]["alarm_pause"] == {"until": None}
+    asyncio.run(ctl.io.set(trigger, False))
+    ctl.updated = 0
+    c.get("/api/controls")
+    until = c.get("/api/dashboard").json()["temperature"]["alarm_pause"]["until"]
+    assert abs(until / 1000 - (time.time() + 30 * 60)) < 60  # 30 Minuten Nachlaufzeit

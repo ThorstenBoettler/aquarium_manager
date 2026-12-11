@@ -67,6 +67,7 @@ MESSAGES = {
     "Der Heizstab wurde {why} abgeschaltet und gesperrt.": "The heater was switched off and locked {why}.",
     "Wasserwechsel-Modus noch aktiv": "Water change mode still active",
     "Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?": "The mode has been running for over 2 hours. Forgot to end it?",
+    "Bis zum Ende des Modus sind Temperaturalarme pausiert.": "Temperature alarms are paused until the mode ends.",
     "Geräte können nicht gelesen oder geschaltet werden.": "Devices cannot be read or switched.",
     "Wasserwert auffällig": "Water value out of range",
     "Fällige Aufgaben": "Due tasks",

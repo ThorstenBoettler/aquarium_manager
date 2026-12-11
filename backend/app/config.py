@@ -217,6 +217,10 @@ class NotificationsCfg(BaseModel):
     connection_after_min: int = Field(10, ge=1, le=1440)  # ioBroker/InfluxDB so lange weg, bevor gemeldet wird
     # Temperatur-Alarm endet erst, wenn der Wert so weit (°C) wieder innerhalb liegt (verhindert Flattern am Grenzwert)
     hysteresis_c: float = Field(0.3, ge=0, le=2)
+    # Wasserwechsel-Modus: Der Fühler hängt meist an der Luft. Temperaturalarme (knapp außerhalb/Alarmbereich) ruhen,
+    # solange der Modus läuft, und danach noch so viele Minuten, bis sich das frische Wasser angeglichen hat.
+    waterchange_temp_pause: bool = True
+    waterchange_temp_after_min: int = Field(30, ge=0, le=240)
     # Urlaubsmodus: täglicher Statusbericht und strengere Alarmzeiten, solange ein Urlaub läuft
     vacation_report_time: str = Field("19:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     vacation_repeat_hours: int = Field(2, ge=1, le=48)          # Wiederholung bei anhaltendem Alarm

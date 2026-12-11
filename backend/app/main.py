@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from . import api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
 from .heating import get_heating
-from .notifier import get_notifier
+from .notifier import get_notifier, temp_alarm_pause
 from .schedules import get_scheduler
 from .controls import get_controls
 from .config import get_config, get_secrets
@@ -200,6 +200,7 @@ def _dashboard(reading: Reading) -> dict:
                 log.exception("Temperaturverlauf fehlgeschlagen")
                 influx_ok = False
         trend = "rising" if delta >= 0.1 else "falling" if delta <= -0.1 else "steady"
+        pause = temp_alarm_pause()  # Wasserwechsel: Fühler an der Luft, Temperaturalarm ruht
 
         temperature = {
             "value": round(value, 1),
@@ -212,6 +213,7 @@ def _dashboard(reading: Reading) -> dict:
             "limits": {"min": lim.min, "max": lim.max, "target": lim.target},
             "stats_24h": stats,
             "source": reading.source,
+            "alarm_pause": pause,
         }
 
         if reading.source == "iobroker":
@@ -220,7 +222,9 @@ def _dashboard(reading: Reading) -> dict:
             alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
         if stale:
             alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
-        if status == "alarm":
+        if pause:
+            pass  # der Wert ist die Lufttemperatur: kein roter Hinweis, die Übersicht zeigt „Alarm pausiert“
+        elif status == "alarm":
             alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
         elif status == "warn":
             alerts.append({"level": "warn", "text": _("Temperatur {v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})

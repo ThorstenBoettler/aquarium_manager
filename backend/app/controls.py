@@ -51,6 +51,7 @@ class Controls:
         self.feed_remaining: int | None = None
         self.wc_active: bool | None = None
         self.wc_changed: int | None = None
+        self.wc_last_active: float | None = None  # zuletzt als aktiv gesehen (übersteht kurze ioBroker-Aussetzer)
         self.io_ok = False
         self.log_error: str | None = None
         self.updated = 0.0
@@ -116,6 +117,8 @@ class Controls:
                 w = get("wc_active")
                 self.wc_active = _bool(w["val"]) if w else None
                 self.wc_changed = w.get("lc") if w else None
+                if self.wc_active:
+                    self.wc_last_active = time.time()
                 if self.wc_active is not None:
                     known[WATERCHANGE] = self.wc_active
             from .prices import KINDS, get_prices

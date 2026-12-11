@@ -1,5 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { t, tl } from '../core/i18n';
+import { dtf, t, tl } from '../core/i18n';
 import { ApiService, Dashboard as DashboardData, fmt, fmtT } from '../core/api';
 import { dU, uSym } from '../core/units';
 import { RouterLink } from '@angular/router';
@@ -59,6 +59,7 @@ import { poll } from '../core/poll';
             <p class="muted small">
               {{ tr('dashboard.gemessen', {p0: (trendText(t.trend, t.trend_delta_per_h)), p1: (ageText(t.age_s))}) }}
             </p>
+            @if (t.alarm_pause; as p) { <p class="muted small pause" role="status">{{ pauseText(p.until) }}</p> }
           </article>
           <app-heating-card />
           <app-power-now />
@@ -217,6 +218,11 @@ export class Dashboard implements OnInit {
     if (trend === 'steady') return tl('dashboard.temperatur_stabil');
     const sign = perHour > 0 ? '+' : '−';
     return tl(trend === 'rising' ? 'dash.rising' : 'dash.falling', { sign, v: fmt(dU(Math.abs(perHour))) });
+  }
+
+  pauseText(until: number | null) {
+    if (until === null) return tl('dashboard.alarm_pausiert');
+    return tl('dashboard.alarm_pausiert_bis', { t: dtf({ hour: '2-digit', minute: '2-digit' }).format(until) });
   }
 
   ageText(s: number) {

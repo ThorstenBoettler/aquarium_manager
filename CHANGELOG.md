@@ -2,6 +2,28 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.22.0]
+
+### Wasserwechsel: Temperaturalarm pausiert
+- **Kein Fehlalarm mehr beim Wasserwechsel:** Solange der Wasserwechsel-Modus läuft, hängt der Fühler meist an der
+  Luft. Die Push-Meldungen „Temperatur knapp außerhalb“ und „Temperatur im Alarmbereich“ ruhen dann, egal ob der Modus
+  in der App, per Szene oder direkt in ioBroker gestartet wurde.
+- **Nachlaufzeit:** Nach dem Ende des Modus bleibt der Alarm noch eine einstellbare Zeit stumm (Standard 30 Minuten),
+  bis sich das frische Wasser angeglichen hat. Danach wird ganz normal bewertet. Die Zeit zählt ab dem Ende laut
+  ioBroker und übersteht auch einen Neustart der App; ein kurzer ioBroker-Aussetzer löst keinen Alarm aus.
+- **Keine falsche Entwarnung:** Lief vor dem Wechsel schon ein Temperaturalarm, bleibt er bestehen und endet erst, wenn
+  das Wasser nach der Nachlaufzeit wieder im Bereich ist.
+- Weiter gemeldet werden „Temperaturwert veraltet“, die Sicherheitsabschaltung und die Meldungen der
+  Heizungsregelung. Die Erinnerung „Wasserwechsel-Modus noch aktiv“ sagt jetzt dazu, dass Temperaturalarme pausiert
+  sind.
+- **Einstellung:** Einstellungen → Benachrichtigungen → Wasserwechsel, Schalter und Nachlaufzeit (0 bis 240 Minuten).
+  Erscheint nur, wenn ein Wasserwechsel-Modus eingerichtet ist. Standard an.
+- **Übersicht:** Bei der Temperatur steht „Temperaturalarm pausiert (Wasserwechsel)“ bzw. „pausiert bis 14:30“; der
+  rote Temperaturhinweis entfällt in dieser Zeit, weil der Wert die Lufttemperatur ist.
+
+### Hinweis zum Update
+- Keine Datenbank-Änderung. Die Pause ist nach dem Update eingeschaltet.
+
 ## [2.21.1]
 
 ### Behoben
