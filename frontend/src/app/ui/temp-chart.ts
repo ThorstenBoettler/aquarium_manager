@@ -5,7 +5,8 @@ import * as echarts from 'echarts/core';
 import { LineChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, MarkAreaComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { JournalMarker, Limits, Point, WcMarker, fmt } from '../core/api';
+import { AlarmMarker, JournalMarker, Limits, Point, WcMarker, fmt } from '../core/api';
+import { alarmBandSeries, alarmTooltip, alarmsAt } from '../core/alarm-markers';
 import { markerSeries, markerTooltip, markersNear } from '../core/journal';
 import { markTarget, wcBandSeries, wcNear, wcPeriodAt, wcSeries, wcTooltip } from '../core/wc-markers';
 import { tempUnit, toU, uSym } from '../core/units';
@@ -36,6 +37,8 @@ export class TempChart {
   /** Zeiträume des Wasserwechsel-Modus [an, aus] in ms: als Band über die volle Höhe */
   wcPeriods = input<[number, number][]>([]);
   wcClick = output<number>();
+  /** Alarm-Abschnitte (Temperatur rot, Störungen grau) als Band über die volle Höhe */
+  alarms = input<AlarmMarker[]>([]);
 
   private host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private theme = inject(ThemeService);
@@ -55,7 +58,7 @@ export class TempChart {
       this.render();
     });
     effect(() => {
-      this.points(); this.limits(); this.compact(); this.heating(); this.markers(); this.wcChanges(); this.wcPeriods(); this.theme.mode(); tempUnit();
+      this.points(); this.limits(); this.compact(); this.heating(); this.markers(); this.wcChanges(); this.wcPeriods(); this.alarms(); this.theme.mode(); tempUnit();
       this.render();
     });
   }
@@ -102,7 +105,8 @@ export class TempChart {
             const tol = Math.max(span / 100, 15 * 60_000);
             const near = markerTooltip(markersNear(this.markers(), x, tol));
             const wc = wcTooltip(wcNear(this.wcChanges(), x, tol), wcPeriodAt(this.wcPeriods(), x));
-            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}${wc}${near}`;
+            const alarms = alarmTooltip(alarmsAt(this.alarms(), x));
+            return `${dateFmt.format(x)}<br/><b>${fmt(p[0].value[1], 2)} ${uSym()}</b>${on ? '<br/>' + tl('heat.chart_on') : ''}${alarms}${wc}${near}`;
           },
         },
         xAxis: {
@@ -151,6 +155,8 @@ export class TempChart {
             markArea: { silent: true, itemStyle: { color: heatColor, opacity: 0.75 },
               data: heat.map(([a, b]) => [{ xAxis: a, yAxis: yMin }, { xAxis: b, yAxis: heatTop }]) },
           }] : []),
+          ...alarmBandSeries(this.alarms(), pts.length ? [pts[0][0], pts[pts.length - 1][0]] : undefined,
+            [yMax - (yMax - yMin) * (compact ? 0.06 : 0.035), yMax]),
           ...wcBandSeries(this.wcPeriods()),
           ...wcSeries(this.wcChanges(), compact),
           ...markerSeries(this.markers(), compact),

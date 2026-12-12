@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 
-from . import api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
+from . import api_alarms, api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
 from .heating import get_heating
 from .notifier import get_notifier, temp_alarm_pause
@@ -282,6 +282,7 @@ app.include_router(api_schedules.router)
 app.include_router(api_scenes.router)
 app.include_router(api_power.router)
 app.include_router(api_water.router)
+app.include_router(api_alarms.router)
 app.include_router(api_maintenance.router)
 app.include_router(api_journal.router)
 app.include_router(api_stock.router)

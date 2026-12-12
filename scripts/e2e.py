@@ -1,6 +1,6 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
-schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel stehen im
-Temperaturverlauf.
+schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
+im Temperaturverlauf.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -118,6 +118,28 @@ def water_change_markers(page: Page, tok: str, errors: list[str]) -> None:
         errors.append("Wasserwechsel-Seite: Eintrag aus dem Diagramm nicht hervorgehoben")
 
 
+def alarm_markers(page: Page, errors: list[str]) -> None:
+    """Temperaturverlauf (7 Tage): Demo-Alarm (Heizstab nachts ausgefallen) und Störung (ioBroker weg) als Band,
+    der Knopf „Alarme“ blendet beides aus und wieder ein."""
+    page.goto(BASE + "/verlauf")
+    page.locator(".chips button", has_text="7 Tage").click()
+    alarm = page.locator(".legend", has_text="1 Alarm")
+    fault = page.locator(".legend", has_text="1 Störung")
+    try:
+        alarm.wait_for(timeout=10_000)
+        fault.wait_for(timeout=10_000)
+        btn = page.locator("app-marker-toggle button", has_text="Alarme")
+        btn.click()
+        alarm.wait_for(state="detached", timeout=5_000)
+        if btn.get_attribute("aria-pressed") != "false" or fault.count():
+            errors.append("Verlauf: Knopf „Alarme“ blendet nicht aus")
+        btn.click()
+        alarm.wait_for(timeout=5_000)
+        print("  Verlauf: Alarm- und Störungsband, Knopf blendet aus und ein")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Verlauf: Alarme fehlen im Diagramm ({e})")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -145,6 +167,7 @@ def main() -> int:
             if label == "Desktop":
                 toggle_device(page, errors)
                 water_change_markers(page, tok, errors)
+                alarm_markers(page, errors)
             else:
                 mobile_menu(page, errors)
             ctx.close()
@@ -154,7 +177,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel im Verlauf, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Handy-Menü.")
     return 0
 
 

@@ -204,6 +204,53 @@ def test_waterchange_keeps_running_alarm_without_false_all_clear(env):  # noqa: 
     assert tags(msgs) == ["temp"] and msgs[0][1] == "Temperatur wieder normal"
 
 
+def _history(env):  # noqa: ANN001, ANN202
+    from datetime import datetime, timezone
+
+    from app import alarm_log
+
+    def at(ts: float, aware: bool = True) -> datetime:
+        d = datetime.fromtimestamp(ts, timezone.utc)
+        return d if aware else d.replace(tzinfo=None)
+
+    now = env.clock[0]
+    return [(p["key"], p["level"], p["dir"], p["start"] // 1000, p["end"] // 1000, p["running"], p["ended"])
+            for p in alarm_log.periods(at(now - 86400), at(now + 60), now=at(now, False))]
+
+
+def test_alarm_historie_auch_ohne_push(env, monkeypatch):  # noqa: ANN001
+    """Fürs Diagramm wird jeder Alarm festgehalten, auch ohne Push-Abo und bei abgeschalteter Push-Art."""
+    from app import push
+    from app.config import get_config
+
+    monkeypatch.setattr(push, "subscription_count", lambda *a, **k: 0)
+    get_config().notifications.temperature = False
+    env.prov.value = 23.0
+    assert env.run() == []
+    start = env.clock[0]
+    env.prov.value = 25.5
+    assert env.run() == []
+    assert _history(env) == [("temp", 2, "low", int(start), int(env.clock[0]), False, "clear")]
+
+
+def test_alarm_historie_beim_wasserwechsel_unterbrochen(env):  # noqa: ANN001
+    env.prov.value = 23.8
+    env.run()
+    start = env.clock[0]
+    env.run()
+    wc = env.clock[0] + 30
+    env.ctl.wc_active, env.ctl.wc_changed = True, int(wc * 1000)
+    env.prov.value = 21.0                        # Fühler an der Luft
+    env.run()
+    env.run()
+    env.ctl.wc_active, env.ctl.wc_changed = False, int(env.clock[0] * 1000)
+    env.prov.value = 23.8
+    env.run(10 * 60)                             # Nachlaufzeit: noch kein neuer Alarm
+    assert _history(env) == [("temp", 1, "low", int(start), int(wc), False, "pause")]
+    env.run(21 * 60)                             # danach immer noch zu kalt: neues Band
+    assert _history(env)[1] == ("temp", 1, "low", int(env.clock[0]), int(env.clock[0]), True, None)
+
+
 def test_waterchange_pause_can_be_disabled(env):  # noqa: ANN001
     from app.config import get_config
 

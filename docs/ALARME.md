@@ -12,6 +12,10 @@ die die App betreut.
 **Grundregel:** Die App ist eine zusätzliche Absicherung, kein Ersatz für einen Blick ins Becken. Bei Temperatur-
 und Heizstab-Alarmen immer zuerst am Thermometer im Becken nachsehen.
 
+**Wann war was?** Im **Verlauf** zeigt der Knopf **Alarme** jeden Alarm als Band von Start bis Ende: Temperatur rot,
+Störungen (Sensor, Verbindung, Heizstab) grau. Das gilt auch für Alarme, für die keine Push-Nachricht eingeschaltet
+ist. Aufgezeichnet wird ab Version 2.26.0.
+
 ## Temperatur
 
 ### „Temperatur im Alarmbereich“ / „Temperatur knapp außerhalb“

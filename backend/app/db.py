@@ -387,6 +387,23 @@ class WaterValue(Base):
     value: Mapped[float]
 
 
+class AlarmPeriod(Base):
+    """Alarm-Historie (2.26.0): ein Abschnitt je Alarm und Stufe, für die Bänder im Temperaturverlauf. Zeiten in UTC
+    ohne Zeitzone; `end` leer = läuft noch. Geschrieben vom Benachrichtigungsdienst (alarm_log.record)."""
+    __tablename__ = "alarm_periods"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(40))  # Schlüssel wie beim Push, z. B. "temp", "down:iobroker"
+    level: Mapped[int] = mapped_column(default=1)  # 1 = knapp außerhalb/Warnung, 2 = Alarm
+    dir: Mapped[str | None] = mapped_column(String(4), default=None)  # Temperatur: "low" bzw. "high"
+    start: Mapped[datetime] = mapped_column(index=True)
+    end: Mapped[datetime | None] = mapped_column(default=None, index=True)
+    last_seen: Mapped[datetime]  # zuletzt als bestehend (oder unbekannt) gesehen, für das Ende nach einem Neustart
+    peak: Mapped[float | None] = mapped_column(default=None)  # Temperatur: tiefster bzw. höchster Wert (°C)
+    # Warum der Abschnitt endete: clear = vorbei, change = andere Stufe/Richtung, pause = Wasserwechsel,
+    # restart = App lief nicht (Ende = zuletzt gesehen)
+    ended: Mapped[str | None] = mapped_column(String(10), default=None)
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
@@ -612,6 +629,12 @@ def init_db() -> None:
             if not s.scalars(select(WaterChange)).first():
                 for t in demo_water_change_times():
                     s.add(WaterChange(time=t, liters=112.5, percent=25.0, note="Demo"))
+        with session() as s:
+            seed_alarms = not s.scalars(select(AlarmPeriod)).first()
+        if seed_alarms:
+            from .alarm_log import seed_demo
+
+            seed_demo()
         with session() as s:
             if not s.scalars(select(SupplyItem)).first():
                 now = utcnow()

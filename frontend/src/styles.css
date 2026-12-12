@@ -21,6 +21,9 @@
   --band: rgba(53, 208, 192, 0.10);
   --water: #6f95ff;
   --water-band: rgba(111, 149, 255, 0.16);
+  --alarm-band: rgba(255, 122, 112, 0.17);
+  --alarm-band-strong: rgba(255, 122, 112, 0.32);
+  --fault-band: rgba(160, 172, 186, 0.2);
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -38,6 +41,9 @@
   --band: rgba(11, 157, 144, 0.10);
   --water: #2f63d8;
   --water-band: rgba(47, 99, 216, 0.11);
+  --alarm-band: rgba(214, 69, 59, 0.11);
+  --alarm-band-strong: rgba(214, 69, 59, 0.24);
+  --fault-band: rgba(90, 104, 120, 0.15);
   color-scheme: light;
 }
 
