@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import features, i18n, modes, push, watchdog
+from . import alarm_log, features, i18n, modes, push, watchdog
 from .config import get_config
 from .controls import WATERCHANGE, get_controls
 from .failsafe import get_failsafe
@@ -61,6 +61,10 @@ class Alert:
     body: str
     url: str = "/"
     level: int = 1  # höhere Stufe (z. B. Warnung -> Alarm) wird sofort gemeldet
+    # Für die Alarm-Historie (alarm_log): Richtung und Wert bei der Temperatur, tatsächlicher Beginn (epoch s)
+    dir: str | None = None
+    value: float | None = None
+    since: float | None = None
 
 
 @dataclass
@@ -94,6 +98,7 @@ class Notifier:
         self.influx_down_since: float | None = None
         self.temp_level = 0
         self.temp_value: float | None = None
+        self.temp_paused = False  # Temperaturalarm ruht gerade (Wasserwechsel)
         self.on_vacation = False  # Urlaubsmodus: schnellere Alarme, Erinnerungen ruhen
 
     # ------------------------------------------------------------ Lage ermitteln
@@ -112,6 +117,7 @@ class Notifier:
         now = time.time()
         out: dict[str, Alert] = {}
         unknown: set[str] = set()
+        self.temp_paused = bool(temp_alarm_pause(now))
 
         # Temperatur (und InfluxDB-Erreichbarkeit). Ist die InfluxDB weg, kommt der Wert ggf. direkt aus ioBroker.
         reading = await current()
@@ -122,7 +128,7 @@ class Notifier:
             if now - self.influx_down_since > down_after:
                 body = (_("Die Temperatur kommt solange direkt aus ioBroker, Verlauf und Stromdaten fehlen.")
                         if reading.point else _("Temperatur und Stromdaten sind nicht abrufbar."))
-                out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), body)
+                out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), body, since=self.influx_down_since)
         last = reading.point
         if last is None and reading.influx_error is not None:
             unknown |= {"temp", "temp:stale"}
@@ -133,17 +139,18 @@ class Notifier:
             value, age_min = last[1], (now - last[0] / 1000) / 60
             self.temp_value = value
             if age_min > lim.stale_after_min:
-                out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)))
-            if temp_alarm_pause(now):
+                out["temp:stale"] = Alert("temperature", _("Temperaturwert veraltet"), _("Seit {n} Minuten kein neuer Messwert. Sensor oder ioBroker prüfen.", n=int(age_min)), since=last[0] / 1000)
+            if self.temp_paused:
                 # Wasserwechsel: Der Fühler misst Luft. Stufe einfrieren und den Alarm als unbekannt führen, damit ein
                 # schon gemeldeter Alarm stehen bleibt (keine falsche Entwarnung) und kein neuer dazukommt.
                 unknown.add("temp")
             else:
                 self.temp_level = temp_level(value, lim, self.temp_level, ncfg.hysteresis_c)
+                side = "low" if value < (lim.min + lim.max) / 2 else "high"
                 if self.temp_level == 2:
-                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2)
+                    out["temp"] = Alert("temperature", _("Temperatur im Alarmbereich"), _("{v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), level=2, dir=side, value=value)
                 elif self.temp_level == 1:
-                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)))
+                    out["temp"] = Alert("temperature", _("Temperatur knapp außerhalb"), _("{v:.1f} °C liegt knapp außerhalb von {lo:g}–{hi:g} °C.", v=tu(value), lo=round(tu(lim.min), 1), hi=round(tu(lim.max), 1)), dir=side, value=value)
 
         # ioBroker
         if ctl.io_ok or not ctl.updated:
@@ -151,22 +158,25 @@ class Notifier:
         else:
             self.io_down_since = self.io_down_since or now
             if now - self.io_down_since > down_after:
-                out["down:iobroker"] = Alert("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung")
+                out["down:iobroker"] = Alert("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung", since=self.io_down_since)
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
             why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=round(tu(fs["temp"]), 1) if fs["temp"] is not None else "–")
-            out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why))
+            out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why),
+                                    since=fs["since"] / 1000 if fs.get("since") else None)
 
         from .heating import get_heating
 
         hs = get_heating().snapshot()
         if hs and hs["state"] == "no_data" and hs["no_data_since"]:
-            out["heating:no_data"] = Alert("heating", _("Heizungsregelung: keine Messwerte"), _("Kein aktueller Temperaturwert. Der Heizstab bleibt aus, bis wieder Werte kommen. Sensor und InfluxDB prüfen."), level=2)
+            out["heating:no_data"] = Alert("heating", _("Heizungsregelung: keine Messwerte"), _("Kein aktueller Temperaturwert. Der Heizstab bleibt aus, bis wieder Werte kommen. Sensor und InfluxDB prüfen."), level=2,
+                                           since=hs["no_data_since"] / 1000)
         if hs and hs["lock"]:
             lk = hs["lock"]
             after = _(" Neuer Versuch um {t} Uhr.", t=datetime.fromtimestamp(lk["retry_at"] / 1000, ZoneInfo(cfg.app.timezone)).strftime("%H:%M")) if lk["retry_at"] else ""
-            out["heating:runtime"] = Alert("heating", _("Heizstab lief zu lange"), _("Der Heizstab war {n} Minuten am Stück an (Limit {m} Minuten) und wurde abgeschaltet. Sensor und Heizstab prüfen.", n=lk["run_min"], m=lk["limit_min"]) + after, level=2)
+            out["heating:runtime"] = Alert("heating", _("Heizstab lief zu lange"), _("Der Heizstab war {n} Minuten am Stück an (Limit {m} Minuten) und wurde abgeschaltet. Sensor und Heizstab prüfen.", n=lk["run_min"], m=lk["limit_min"]) + after, level=2,
+                                           since=lk["since"] / 1000)
 
         if ctl.wc_active and ctl.wc_changed and now - ctl.wc_changed / 1000 > WC_LONG_S:
             body = _("Der Modus läuft seit über 2 Stunden. Vergessen zu beenden?")
@@ -237,11 +247,12 @@ class Notifier:
                 self.on_vacation = False
         except Exception:  # noqa: BLE001
             log.exception("Urlaubsmodus: Durchlauf fehlgeschlagen")
+        active, unknown = await self.gather()
+        await self.history(active, unknown)
         if not await asyncio.to_thread(push.subscription_count):
             return
         cfg = get_config().notifications
         repeat_h = min(cfg.repeat_hours, cfg.vacation_repeat_hours) if self.on_vacation else cfg.repeat_hours
-        active, unknown = await self.gather()
         # Empfänger mit anderer Sprache: dieselbe Lage noch einmal in ihrer Sprache beschreiben (die Messwerte kommen
         # aus dem Zwischenspeicher, die Zustände ändern sich durch das Wiederholen nicht)
         texts: dict[str, dict[str, Alert]] = {i18n.get_lang(): active}
@@ -284,6 +295,19 @@ class Notifier:
         await self.maintenance_due()
         await self.supplies_low()
         await self.digest()
+
+    async def history(self, active: dict[str, Alert], unknown: set[str]) -> None:
+        """Alarm-Historie fürs Diagramm fortschreiben, unabhängig von Push-Abos und den Schaltern je Push-Art."""
+        now = time.time()
+        pause = None
+        if self.temp_paused:  # laufender Temperaturalarm endet mit dem Start des Wasserwechsels
+            ctl = get_controls()
+            pause = ctl.wc_changed / 1000 if ctl.wc_active and ctl.wc_changed else now
+        seen = {k: alarm_log.Seen(a.level, a.dir, a.value, a.since) for k, a in active.items() if k in alarm_log.KINDS}
+        try:
+            await asyncio.to_thread(alarm_log.record, seen, unknown, now, pause)
+        except Exception:  # noqa: BLE001 - Push-Alarme gehen trotzdem raus
+            log.exception("Alarm-Historie nicht gespeichert")
 
     async def maintenance_due(self) -> None:
         """Wartungsaufgabe überfällig: einmal sofort melden (danach nur noch in der täglichen Übersicht)."""

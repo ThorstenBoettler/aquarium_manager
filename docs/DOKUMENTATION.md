@@ -56,6 +56,8 @@ Die Aquarium-App überwacht und steuert ein Aquarium im Heimnetz. Sie liest Mess
 ### 2.2 Verlauf
 Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählbaren Zeitraum (maximal 366 Tage). Die Auflösung wird automatisch gewählt (Ziel: etwa 360 Punkte, gerundet auf feste Fensterbreiten von 1 Min. bis 1 Tag).
 
+**Alarme im Diagramm** (ab 2.26.0): Knopf „Alarme“ (`localStorage` `aq.alarmMarkers`, Standard an). Jeder Abschnitt aus der Alarm-Historie (siehe 6.12) wird ein Band über die volle Höhe (`markArea`, auf den Bereich der Kurve begrenzt) mit kräftigem Streifen am oberen Rand: Temperatur rot (`--alarm-band` für Stufe 1, `--alarm-band-strong` für Stufe 2), Störungen grau (`--fault-band`). Tooltip mit Name, Zeitraum, tiefstem bzw. höchstem Wert und ggf. „unterbrochen: Wasserwechsel“; Legende zählt Alarme und Störungen (Stufenwechsel zählen nicht neu). Daten: `GET /api/alarms/markers?start&end`. Helfer in `core/alarm-markers.ts`. Nur im Temperaturverlauf.
+
 ### 2.3 Steuerung
 - **Geräte** ein-/ausschalten, optional mit Sicherheitsabfrage beim Ausschalten (`confirm_off`).
 - **Strömungspumpe** stufenlos 0–100 % (begrenzt durch `speed_min`/`speed_max`).
@@ -200,7 +202,7 @@ Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach di
 | `Controls.poll_loop` | sofort | `iobroker.poll_interval_s` (Standard 5 s, mind. 2 s) | Gerätestatus lesen, Statuswechsel erkennen und protokollieren, Preise aktualisieren |
 | `Scheduler.run` | 3 s | `scheduler.interval_s` (Standard 30 s, mind. 5 s) | Szenen beenden bzw. per Zeit auslösen, Soll-/Ist-Abgleich für Gerätezeitpläne und Pumpenplan |
 | `statelog.run` | 25 s | 6 Std. | Lücken im Schaltprotokoll aus dem ioBroker-Log füllen |
-| `Notifier.run` | 20 s | 60 s | Lage prüfen, Push senden, Wartung, tägliche Übersicht |
+| `Notifier.run` | 20 s | 60 s | Lage prüfen, Alarm-Historie schreiben, Push senden, Wartung, tägliche Übersicht |
 | `api_supplies.run` | sofort | 60 s | Feste Gaben aus dem Vorrat abbuchen |
 | `Heating.run` | 5 s | kleinerer Wert aus `heating.interval_s` und (bei aktivem Failsafe) `failsafe.interval_s`, mind. 5 s | Gespeicherte Sperre/Pause laden, Messwert einmal lesen (mit Ersatzquelle), Failsafe prüfen, Heizstab regeln |
 | `backup.run` | 60 s | 60 s | Tägliche automatische Sicherung (siehe 2.10b) |
@@ -298,6 +300,9 @@ auth_sessions      login_failures
 #### `vacations` – Urlaub
 `id`, `start`, `end` (UTC), `note` (200), `user` (40, Name als Text), `user_id` (FK `users`, SET NULL), `created`, `last_report` (lokales Datum des letzten Tagesberichts), `finished` (Ende verarbeitet), `reports` (JSON: Tagesberichte), `alarms` (JSON: während des Urlaubs gesendete Alarme, höchstens 300).
 
+#### `alarm_periods` – Alarm-Historie
+`id`, `key` (40, Schlüssel wie beim Push, z. B. `temp`, `down:iobroker`), `level` (1 knapp/Warnung, 2 Alarm), `dir` (4, `low`/`high` bei der Temperatur), `start`, `end` (UTC; leer = läuft noch), `last_seen` (zuletzt als bestehend oder unbekannt gesehen), `peak` (tiefster bzw. höchster Wert in °C), `ended` (10: `clear`, `change` = andere Stufe/Richtung, `pause` = Wasserwechsel, `restart` = App lief nicht). Indizes auf `start` und `end`. Ein Abschnitt je Alarm und Stufe; geschrieben von `alarm_log.record` (siehe 6.12).
+
 #### `push_subscriptions` – Browser-Abonnements
 `id`, `endpoint` (600, eindeutig), `p256dh` (200), `auth` (100), `user_agent` (200), `created`, `user_id` (FK `users`, leer bei Gästen und Abos von vor 2.0.0). Abonnements, die der Push-Dienst mit 404/410 ablehnt, werden automatisch gelöscht.
 
@@ -338,6 +343,7 @@ Das Schema wird mit **Alembic** gepflegt (`backend/app/migrations`, Revisionen i
 - **`0010` (2.19.0):** Spalte `language` an `users` (Sprache je Benutzer).
 - **`0011` (2.20.0):** Steckbrief, eigene Felder und Preis pro Stück an `stock_groups` (Texte leer, Zahlen leer, `extra` = `[]`).
 - **`0012` (2.21.0):** Intervall-Schaltung: `interval_on` und `interval_every` an `schedule_slots` (leer = durchgehend an, bestehende Zeitpläne bleiben unverändert).
+- **`0013` (2.26.0):** Tabelle `alarm_periods` (Alarm-Historie für die Diagramme), leer; sie füllt sich ab dem Update.
 - `config_overrides` legt die Baseline mit an; Autogenerate ignoriert sie (`include_object` in `env.py`), weil sie nicht über SQLAlchemy läuft.
 
 Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && alembic revision --autogenerate -m "…"` (Datenbank aus `AQUARIUM_CONFIG` bzw. `sqlalchemy.url` in `alembic.ini`), Skript prüfen; Änderungen an bestehenden Tabellen gehören in `op.batch_alter_table`. `alembic check` meldet, ob Modelle und Migrationen auseinanderlaufen. Im Betrieb: `python -m app.migrate status` bzw. `upgrade`.
@@ -560,7 +566,7 @@ Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt 
 - Fehlende KH/GH-Vorwerte ergänzt die API aus der letzten Messung.
 
 ### 6.12 `notifier.py` und `push.py` – Benachrichtigungen
-**Notifier (jede Minute, nur mit mindestens einem Abonnement):** `gather()` ermittelt die aktuellen Meldungen mit Kategorie, Titel, Text und Ziel-Seite:
+**Notifier (jede Minute):** `gather()` ermittelt die aktuellen Meldungen mit Kategorie, Titel, Text und Ziel-Seite:
 
 | Schlüssel | Kategorie | Auslöser |
 |---|---|---|
@@ -580,6 +586,8 @@ Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederh
 **Sprache je Empfänger:** `gather()` läuft zuerst in der Serversprache; haben Empfänger eine andere Sprache (`push.recipient_languages()`), läuft es für jede davon noch einmal unter `i18n.use(lang)` (nur wenn überhaupt eine Kategorie aktiv ist). Die Meldungen werden als Funktionen an `push.send_all` übergeben und dort je Sprache erzeugt; dasselbe gilt für Entwarnung, Wartung, Vorrat, Übersicht und Urlaub. Das Ermitteln ist ohne Nebenwirkung und nutzt die Caches aus 6.2.
 
 **Wasserwechsel-Pause (`temp_alarm_pause`):** Mit `waterchange_temp_pause` (Standard an) ruht `temp`, solange der Wasserwechsel-Modus läuft und danach `waterchange_temp_after_min` Minuten (Standard 30, 0–240). Das Ende ist der ioBroker-Zeitstempel `lc` des Status-Datenpunkts bzw. mit `waterchange.managed` das von der App gemerkte Ende (übersteht beides einen Neustart) bzw. `Controls.wc_last_active`, der letzte Moment, in dem die App den Modus aktiv gesehen hat; ist der Modus unbekannt (ioBroker weg), gilt mindestens eine Schonfrist von 5 Minuten. Während der Pause steht `temp` in `unknown` und die Stufe bleibt eingefroren: ein schon gemeldeter Alarm bleibt stehen, es gibt weder neue Alarme noch eine Entwarnung. `temp:stale`, Sicherheitsabschaltung und Heizungsregelung sind nicht betroffen. `wc:long` erwähnt die Pause, `/api/dashboard` liefert sie als `temperature.alarm_pause` (`{until}` in ms, `null` = solange der Modus läuft) und lässt dann den roten Temperaturhinweis weg.
+
+**Alarm-Historie (`alarm_log.py`, ab 2.26.0):** `Notifier.history()` übergibt nach jedem `gather()` die Lage an `alarm_log.record()`, auch ohne Push-Abo und unabhängig von den Kategorie-Schaltern (Push sendet der Notifier weiterhin nur mit Abonnement). Erfasst werden die Schlüssel aus `alarm_log.KINDS`: `temp` (Art `temp`), `temp:stale` (`sensor`), `down:influx`/`down:iobroker` (`connection`), `failsafe`, `heating:no_data`, `heating:runtime` (`heating`); Wasserwerte, `wc:long`, `feed:long` und `system:*` nicht. Je Alarm und Stufe ein Abschnitt in `alarm_periods`: neuer Alarm → Start (bei Verbindungen `io_down_since`/`influx_down_since`, beim veralteten Messwert dessen Zeitpunkt, bei Failsafe/Heizung deren `since`; nie vor dem Ende des vorigen Abschnitts desselben Schlüssels), andere Stufe oder Richtung → Ende `change` und nahtlos neuer Abschnitt, vorbei → Ende `clear`, in `unknown` → läuft weiter. Bei der Temperatur werden Richtung (`low` unterhalb der Bereichsmitte) und Extremwert (`peak`) mitgeschrieben. Wasserwechsel-Pause: ein offener `temp`-Abschnitt endet mit `pause` beim Start des Modus (`wc_changed`, sonst jetzt), während der Pause entsteht keiner. Lag der letzte Durchlauf länger als 5 Minuten zurück (`GAP_S`: Neustart, Dienst hing), endet ein vorbeigegangener Alarm mit `restart` bei `last_seen`; ein noch bestehender läuft weiter. `alarm_log.periods()` liefert die Abschnitte eines Zeitraums, offene mit `running` bis jetzt (bzw. bis `last_seen`, wenn der Dienst sie länger nicht gesehen hat). Demo: `seed_demo()` rechnet mit `temp_level` über den Demo-Heizstab-Ausfall (`demo_cold_window`, Temperaturknick in `DemoProvider._cold_effect`) und legt eine ioBroker-Störung an (`demo_outage`).
 
 **Hysterese (`temp_level`):** Die Temperaturstufe 0/1/2 wird erst verlassen, wenn der Wert um `hysteresis_c` wieder auf der besseren Seite der jeweiligen Schwelle liegt (z. B. max 27 °C, Hysterese 0,3: Alarm ab 27,0x °C, Ende erst unter 26,7 °C).
 
@@ -640,6 +648,7 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI) unter `/api/docs` und Open
 |---|---|---|
 | GET | `/dashboard` | Temperatur mit Status/Trend/Statistik, 24-h-Verlauf, Warnungen |
 | GET | `/temperature/history?range=6h\|24h\|7d\|30d\|90d` oder `?start=&end=` | Verlauf mit Statistik und Fensterbreite |
+| GET | `/alarms/markers?start=&end=` | Alarm-Abschnitte für das Diagramm: `alarms` mit `key`, `kind` (`temp`/`sensor`/`connection`/`heating`), `level`, `dir`, `start`, `end` (ms; laufende bis jetzt), `running`, `peak` (°C), `ended` |
 
 ### Steuerung und Protokoll
 | Methode | Pfad | Zweck |

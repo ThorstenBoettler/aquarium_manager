@@ -139,11 +139,28 @@ class DemoProvider:
     """Erzeugt einen glaubwürdigen Temperaturverlauf (Tagesgang + Heizzyklen)."""
 
     @staticmethod
-    def _value(t: float, wcs: tuple[tuple[float, float], ...] = ()) -> float:
+    def _value(t: float, wcs: tuple[tuple[float, float], ...] = (), colds: tuple[tuple[float, float], ...] = ()) -> float:
         day = math.sin((t % 86400) / 86400 * 2 * math.pi - 2.2)
         heater = math.sin(t / 1900) * 0.18
         noise = math.sin(t / 97) * 0.03
-        return 25.7 + 0.45 * day + heater + noise + DemoProvider._wc_effect(t, wcs)
+        return 25.7 + 0.45 * day + heater + noise + DemoProvider._wc_effect(t, wcs) + DemoProvider._cold_effect(t, colds)
+
+    @staticmethod
+    def _cold_effect(t: float, colds: tuple[tuple[float, float], ...]) -> float:
+        """Heizstab ausgefallen (Demo-Alarm): das Wasser kühlt ab, nach dem Wiedereinschalten wird es langsam wärmer."""
+        for a, b in colds:
+            if a <= t <= b:
+                return -2.6 * (1 - math.exp(-(t - a) / 2400))
+            if b < t < b + 4 * 3600:
+                return -2.6 * (1 - math.exp(-(b - a) / 2400)) * math.exp(-(t - b) / 1500)
+        return 0.0
+
+    @staticmethod
+    def _cold_windows() -> tuple[tuple[float, float], ...]:
+        from .alarm_log import demo_cold_window
+
+        a, b = demo_cold_window()
+        return ((a.replace(tzinfo=timezone.utc).timestamp(), b.replace(tzinfo=timezone.utc).timestamp()),)
 
     @staticmethod
     def _wc_effect(t: float, wcs: tuple[tuple[float, float], ...]) -> float:
@@ -170,7 +187,7 @@ class DemoProvider:
 
     def last(self) -> Point | None:
         now = time.time() - 40
-        return int(now * 1000), round(self._value(now, self._wc_windows()), 2)
+        return int(now * 1000), round(self._value(now, self._wc_windows(), self._cold_windows()), 2)
 
     def mean(self, start: datetime, stop: datetime) -> float | None:
         pts = self.series(start, stop, 300)
@@ -188,8 +205,9 @@ class DemoProvider:
         t = start.timestamp() - start.timestamp() % every_s
         out: list[Point] = []
         wcs = tuple(w for w in self._wc_windows() if w[1] + 4 * 3600 >= t and w[0] <= end)
+        colds = tuple(w for w in self._cold_windows() if w[1] + 4 * 3600 >= t and w[0] <= end)
         while t <= end:
-            out.append((int(t * 1000), round(self._value(t, wcs), 2)))
+            out.append((int(t * 1000), round(self._value(t, wcs, colds), 2)))
             t += every_s
         return out
 

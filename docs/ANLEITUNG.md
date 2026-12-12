@@ -36,7 +36,7 @@ Computer stehen alle Seiten links.
 | Übersicht | Wassertemperatur, Stromverbrauch, Warnungen, fällige Aufgaben und die wichtigsten Schalter auf einen Blick |
 | Steuerung | Geräte ein- und ausschalten, Pumpe einstellen, Fütterung starten, Szenen (z. B. „Wartung“: mehrere Geräte auf einmal), Urlaub |
 | Wasser | Messwerte eintragen und ansehen, Wasserwechsel eintragen, Wasserwechsel-Modus |
-| Verlauf | Temperatur über Stunden bis Monate |
+| Verlauf | Temperatur über Stunden bis Monate, auf Wunsch mit Tagebuch, Wasserwechseln und Alarmen |
 | Zeitpläne | Wann Licht und andere Geräte von selbst schalten, Pumpenplan |
 | Kosten | Strom- und Wasserkosten |
 | Vorrat | Futter, Dünger, Salz: wie viel noch da ist und wann es nachgekauft werden muss |

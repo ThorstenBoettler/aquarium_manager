@@ -2,6 +2,32 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.26.0]
+
+### Alarme in den Diagrammen
+- **Neuer Knopf „Alarme“** (Glocke) neben „Wasserwechsel“ im Temperaturverlauf. Er blendet die Alarme ein und aus, ist
+  standardmäßig an und wird je Browser gemerkt.
+- **Jeder Alarm erscheint als Band** über die ganze Höhe, von Start bis Ende, mit einem kräftigen Streifen am oberen
+  Rand. Temperatur zu niedrig oder zu hoch ist rot, „knapp außerhalb“ heller, „Alarmbereich“ kräftiger. Störungen sind
+  grau: Temperaturwert veraltet, ioBroker oder InfluxDB nicht erreichbar, Sicherheitsabschaltung, Heizungsregelung
+  ohne Messwerte, Heizstab lief zu lange. Läuft ein Alarm noch, reicht das Band bis jetzt.
+- **Tooltip** z. B. „Temperatur zu niedrig (Alarm) 03:07–05:12, tiefster Wert 22,9 °C“ (in °F, wenn eingestellt),
+  Legende darunter z. B. „1 Alarm · 1 Störung“. Wechselt ein Alarm von „knapp“ in den Alarmbereich, zählt das als
+  ein Alarm mit zwei Abschnitten.
+- **Neue Alarm-Historie:** Die App schreibt Start und Ende jedes Alarms in ihre Datenbank (neue Tabelle, Migration
+  beim Start). Sie prüft dafür jede Minute wie bisher, jetzt aber auch ohne Push-Abo und bei abgeschalteter Push-Art.
+  Es gilt dieselbe Logik wie bei den Push-Nachrichten (Grenzwerte, Hysterese). Verbindungsstörungen beginnen beim
+  tatsächlichen Ausfall, ein veralteter Messwert beim letzten Wert. Nach einem Neustart läuft ein noch bestehender
+  Alarm weiter, sonst endet er dort, wo die App ihn zuletzt gesehen hat.
+- **Wasserwechsel:** Während der Temperaturalarm-Pause entsteht kein neuer Temperaturalarm. Läuft schon einer, endet
+  sein Band mit dem Start des Wasserwechsels (Tooltip „unterbrochen: Wasserwechsel“); ist die Temperatur nach der
+  Pause noch außerhalb, beginnt ein neues Band. Störungen laufen durch.
+- Die Historie beginnt mit diesem Update; frühere Alarme gibt es nicht. Wasserwerte, „Wasserwechsel-Modus noch aktiv“,
+  „Fütterung hängt“ sowie Sicherung und Hintergrundaufgaben erscheinen nicht im Diagramm. Übersicht, Wasserwerte und
+  Strom bleiben unverändert.
+- Neue Abfrage `GET /api/alarms/markers?start=…&end=…` (auch für Betrachter). Die Demo zeigt einen nächtlichen
+  Heizstab-Ausfall vor drei Tagen und eine kurze ioBroker-Störung vor fünf Tagen.
+
 ## [2.25.0]
 
 ### Wasserwechsel in den Diagrammen

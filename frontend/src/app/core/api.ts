@@ -175,6 +175,12 @@ export interface JournalMarker { id: number; t: number; title: string; category:
 export interface WcMarker { id: number; t: number; liters: number | null; percent: number | null; note: string }
 /** Wasserwechsel für Diagramme: Einträge, Zeiträume des Wasserwechsel-Modus [an, aus] in ms, ob es den Modus gibt */
 export interface WcMarkers { changes: WcMarker[]; periods: [number, number][]; mode: boolean }
+/** Alarm-Abschnitt für Diagramme (2.26.0): kind temp = Temperatur, sonst Störung; Zeiten in ms, laufende enden jetzt;
+ *  peak = tiefster (dir low) bzw. höchster Wert in °C; ended = clear | change (Stufe/Richtung) | pause (Wasserwechsel) | restart */
+export interface AlarmMarker {
+  id: number; key: string; kind: 'temp' | 'sensor' | 'connection' | 'heating' | 'other'; level: number; dir: 'low' | 'high' | null;
+  start: number; end: number; running: boolean; peak: number | null; ended: string | null;
+}
 export type StockKind = 'fish' | 'invertebrate' | 'plant' | 'coral' | 'other';
 export type StockEventKind = 'start' | 'add' | 'offspring' | 'remove' | 'loss' | 'count';
 export interface StockGroup {
@@ -393,6 +399,9 @@ export class ApiService {
   }
   waterChangeMarkers(start: number, end: number, periods = true): Observable<WcMarkers> {
     return this.http.get<WcMarkers>('/api/water/markers', { params: { start, end, periods } });
+  }
+  alarmMarkers(start: number, end: number): Observable<{ alarms: AlarmMarker[] }> {
+    return this.http.get<{ alarms: AlarmMarker[] }>('/api/alarms/markers', { params: { start, end } });
   }
   addChange(b: { t: number | null; liters: number | null; percent: number | null; note: string; supplies?: { id: number; amount: number }[] }): Observable<WaterChange> { return this.http.post<WaterChange>('/api/water/changes', b); }
   deleteChange(id: number): Observable<void> { return this.http.delete<void>(`/api/water/changes/${id}`); }
