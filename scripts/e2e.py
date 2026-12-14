@@ -1,6 +1,6 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
-im Temperaturverlauf.
+im Temperaturverlauf, die Einstellungen öffnen eingeklappt.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -140,6 +140,24 @@ def alarm_markers(page: Page, errors: list[str]) -> None:
         errors.append(f"Verlauf: Alarme fehlen im Diagramm ({e})")
 
 
+def settings_collapsed(page: Page, errors: list[str]) -> None:
+    """Einstellungen: alle Bereiche starten eingeklappt, ?bereich=system öffnet nur „System“."""
+    page.goto(BASE + "/einstellungen")
+    page.wait_for_load_state("networkidle")
+    heads = page.locator("section.card > button.head")
+    if not heads.count():
+        errors.append("Einstellungen: keine Bereiche gefunden")
+        return
+    if page.locator('section.card > button.head[aria-expanded="true"]').count():
+        errors.append("Einstellungen: ein Bereich ist beim Öffnen schon aufgeklappt")
+    page.goto(BASE + "/einstellungen?bereich=system")
+    page.wait_for_load_state("networkidle")
+    opened = page.locator('section.card > button.head[aria-expanded="true"]')
+    if opened.count() != 1 or "System" not in opened.first.inner_text():
+        errors.append("Einstellungen: ?bereich=system öffnet nicht „System“")
+    print(f"  Einstellungen: {heads.count()} Bereiche eingeklappt, ?bereich=system öffnet „System“")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -168,6 +186,7 @@ def main() -> int:
                 toggle_device(page, errors)
                 water_change_markers(page, tok, errors)
                 alarm_markers(page, errors)
+                settings_collapsed(page, errors)
             else:
                 mobile_menu(page, errors)
             ctx.close()
@@ -177,7 +196,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Handy-Menü.")
     return 0
 
 

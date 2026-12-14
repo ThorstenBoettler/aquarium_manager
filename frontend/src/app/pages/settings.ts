@@ -819,14 +819,16 @@ export class SettingsPage implements OnInit {
   invalidText(items: { section: string; error: string }[]) { return items.map((i) => `${i.section} (${i.error})`).join('; '); }
 
   ngOnInit() {
-    // Konfiguration nur für Admins; alle anderen sehen Konto, Benachrichtigungen dieses Geräts und ihre Geräte
-    if (!this.session.isAdmin()) { this.open.set('account'); return; }
+    // Alle Bereiche starten eingeklappt. Konfiguration nur für Admins; alle anderen sehen Konto,
+    // Benachrichtigungen dieses Geräts und ihre Geräte
+    if (!this.session.isAdmin()) return;
     this.load();
     this.updates.loadOnce();
     // ?bereich=system|backup öffnet den Bereich (auch, wenn die Seite schon offen ist, z. B. aus dem Update-Hinweis)
     this.route.queryParamMap.subscribe((q) => {
       const wanted = q.get('bereich');
-      this.open.set(wanted === 'system' || wanted === 'backup' ? wanted : this.open() ?? 'general');
+      if (wanted !== 'system' && wanted !== 'backup') return;
+      this.open.set(wanted);
       if (wanted === 'backup') this.loadBackups();
     });
   }

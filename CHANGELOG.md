@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.26.1]
+
+### Behoben
+- **Einstellungen öffnen eingeklappt:** Beim Aufruf der Einstellungen war „Allgemein“ immer aufgeklappt (für
+  Nicht-Admins „Konto“). Jetzt sind alle Bereiche zu, bis man einen antippt. Der Link „So aktualisieren“ im
+  Update-Hinweis öffnet weiterhin direkt „System“.
+
 ## [2.26.0]
 
 ### Alarme in den Diagrammen
