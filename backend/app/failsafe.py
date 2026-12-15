@@ -18,7 +18,7 @@ class Failsafe:
     def __init__(self) -> None:
         self.cfg = get_config().failsafe
         self.tripped = False
-        self.reason: str | None = None  # overtemp | no_data
+        self.reason: str | None = None  # overtemp | no_data | sensor
         self.temp: float | None = None
         self.since: int | None = None
 
@@ -40,14 +40,22 @@ class Failsafe:
             self.since = int(time.time() * 1000)
         self.tripped, self.reason = True, reason
 
-    async def tick(self, last: tuple[int, float] | None | bool = False) -> None:
-        """Ein Durchlauf. `last` = schon gelesener Messwert (ts_ms, °C) bzw. None ohne Wert; ohne Angabe wird gelesen."""
+    async def tick(self, last: tuple[int, float] | None | bool = False, fault: str | None = None) -> None:
+        """Ein Durchlauf. `last` = schon gelesener Messwert (ts_ms, °C) bzw. None ohne Wert; ohne Angabe wird gelesen.
+        `fault` = Ausfall laut Sensorüberwachung: Der Wert gilt dann nicht. Je nach temperature_source.on_fault löst
+        die Abschaltung aus (off) oder nicht (thermostat: der Heizstab regelt selbst); eine schon bestehende
+        Abschaltung bleibt in beiden Fällen bestehen."""
         c = self.cfg
         if last is False:
             reading = await current()
-            last = reading.point
+            last, fault = reading.point, reading.fault
             if reading.influx_error and last is None:
                 log.warning("Failsafe: Temperatur nicht lesbar: %s", reading.influx_error)
+        if fault:
+            if get_config().temperature_source.on_fault == "off":
+                self._trip("sensor")
+            await self._enforce()
+            return
         age_min = (time.time() - last[0] / 1000) / 60 if last else None
         if last:
             self.temp = round(last[1], 1)
@@ -60,7 +68,9 @@ class Failsafe:
         elif self.tripped and last and not no_data and last[1] <= c.release_temp:
             log.info("Sicherheitsabschaltung aufgehoben (%.1f °C)", last[1])
             self.tripped, self.reason, self.since = False, None, None
+        await self._enforce()
 
+    async def _enforce(self) -> None:
         if self.tripped:
             ctl = get_controls()
             dev = self.device

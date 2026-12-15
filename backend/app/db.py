@@ -394,7 +394,8 @@ class AlarmPeriod(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     key: Mapped[str] = mapped_column(String(40))  # Schlüssel wie beim Push, z. B. "temp", "down:iobroker"
     level: Mapped[int] = mapped_column(default=1)  # 1 = knapp außerhalb/Warnung, 2 = Alarm
-    dir: Mapped[str | None] = mapped_column(String(4), default=None)  # Temperatur: "low" bzw. "high"
+    # Temperatur: "low" bzw. "high"; Sensorausfall (2.27.0): Ursache, z. B. "offline", "read", "implausible"
+    dir: Mapped[str | None] = mapped_column(String(12), default=None)
     start: Mapped[datetime] = mapped_column(index=True)
     end: Mapped[datetime | None] = mapped_column(default=None, index=True)
     last_seen: Mapped[datetime]  # zuletzt als bestehend (oder unbekannt) gesehen, für das Ende nach einem Neustart

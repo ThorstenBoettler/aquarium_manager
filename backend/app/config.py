@@ -253,14 +253,45 @@ class DisplayCfg(BaseModel):
 
 
 class TemperatureSourceCfg(BaseModel):
-    """Ersatzquelle für die Temperatur: Liefert die InfluxDB nichts (Ausfall oder veralteter Wert), liest die App den
-    Sensor direkt aus diesem ioBroker-Datenpunkt. Gilt für Heizungsregelung, Sicherheitsabschaltung, Alarme und Übersicht."""
-    fallback_state: str | None = None
+    """Datenpunkt des Temperatursensors und Sensorüberwachung (ab 2.27.0, app/sensor_watch.py).
 
-    @field_validator("fallback_state")
+    `fallback_state`: Liefert die InfluxDB nichts (Ausfall oder veralteter Wert), liest die App die Temperatur direkt
+    aus diesem ioBroker-Datenpunkt. Gilt für Heizungsregelung, Sicherheitsabschaltung, Alarme und Übersicht.
+
+    Sensorüberwachung (jede Prüfung einzeln, leer = aus): `shelly_url` fragt den Fühler direkt am Shelly ab (ab Gen2,
+    RPC Temperature.GetStatus) und liefert dann auch den aktuellen Wert; `online_state` ist der Erreichbarkeits-Datenpunkt
+    des Geräts in ioBroker; `heartbeat_state` ein Datenpunkt, dessen Zeitstempel sich regelmäßig ändert (beim Shelly-Adapter
+    `<Gerät>.uptime`). `on_fault`: Heizstab bei einem Ausfall anlassen und seinem eingebauten Regler/Begrenzer überlassen
+    (thermostat) oder ausschalten (off)."""
+    fallback_state: str | None = None
+    shelly_url: str | None = None
+    shelly_component: int = Field(100, ge=0, le=999)        # Komponente temperature:<id>, Add-on-Fühler ab 100
+    online_state: str | None = None
+    heartbeat_state: str | None = None
+    heartbeat_timeout_min: int = Field(3, ge=1, le=60)      # Lebenszeichen so lange unverändert = Ausfall
+    notify_after_min: int = Field(1, ge=0, le=60)           # Ausfall so lange am Stück, bevor gemeldet wird
+    on_fault: str = Field("thermostat", pattern="^(thermostat|off)$")
+
+    @field_validator("fallback_state", "online_state", "heartbeat_state")
     @classmethod
     def _state(cls, v: str | None) -> str | None:
         return (v or "").strip() or None
+
+    @field_validator("shelly_url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        v = (v or "").strip().rstrip("/")
+        if not v:
+            return None
+        if "://" not in v:
+            v = "http://" + v  # „172.16.1.50“ reicht
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("Adresse muss mit http:// oder https:// beginnen")
+        return v
+
+    def monitored(self) -> bool:
+        """Ist mindestens eine Prüfung der Sensorüberwachung eingerichtet?"""
+        return bool(self.shelly_url or self.online_state or self.heartbeat_state)
 
 
 class HeartbeatCfg(BaseModel):
@@ -392,6 +423,7 @@ class Secrets(BaseModel):
     pin_hash: str = ""
     secret_key: str = ""
     github_token: str = ""  # optional: Lesezugriff für den Update-Hinweis bei privatem Repository
+    shelly_pass: str = ""   # optional: Passwort des Shellys für die Direktabfrage (nur bei eingeschaltetem Shelly-Login)
 
 
 # ---------------------------------------------------------------------------
@@ -529,6 +561,10 @@ def _finish(cfg: Config, data: dict) -> Config:
             cfg.water = WaterCostCfg(price_eur_m3=2.1, sewage_eur_m3=2.8)
         cfg.waterchange = cfg.waterchange or WaterchangeCfg(trigger_id="demo.wc.trigger", active_id="demo.wc.active")
         cfg.feeding = cfg.feeding or FeedingCfg(trigger_id="demo.feed.trigger", active_id="demo.feed.active", remaining_id="demo.feed.remaining")
+        if "temperature_source" not in data:  # Demo: Sensorüberwachung mit simuliertem Shelly (sensor_watch)
+            cfg.temperature_source = TemperatureSourceCfg(
+                fallback_state="demo.temp", shelly_url="http://demo-shelly.local", shelly_component=100,
+                online_state="demo.temp.online", heartbeat_state="demo.temp.uptime")
     return cfg
 
 
@@ -590,4 +626,5 @@ def get_secrets() -> Secrets:
         pin_hash=os.environ.get("AQUARIUM_PIN_HASH", ""),
         secret_key=os.environ.get("AQUARIUM_SECRET_KEY", ""),
         github_token=os.environ.get("AQUARIUM_GITHUB_TOKEN", "").strip(),
+        shelly_pass=os.environ.get("AQUARIUM_SHELLY_PASS", ""),
     )

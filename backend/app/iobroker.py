@@ -14,11 +14,13 @@ from .config import get_config, get_secrets
 log = logging.getLogger("aquarium.iobroker")
 
 State = dict[str, Any]  # {"val": ..., "lc": ms, "ts": ms, "ack": bool}
+DEMO_SENSOR = "demo.temp"  # Datenpunkte des Demo-Temperatursensors (Sensorüberwachung)
 
 
 class Backend(Protocol):
     async def get_many(self, ids: list[str]) -> tuple[dict[str, State | None], bool]: ...
     async def set(self, state_id: str, value: Any, ack: bool = False) -> None: ...
+    async def get_object(self, object_id: str) -> dict | None: ...
 
 
 def _path(state_id: str) -> str:
@@ -54,6 +56,15 @@ class IoBroker:
                 reachable = True
                 out[state_id] = res
         return out, reachable
+
+    async def get_object(self, object_id: str) -> dict | None:
+        """Objekt (Gerät, Kanal, Datenpunkt) mit `type` und `common`; None, wenn es nicht existiert."""
+        r = await self.client.get(f"/v1/object/{quote(object_id, safe='')}")
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        data = r.json()
+        return data if isinstance(data, dict) else None
 
     async def set(self, state_id: str, value: Any, ack: bool = False) -> None:
         """ack=False: Befehl (ein Adapter/Skript führt ihn aus), ack=True: bestätigter Status."""
@@ -94,6 +105,8 @@ class DemoIoBroker:
             self.changed[self.wc.active_id] = now - 7200
         self.values.update({self.feed.trigger_id: False, self.feed.active_id: False, self.feed.remaining_id: 0})
         self.feed_started: float | None = None
+        self.boot = now - 3 * 86400        # Demo-Sensor: „läuft seit“ für uptime
+        self.uptime_ts: float | None = None  # eingefrorenes Lebenszeichen (simulierter Ausfall)
 
     @staticmethod
     def _script(section: str) -> bool:
@@ -120,10 +133,39 @@ class DemoIoBroker:
                 val = demo_price(int(time.time() * 1000))
             elif wc_script and self.wc and i == self.wc.trigger_id:
                 val = self.values.get(self.wc.active_id, False)
+            elif i.startswith(DEMO_SENSOR):
+                out[i] = self._sensor(i)
+                continue
             else:
                 val = self.values.get(i)
             out[i] = {"val": val, "lc": int(self.changed.get(i, time.time()) * 1000), "ack": True}
         return out, True
+
+    def _sensor(self, state_id: str) -> State | None:
+        """Demo-Temperatursensor in ioBroker (wie der Shelly-Adapter): Wert, online, Lebenszeichen (uptime). Ein
+        simulierter Ausfall (sensor_watch.simulate) wirkt sich hier aus wie beim echten Gerät."""
+        from .sensor_watch import demo_sim
+        from .temperature import DemoProvider
+
+        now = time.time()
+        sim = demo_sim(now)
+        if state_id == DEMO_SENSOR + ".online":
+            return {"val": sim != "offline", "lc": int((now - 86400) * 1000), "ts": int((now - 86400) * 1000), "ack": True}
+        if state_id == DEMO_SENSOR + ".uptime":
+            if sim in ("offline", "silent"):  # Adapter fragt nicht mehr ab: Zeitstempel bleibt stehen
+                frozen = self.uptime_ts or now
+                self.uptime_ts = frozen
+                return {"val": int(frozen - self.boot), "lc": int(frozen * 1000), "ts": int(frozen * 1000), "ack": True}
+            t = now - now % 15  # alle 15 s neu abgefragt
+            self.uptime_ts = None
+            return {"val": int(t - self.boot), "lc": int(t * 1000), "ts": int(t * 1000), "ack": True}
+        if state_id == DEMO_SENSOR:
+            v = round(DemoProvider._value(now, DemoProvider._wc_windows(), DemoProvider._cold_windows()), 1)
+            return {"val": v, "lc": int((now - 600) * 1000), "ts": int((now - 600) * 1000), "ack": True}
+        return None
+
+    async def get_object(self, object_id: str) -> dict | None:
+        return None
 
     async def set(self, state_id: str, value: Any, ack: bool = False) -> None:
         if state_id == self.feed.trigger_id and self._script("feeding"):

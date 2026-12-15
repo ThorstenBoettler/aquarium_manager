@@ -34,6 +34,7 @@ def _limits() -> dict[str, float]:
         "notifier": 300,
         "supplies": 300,
         "backup": 300,
+        "sensor": 120,  # Sensorüberwachung, Takt 30 s (läuft auch ohne eingerichtete Überwachung)
     }
 
 

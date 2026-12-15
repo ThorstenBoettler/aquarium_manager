@@ -50,8 +50,57 @@ def temp_alarm_pause(now: float | None = None) -> dict | None:
 
 def task_name(key: str) -> str:
     names = {"polling": _("Gerätestatus"), "scheduler": _("Zeitpläne und Szenen"), "heating": _("Heizungsregelung"),
-             "notifier": _("Benachrichtigungen"), "supplies": _("Vorrat"), "backup": _("Sicherung")}
+             "notifier": _("Benachrichtigungen"), "supplies": _("Vorrat"), "backup": _("Sicherung"),
+             "sensor": _("Sensorüberwachung")}
     return names.get(key, key)
+
+
+def sensor_text(cause: str, value: float | None = None, minutes: int | None = None) -> tuple[str, str]:
+    """Titel und Text eines Sensorausfalls (Push und Übersicht), mit dem, was dem Heizstab passiert ist."""
+    from .sensor_watch import get_watch
+
+    cfg = get_config()
+    watch = get_watch()
+    inst = watch.instance() or "ioBroker"
+    n = minutes if minutes is not None else cfg.temperature_source.heartbeat_timeout_min
+    texts = {
+        "offline": (_("Temperatursensor offline"), _("Der Shelly mit dem Temperaturfühler ist nicht erreichbar.")),
+        "unreachable": (_("App erreicht den Temperatursensor nicht"),
+                        _("ioBroker meldet den Shelly als erreichbar, die App bekommt aber keine Antwort. Bitte das Netzwerk zwischen App und Shelly prüfen.")),
+        "read": (_("Temperaturfühler defekt"), _("Der Shelly kann den Fühler nicht lesen. Bitte Kabel und Steckverbindung prüfen.")),
+        "implausible": (_("Unplausibler Temperaturwert"),
+                        _("{v:.1f} °C ist kein gültiger Messwert. Bitte den Fühler prüfen.", v=tu(value)) if value is not None
+                        else _("Der Fühler liefert keinen gültigen Messwert. Bitte den Fühler prüfen.")),
+        "silent": (_("Keine Lebenszeichen vom Temperatursensor"),
+                   _("Seit {n} Minuten keine Meldung über ioBroker. Bitte die Adapter-Instanz {inst} prüfen.", n=n, inst=inst)),
+    }
+    title, body = texts.get(cause, (_("Temperatursensor ausgefallen"), _("Der Temperatursensor liefert keine gültigen Werte.")))
+    if cfg.heater_key():
+        body += " " + (_("Der Heizstab bleibt an, sein eingebauter Regler übernimmt.") if cfg.temperature_source.on_fault == "thermostat"
+                       else _("Der Heizstab ist aus."))
+    elif cfg.failsafe.enabled and cfg.temperature_source.on_fault == "off":
+        body += " " + _("Der Heizstab ist aus.")
+    names = watch.affected() if cause in ("offline", "silent") else []
+    if names:
+        body += " " + _("Solange lässt sich auch nicht steuern: {list}.", list=", ".join(names))
+    return title, body
+
+
+def link_text(cause: str, minutes: int | None = None) -> tuple[str, str]:
+    """Störung der ioBroker-Strecke, während die Temperatur direkt vom Shelly kommt."""
+    from .sensor_watch import get_watch
+
+    watch = get_watch()
+    inst = watch.instance() or "ioBroker"
+    n = minutes if minutes is not None else get_config().temperature_source.heartbeat_timeout_min
+    rest = _("Die Temperatur kommt weiter direkt vom Shelly, die Regelung läuft. Verlauf und Schalten über diesen Shelly sind gestört.")
+    names = watch.affected()
+    if names:
+        rest += " " + _("Betroffen: {list}.", list=", ".join(names))
+    if cause == "offline":
+        return _("Shelly-Adapter meldet den Sensor offline"), rest + " " + _("Bitte die Adapter-Instanz {inst} prüfen.", inst=inst)
+    return (_("Keine Lebenszeichen vom Shelly-Adapter"),
+            _("Seit {n} Minuten keine Meldung über ioBroker.", n=n) + " " + rest + " " + _("Bitte die Adapter-Instanz {inst} prüfen.", inst=inst))
 
 
 @dataclass
@@ -130,7 +179,25 @@ class Notifier:
                         if reading.point else _("Temperatur und Stromdaten sind nicht abrufbar."))
                 out["down:influx"] = Alert("connection", _("InfluxDB nicht erreichbar"), body, since=self.influx_down_since)
         last = reading.point
-        if last is None and reading.influx_error is not None:
+        from .sensor_watch import get_watch
+
+        watch = get_watch()
+        watch.update(now)
+        ep, link = watch.fault, watch.link
+        if ep and ep.confirmed:
+            title, body = sensor_text(ep.cause, watch.d_value, int((now - ep.since) // 60) if ep.cause == "silent" else None)
+            out["temp:sensor"] = Alert("temperature", title, body, level=2, dir=ep.cause, since=ep.since)
+        elif ep:
+            unknown.add("temp:sensor")  # noch nicht lange genug: weder melden noch entwarnen
+        if link and link.confirmed:
+            title, body = link_text(link.cause)
+            out["temp:link"] = Alert("connection", title, body, dir=link.cause, since=link.since)
+        elif link:
+            unknown.add("temp:link")
+        if reading.fault:
+            # Der Wert gilt nicht: Temperaturalarm einfrieren (keine falsche Entwarnung), kein „veraltet“ zusätzlich
+            unknown |= {"temp", "temp:stale"}
+        elif last is None and reading.influx_error is not None:
             unknown |= {"temp", "temp:stale"}
         elif last is None:
             out["temp:stale"] = Alert("temperature", _("Keine Temperaturwerte"), _("Der Sensor hat seit mindestens 7 Tagen keinen Messwert geliefert. Sensor, ioBroker und Messreihe prüfen."))
@@ -162,7 +229,12 @@ class Notifier:
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
-            why = _("wegen fehlender Temperaturwerte") if fs["reason"] == "no_data" else _("wegen Übertemperatur ({t} °C)", t=round(tu(fs["temp"]), 1) if fs["temp"] is not None else "–")
+            if fs["reason"] == "no_data":
+                why = _("wegen fehlender Temperaturwerte")
+            elif fs["reason"] == "sensor":
+                why = _("wegen eines Sensorausfalls")
+            else:
+                why = _("wegen Übertemperatur ({t} °C)", t=round(tu(fs["temp"]), 1) if fs["temp"] is not None else "–")
             out["failsafe"] = Alert("failsafe", _("Sicherheitsabschaltung"), _("Der Heizstab wurde {why} abgeschaltet und gesperrt.", why=why),
                                     since=fs["since"] / 1000 if fs.get("since") else None)
 
@@ -219,6 +291,13 @@ class Notifier:
         if key == "temp:stale":
             text = _("Der Sensor liefert wieder Messwerte ({v:.1f} °C).", v=tu(v)) if v is not None else _("Der Sensor liefert wieder Messwerte.")
             return (_("Temperaturwerte kommen wieder"), text, "/")
+        if key == "temp:sensor":
+            text = _("Der Sensor liefert wieder gültige Werte ({v:.1f} °C).", v=tu(v)) if v is not None else _("Der Sensor liefert wieder gültige Werte.")
+            if get_config().heater_key():
+                text += " " + _("Die Heizungsregelung läuft wieder.")
+            return (_("Temperatursensor wieder in Ordnung"), text, "/")
+        if key == "temp:link":
+            return (_("Verbindung ioBroker ↔ Shelly wieder in Ordnung"), _("Der Shelly-Adapter meldet sich wieder."), "/")
         if key == "down:influx":
             return (_("InfluxDB wieder erreichbar"), _("Temperatur und Stromdaten sind wieder abrufbar."), "/")
         if key == "down:iobroker":

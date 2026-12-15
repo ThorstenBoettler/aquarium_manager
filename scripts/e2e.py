@@ -1,6 +1,6 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
-im Temperaturverlauf, die Einstellungen öffnen eingeklappt.
+im Temperaturverlauf, die Einstellungen öffnen eingeklappt, ein simulierter Sensorausfall erscheint in der Übersicht.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -119,12 +119,12 @@ def water_change_markers(page: Page, tok: str, errors: list[str]) -> None:
 
 
 def alarm_markers(page: Page, errors: list[str]) -> None:
-    """Temperaturverlauf (7 Tage): Demo-Alarm (Heizstab nachts ausgefallen) und Störung (ioBroker weg) als Band,
-    der Knopf „Alarme“ blendet beides aus und wieder ein."""
+    """Temperaturverlauf (7 Tage): Demo-Alarm (Heizstab nachts ausgefallen) und Störungen (ioBroker weg,
+    Sensorausfall) als Band, der Knopf „Alarme“ blendet alles aus und wieder ein."""
     page.goto(BASE + "/verlauf")
     page.locator(".chips button", has_text="7 Tage").click()
     alarm = page.locator(".legend", has_text="1 Alarm")
-    fault = page.locator(".legend", has_text="1 Störung")
+    fault = page.locator(".legend", has_text="2 Störungen")
     try:
         alarm.wait_for(timeout=10_000)
         fault.wait_for(timeout=10_000)
@@ -138,6 +138,33 @@ def alarm_markers(page: Page, errors: list[str]) -> None:
         print("  Verlauf: Alarm- und Störungsband, Knopf blendet aus und ein")
     except Exception as e:  # noqa: BLE001
         errors.append(f"Verlauf: Alarme fehlen im Diagramm ({e})")
+
+
+def sensor_outage(page: Page, tok: str, errors: list[str]) -> None:
+    """Einstellungen → Temperatur: „Überwachung testen“ meldet den Demo-Shelly, „Fühler defekt“ simuliert einen Ausfall,
+    die Übersicht zeigt ihn in der Temperaturkachel und der Heizungskarte."""
+    # Demo hat keine Heizungsregelung: Heizstab dafür wählen (toggle_device hat ihn von Hand geschaltet → fortsetzen)
+    heating = {**api("/api/settings", token=tok)["sections"]["heating"], "device": "heater"}
+    req = urllib.request.Request(BASE + "/api/settings/heating", data=json.dumps({"value": heating}).encode(), method="PUT",
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {tok}"})
+    urllib.request.urlopen(req, timeout=10).close()
+    api("/api/heating/resume", {}, tok)
+    page.goto(BASE + "/einstellungen")
+    page.locator("section.card > button.head", has_text="Temperatur").click()
+    page.locator("button.link", has_text="Überwachung testen").click()
+    try:
+        page.locator(".res", has_text="direkt vom Shelly").wait_for(timeout=10_000)
+        page.locator("button.link", has_text="Fühler defekt").click()
+        page.locator(".res", has_text="Ausfall simuliert").wait_for(timeout=10_000)
+        page.goto(BASE + "/")
+        page.locator(".tankcard.faulted", has_text="Temperatursensor ausgefallen").wait_for(timeout=10_000)
+        page.locator(".tankcard", has_text="Fühler liefert keinen Wert").wait_for(timeout=5_000)
+        page.locator("app-heating-card .state", has_text="Sensor ausgefallen").wait_for(timeout=5_000)
+        print("  Sensorausfall: Test in den Einstellungen, Simulation, Anzeige in Übersicht und Heizungskarte")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Sensorausfall: Anzeige fehlt ({e})")
+    finally:
+        api("/api/settings/simulate-sensor", {"cause": None}, tok)
 
 
 def settings_collapsed(page: Page, errors: list[str]) -> None:
@@ -187,6 +214,7 @@ def main() -> int:
                 water_change_markers(page, tok, errors)
                 alarm_markers(page, errors)
                 settings_collapsed(page, errors)
+                sensor_outage(page, tok, errors)
             else:
                 mobile_menu(page, errors)
             ctx.close()
@@ -196,7 +224,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Sensorausfall, Handy-Menü.")
     return 0
 
 

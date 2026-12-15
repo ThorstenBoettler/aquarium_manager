@@ -14,6 +14,7 @@ import { TempChart } from '../ui/temp-chart';
 import { HeatingCard } from '../ui/heating-card';
 import { EMPTY, catchError, merge, tap } from 'rxjs';
 import { poll } from '../core/poll';
+import { sensorCauseText } from '../core/sensor';
 
 @Component({
   selector: 'app-dashboard',
@@ -26,7 +27,7 @@ import { poll } from '../core/poll';
     }
     @if (controls.data(); as c) {
       @if (c.failsafe.tripped) {
-        <p class="alert alarm" role="alert">{{ tr('dashboard.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.reason === 'no_data' ? tr('dashboard.wegen_fehlender_temperaturwerte') : tr('dashboard.wegen_uebertemperatur') + fmtT(c.failsafe.temp ?? 0) + ' °C)'), p1: (fmtT(c.failsafe.release))}) }}</p>
+        <p class="alert alarm" role="alert">{{ tr('dashboard.sicherheitsabschaltung_aktiv_der_heizstab', {p0: (c.failsafe.reason === 'no_data' ? tr('dashboard.wegen_fehlender_temperaturwerte') : c.failsafe.reason === 'sensor' ? tr('sensor.fs_reason') : tr('dashboard.wegen_uebertemperatur') + fmtT(c.failsafe.temp ?? 0) + ' °C)'), p1: (fmtT(c.failsafe.release))}) }}</p>
       }
       @if (c.waterchange?.active) {
         <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">{{ tr('dashboard.wasserwechsel_modus_ist_aktiv', {p0: (longWc(c.waterchange?.since ?? null) ? tr('dashboard.seit_ueber_2_stunden') : '.')}) }} <a routerLink="/wasser/wechsel">{{ tr('dashboard.zum_wasserwechsel') }}</a></p>
@@ -46,7 +47,17 @@ import { poll } from '../core/poll';
       <section class="grid" [style.--areas-wide]="areas().wide" [style.--areas-narrow]="areas().narrow">
         @if (d.temperature; as t) {
           <div class="left">
-          <article class="card tankcard">
+          <article class="card tankcard" [class.faulted]="t.sensor?.state === 'fault'">
+            @if (t.sensor?.state === 'fault' && t.sensor; as sn) {
+              <app-tank-gauge [value]="sn.last_valid?.[1] ?? t.value" [min]="t.limits.min" [max]="t.limits.max" [state]="t.status" />
+              <p class="state" data-state="alarm">
+                {{ tr('sensor.tile_fault') }}
+                <span class="muted">{{ sensorCause(sn.cause) }}@if (sn.since) {{{ tr('sensor.tile_since', { t: hm(sn.since) }) }}}</span>
+              </p>
+              <p class="muted small">{{ sn.last_valid ? tr('sensor.tile_last', { v: fmtT(sn.last_valid[1]) + ' ' + uSym(), t: hm(sn.last_valid[0]) }) : tr('sensor.tile_last_unknown') }}</p>
+              @if (sn.recovering) { <p class="muted small">{{ tr('sensor.tile_recovering') }}</p> }
+              @else if (controls.data()?.heating) { <p class="muted small">{{ tr(sn.on_fault === 'off' ? 'sensor.tile_heater_off' : 'sensor.tile_heater_thermostat') }}</p> }
+            } @else {
             <app-tank-gauge [value]="t.value" [min]="t.limits.min" [max]="t.limits.max" [state]="t.status" />
             <p class="state" [attr.data-state]="t.status">
               @switch (t.status) {
@@ -60,6 +71,7 @@ import { poll } from '../core/poll';
               {{ tr('dashboard.gemessen', {p0: (trendText(t.trend, t.trend_delta_per_h)), p1: (ageText(t.age_s))}) }}
             </p>
             @if (t.alarm_pause; as p) { <p class="muted small pause" role="status">{{ pauseText(p.until) }}</p> }
+            }
           </article>
           <app-heating-card />
           <app-power-now />
@@ -156,6 +168,8 @@ import { poll } from '../core/poll';
     .state[data-state='warn'] { color: var(--warn); }
     .state[data-state='alarm'] { color: var(--alarm); }
     .state .muted { font-weight: 400; display: block; margin-top: 2px; }
+    .faulted app-tank-gauge { filter: grayscale(1); opacity: 0.45; }
+    .faulted .small + .small { margin-top: 4px; }
     .small { margin: 0; font-size: 0.9rem; }
     dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
     dt { color: var(--muted); font-size: 0.9rem; }
@@ -219,6 +233,10 @@ export class Dashboard implements OnInit {
     const sign = perHour > 0 ? '+' : '−';
     return tl(trend === 'rising' ? 'dash.rising' : 'dash.falling', { sign, v: fmt(dU(Math.abs(perHour))) });
   }
+
+  sensorCause = sensorCauseText;
+
+  hm(ms: number) { return dtf({ hour: '2-digit', minute: '2-digit' }).format(ms); }
 
   pauseText(until: number | null) {
     if (until === null) return tl('dashboard.alarm_pausiert');

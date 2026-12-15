@@ -22,7 +22,35 @@ export interface TempStatus {
   stats_24h: Stats | null;
   /** Temperaturalarm ruht wegen Wasserwechsel; until = Ende der Nachlaufzeit (null = solange der Modus läuft). */
   alarm_pause?: { until: number | null } | null;
+  /** Herkunft des Werts: influx, iobroker (Ersatzquelle) oder shelly (direkt abgefragt). */
+  source?: string;
+  /** Sensorüberwachung (null = nicht eingerichtet). Bei einem Ausfall ist `value` der letzte gültige Wert. */
+  sensor?: SensorStatus | null;
 }
+export type SensorCause = 'offline' | 'unreachable' | 'read' | 'implausible' | 'silent';
+export interface SensorStatus {
+  state: 'ok' | 'fault' | 'unknown';
+  cause: SensorCause | null;
+  since: number | null;
+  confirmed: boolean;
+  recovering: boolean;
+  link: 'offline' | 'silent' | 'unreachable' | null;
+  link_since: number | null;
+  direct: { value: number | null; at: number | null; error: string | null; fails: number; detail: string | null } | null;
+  online: boolean | null;
+  heartbeat_age_s: number | null;
+  /** [Zeit ms, °C] des letzten gültigen direkten Messwerts */
+  last_valid: [number, number] | null;
+  on_fault: 'thermostat' | 'off';
+  minutes: number | null;
+  heartbeat_timeout_min: number;
+}
+interface SensorCheck { ok: boolean; value?: number | boolean | string | null; age_s?: number | null; error?: string | null }
+export interface SensorTestResult {
+  ok: boolean; hints: string[]; iobroker_error?: string;
+  temp?: SensorCheck; online?: SensorCheck; heartbeat?: SensorCheck; direct?: SensorCheck;
+}
+export interface SensorSuggestion { online_state: string | null; heartbeat_state: string | null; shelly_url: string | null; shelly_component: number | null }
 export interface Dashboard {
   temperature: TempStatus | null;
   history_24h: Point[];
@@ -46,12 +74,14 @@ export interface DeviceInfo {
   /** gerade von Wasserwechsel oder Fütterung gehalten */
   hold?: 'waterchange' | 'feeding' | null;
 }
-export type HeatingState = 'off' | 'unknown' | 'no_data' | 'locked' | 'failsafe' | 'pause' | 'waterchange' | 'feeding' | 'heating' | 'idle';
+export type HeatingState = 'off' | 'unknown' | 'no_data' | 'sensor' | 'locked' | 'failsafe' | 'pause' | 'waterchange' | 'feeding' | 'heating' | 'idle';
 export interface HeatingInfo {
   device: string; name: string; on: boolean | null; state: HeatingState; target: number; hysteresis: number;
   temp: number | null; temp_at: number | null; pause_until: number | null; pause_min: number; pause_scene?: string | null;
   lock: { since: number; run_min: number; limit_min: number; retry_at: number | null } | null;
   on_since: number | null; limit_min: number; extended: boolean; no_data_since: number | null;
+  /** Ursache eines Sensorausfalls (Zustand „sensor“) und was dann mit dem Heizstab geschieht */
+  sensor?: string | null; on_fault?: 'thermostat' | 'off';
 }
 export interface PumpInfo {
   name: string; speed: number | null; min: number; max: number;
@@ -176,9 +206,10 @@ export interface WcMarker { id: number; t: number; liters: number | null; percen
 /** Wasserwechsel für Diagramme: Einträge, Zeiträume des Wasserwechsel-Modus [an, aus] in ms, ob es den Modus gibt */
 export interface WcMarkers { changes: WcMarker[]; periods: [number, number][]; mode: boolean }
 /** Alarm-Abschnitt für Diagramme (2.26.0): kind temp = Temperatur, sonst Störung; Zeiten in ms, laufende enden jetzt;
- *  peak = tiefster (dir low) bzw. höchster Wert in °C; ended = clear | change (Stufe/Richtung) | pause (Wasserwechsel) | restart */
+ *  peak = tiefster (dir low) bzw. höchster Wert in °C; ended = clear | change (Stufe/Richtung) | pause (Wasserwechsel) | restart;
+ *  dir beim Sensorausfall (temp:sensor, temp:link, 2.27.0) = Ursache wie SensorCause */
 export interface AlarmMarker {
-  id: number; key: string; kind: 'temp' | 'sensor' | 'connection' | 'heating' | 'other'; level: number; dir: 'low' | 'high' | null;
+  id: number; key: string; kind: 'temp' | 'sensor' | 'connection' | 'heating' | 'other'; level: number; dir: 'low' | 'high' | SensorCause | null;
   start: number; end: number; running: boolean; peak: number | null; ended: string | null;
 }
 export type StockKind = 'fish' | 'invertebrate' | 'plant' | 'coral' | 'other';
@@ -419,6 +450,11 @@ export class ApiService {
   testState(id: string): Observable<TestResult> { return this.http.post<TestResult>('/api/settings/test-state', { id }); }
   testSeries(measurement: string, bucket: string | null, field: string): Observable<TestResult> {
     return this.http.post<TestResult>('/api/settings/test-series', { measurement, bucket: bucket || null, field: field || 'value' });
+  }
+  testSensor(value: unknown): Observable<SensorTestResult> { return this.http.post<SensorTestResult>('/api/settings/test-sensor', { value }); }
+  suggestSensor(state: string): Observable<SensorSuggestion> { return this.http.post<SensorSuggestion>('/api/settings/suggest-sensor', { state }); }
+  simulateSensor(cause: 'offline' | 'read' | 'silent' | null): Observable<{ ok: boolean; sensor: SensorStatus | null }> {
+    return this.http.post<{ ok: boolean; sensor: SensorStatus | null }>('/api/settings/simulate-sensor', { cause });
   }
   restart(): Observable<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }> {
     return this.http.post<{ ok: boolean; restarting: boolean; note?: string; supervised?: boolean }>('/api/system/restart', {});

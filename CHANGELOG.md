@@ -2,6 +2,42 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.27.0]
+
+### Ausfall des Temperatursensors erkennen
+- **Problem bisher:** Fiel der Temperatursensor aus, schrieb ioBroker (InfluxDB-Adapter mit „nur Änderungen“ und
+  Wiederholung) den letzten Wert einfach weiter. Übersicht, Heizungsregelung und Sicherheitsabschaltung arbeiteten mit
+  einem eingefrorenen Wert, und es kam keine Meldung.
+- **Fühler direkt am Shelly abfragen:** Die App fragt den Fühler alle 30 Sekunden selbst am Shelly ab (ab Gen2,
+  `Temperature.GetStatus`). Dieser Wert steuert jetzt Heizungsregelung, Sicherheitsabschaltung, Alarme und Übersicht;
+  die InfluxDB liefert nur noch Verlauf und Statistik. Ein Shelly-Passwort kommt bei Bedarf als
+  `AQUARIUM_SHELLY_PASS` in die `aquarium.env`.
+- **Erkannte Ausfälle:** Fühler liefert keinen Wert (Kabel ab, defekt), unplausibler Wert (außerhalb 5–40 °C) oder
+  Shelly zweimal hintereinander nicht erreichbar (offline; „App erreicht den Shelly nicht“, wenn ioBroker ihn noch
+  sieht). Dazu prüft die App den Online-Datenpunkt und das Lebenszeichen in ioBroker (beim Shelly-Adapter `uptime`,
+  Ausfall nach Standard 3 Minuten ohne Änderung). Solange der Shelly direkt einen gültigen Wert liefert, melden diese
+  beiden nur „Verbindung zum Sensor gestört“, die Regelung läuft weiter. Ohne Direktabfrage gelten sie als Ausfall.
+- **Reaktion:** Die Regelung reagiert sofort. Einstellbar ist, ob der Heizstab dann **an bleibt und sein eingebauter
+  Regler übernimmt** (Standard, das Laufzeitlimit ruht solange) oder ausgeschaltet wird. Die Sicherheitsabschaltung
+  löst wegen eines Ausfalls nur bei „ausschalten“ aus; Übertemperatur löst sie weiter aus. Von Hand geschaltet,
+  Wasserwechsel und Fütterung haben Vorrang.
+- **Meldung:** Push-Nachricht mit Ursache, z. B. „Temperaturfühler defekt“, wenn der Ausfall länger als eingestellt
+  besteht (Standard 1 Minute), mit Entwarnung, sobald wieder 2 Minuten lang gültige Werte kommen. Bei offline oder
+  ohne Lebenszeichen nennt sie auch die Geräte, die am selben Shelly hängen. Während eines Ausfalls kommen keine
+  zusätzlichen Meldungen „Messwert veraltet“ oder „Temperatur zu niedrig“ mit dem eingefrorenen Wert.
+- **Anzeige:** Die Temperaturkachel der Übersicht zeigt „Temperatursensor ausgefallen“ mit Ursache und Beginn, den
+  letzten gültigen Wert ausgegraut. Die Heizungskarte zeigt „Sensor ausgefallen“. Im Temperaturverlauf erscheint der
+  Ausfall als graues Störungsband (Tooltip z. B. „Sensorausfall: Shelly offline“).
+- **Einstellungen → Temperatur & Heizstab-Schutz:** „Ersatzquelle ioBroker“ heißt jetzt „Temperatursensor und
+  Ausfallerkennung“. Neu: Shelly-Adresse und Komponente, Online- und Lebenszeichen-Datenpunkt, Fristen und Verhalten
+  bei Sensorausfall. „Vorschläge übernehmen“ füllt die Felder aus dem Temperatur-Datenpunkt (Shelly-Adresse aus
+  `hostname`, `online`, `uptime`), „Überwachung testen“ zeigt z. B. „24,9 °C direkt vom Shelly · ioBroker 24,9 °C ·
+  online · Lebenszeichen vor 9 s“. Ein Hinweis warnt, wenn statt des Fühlers die Innentemperatur des Shelly
+  eingetragen ist. Alle Felder leer = keine Überwachung, alles gilt ohne Neustart.
+- **Demo:** Die Demo hat einen simulierten Shelly, einen Sensorausfall vor zwei Tagen im Verlauf und in den
+  Einstellungen Knöpfe „Shelly offline“, „Fühler defekt“ und „Lebenszeichen bleibt aus“.
+- Kleine Migration beim Start: Die Alarm-Historie speichert jetzt auch die Ausfallursache.
+
 ## [2.26.1]
 
 ### Behoben

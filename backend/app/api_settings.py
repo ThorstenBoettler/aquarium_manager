@@ -217,6 +217,97 @@ async def test_series(body: SeriesTest):
     return {"ok": True, "value": round(res[0], 3), "age_min": int((time.time() * 1000 - res[1]) / 60000)}
 
 
+class SensorTest(BaseModel):
+    value: dict  # Abschnitt temperature_source, wie er gerade im Formular steht (noch nicht gespeichert)
+
+
+@router.post("/settings/test-sensor")
+async def test_sensor(body: SensorTest):
+    """Sensorüberwachung prüfen: liest Temperatur, Online und Lebenszeichen einmal aus ioBroker und fragt den Shelly
+    direkt. Für jede eingestellte Prüfung ein Ergebnis mit `ok`, dazu Hinweise."""
+    from . import sensor_watch
+    from .config import TemperatureSourceCfg
+
+    try:
+        c = TemperatureSourceCfg.model_validate(body.value)
+    except ValidationError as e:
+        raise HTTPException(422, _errors(e)) from e
+    out: dict = {"ok": True, "hints": []}
+    ids = {k: v for k, v in (("temp", c.fallback_state), ("online", c.online_state), ("heartbeat", c.heartbeat_state)) if v}
+    states: dict = {}
+    if ids:
+        try:
+            states, reachable = await get_controls().io.get_many(list(ids.values()))
+        except Exception:  # noqa: BLE001
+            reachable = False
+        if not reachable:
+            out["iobroker_error"] = _("ioBroker nicht erreichbar")
+    now_ms = time.time() * 1000
+    for name, sid in ids.items():
+        st = states.get(sid)
+        if not st:
+            out[name] = {"ok": False, "error": _("Datenpunkt nicht gefunden")}
+            continue
+        ts = st.get("ts") or st.get("lc")
+        age = int(max(0, now_ms - ts) / 1000) if isinstance(ts, (int, float)) and ts > 0 else None
+        if name == "online":
+            on = sensor_watch._bool(st.get("val"))
+            out[name] = {"ok": on is True, "value": on, "error": None if on else _("Gerät meldet „offline“") if on is False else _("Kein Ja/Nein-Wert")}
+        elif name == "heartbeat":
+            fresh = age is not None and age <= 60
+            out[name] = {"ok": age is not None and age <= c.heartbeat_timeout_min * 60, "age_s": age, "value": st.get("val")}
+            if not fresh:
+                out["hints"].append(_("Das Lebenszeichen ist älter als eine Minute. Ändert sich sein Zeitstempel regelmäßig? Beim Shelly-Adapter das Abfrageintervall der Instanz prüfen (nicht 0)."))
+        else:
+            v = sensor_watch._number(st.get("val"))
+            out[name] = {"ok": v is not None and sensor_watch.plausible(v), "value": v, "age_s": age}
+    if c.shelly_url:
+        try:
+            error, value = sensor_watch.judge(await sensor_watch.fetch(c))
+            out["direct"] = {"ok": error is None, "value": value,
+                             "error": None if error is None else _("Fühler nicht lesbar") if error == "read" else _("Unplausibler Wert")}
+        except Exception as e:  # noqa: BLE001
+            out["direct"] = {"ok": False, "value": None, "error": _("Shelly nicht erreichbar ({e})", e=f"{type(e).__name__}: {e}"[:160])}
+    out["ok"] = all(r.get("ok") for k, r in out.items() if isinstance(r, dict))
+    return out
+
+
+class SensorSuggest(BaseModel):
+    state: str
+
+
+@router.post("/settings/suggest-sensor")
+async def suggest_sensor(body: SensorSuggest):
+    """Vorschläge für Online-Datenpunkt, Lebenszeichen und Shelly-Adresse aus dem Temperatur-Datenpunkt."""
+    from .sensor_watch import suggest
+
+    if not body.state.strip():
+        raise HTTPException(422, _("Erst den Datenpunkt des Temperatursensors eintragen."))
+    return await suggest(body.state)
+
+
+class SensorSimulation(BaseModel):
+    cause: str | None = None  # offline | read | silent; None = beenden
+
+
+@router.post("/settings/simulate-sensor")
+async def simulate_sensor(body: SensorSimulation):
+    """Nur im Demo-Modus: Ausfall des Temperatursensors für 5 Minuten simulieren (oder beenden)."""
+    from . import sensor_watch
+    from .heating import get_heating
+
+    if not get_config().app.demo:
+        raise HTTPException(404, _("Nur im Demo-Modus"))
+    if body.cause not in (None, "offline", "read", "silent"):
+        raise HTTPException(422, _("Unbekannte Ursache"))
+    sensor_watch.simulate(body.cause)
+    if body.cause != "offline":
+        await sensor_watch.get_watch().poll()  # Demo-Shelly sofort neu fragen (Fühler defekt bzw. wieder da)
+    await get_controls().refresh()
+    await get_heating().tick()
+    return {"ok": True, "sensor": sensor_watch.get_watch().snapshot()}
+
+
 def _schedule_exit() -> None:
     asyncio.get_running_loop().call_later(0.7, os.kill, os.getpid(), signal.SIGTERM)
 

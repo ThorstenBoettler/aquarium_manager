@@ -91,7 +91,17 @@ Unter Einstellungen > Allgemein lässt sich zwischen °C und °F wählen. Anzeig
 ### Heizstab nach Temperatur regeln (optional)
 Unter Einstellungen > Temperatur & Heizstab-Schutz > Heizungsregelung ein Gerät als Heizstab wählen. Die App schaltet es dann nach der Solltemperatur unter Grenzwerte (dieselbe wie die Linie im Diagramm) mit Schaltabstand (z. B. 25,5 ± 0,2 °C), mit Mindestlaufzeit und Mindestpause; das Gerät ist von Zeitplänen ausgenommen. Fehlen Messwerte, bleibt der Heizstab aus; läuft er zu lange am Stück (Standard 2 Std., nach einem Wasserwechsel 12 Std. lang bis 8 Std.), wird er abgeschaltet und gesperrt. Beides meldet ein Push-Alarm. Von Hand schalten pausiert die Regelung 30 Minuten, während des Wasserwechsel-Modus greift sie nicht ein. Die Sicherheitsabschaltung unten gilt dann automatisch diesem Gerät. Den Thermostat am Heizstab selbst etwas über Soll stehen lassen, als zweite Absicherung. Sperre und Pause überstehen einen Neustart der App.
 
-**Ersatzquelle für die Temperatur:** Unter Temperatur & Heizstab-Schutz → Ersatzquelle ioBroker den Datenpunkt des Temperatursensors eintragen. Liefert die InfluxDB keinen aktuellen Wert (Ausfall oder älter als 5 Minuten), liest die App die Temperatur direkt dort. Heizungsregelung, Sicherheitsabschaltung, Temperaturalarme und die Übersicht arbeiten dann weiter, nur Verlauf und Statistik fehlen solange.
+**Ersatzquelle für die Temperatur:** Unter Temperatur & Heizstab-Schutz → Temperatursensor und Ausfallerkennung den Datenpunkt des Temperatursensors eintragen. Liefert die InfluxDB keinen aktuellen Wert (Ausfall oder älter als 5 Minuten), liest die App die Temperatur direkt dort. Heizungsregelung, Sicherheitsabschaltung, Temperaturalarme und die Übersicht arbeiten dann weiter, nur Verlauf und Statistik fehlen solange.
+
+### Ausfall des Temperatursensors erkennen (optional, ab 2.27.0)
+Schreibt der InfluxDB-Adapter in ioBroker nur Änderungen und wiederholt den letzten Wert regelmäßig, bleibt ein ausgefallener Sensor sonst unbemerkt: Die Kurve wird flach, Regelung und Alarme arbeiten mit dem alten Wert. Einrichten unter Einstellungen > Temperatur & Heizstab-Schutz > Temperatursensor und Ausfallerkennung:
+
+1. Datenpunkt des Fühlers eintragen. Beim Shelly mit Sensor-Add-on ist das `…#1.Ext.temperature100C`, **nicht** `…Light0.temperatureC` (Innentemperatur des Shelly; die App warnt davor).
+2. „Vorschläge übernehmen“ füllt Shelly-Adresse (aus `hostname`), Komponente (100 = erster Fühler), Online-Datenpunkt (`…#1.online`) und Lebenszeichen (`…#1.uptime`).
+3. „Überwachung testen“ zeigt, was ankommt, z. B. „✓ 24,9 °C direkt vom Shelly · ioBroker 24,9 °C · online · Lebenszeichen vor 9 s“. Kommt ein Hinweis zum Lebenszeichen, das Abfrageintervall der Shelly-Instanz prüfen (nicht 0).
+4. Speichern. Gilt sofort, ohne Neustart.
+
+Die App fragt den Fühler dann alle 30 Sekunden direkt am Shelly ab (ab Gen2) und nimmt diesen Wert für Regelung, Sicherheitsabschaltung, Alarme und Übersicht; die InfluxDB liefert nur noch den Verlauf. Ist am Shelly ein Passwort gesetzt, kommt es als `AQUARIUM_SHELLY_PASS` in die `aquarium.env`. Als Ausfall gelten: Fühler liefert keinen Wert, Wert außerhalb 5–40 °C, Shelly zweimal nicht erreichbar, und ohne Direktabfrage auch „offline“ oder ein ausbleibendes Lebenszeichen (Standard 3 Minuten). Mit Direktabfrage melden die beiden Letzteren nur eine Störung der Verbindung zu ioBroker. **Bei Sensorausfall** bleibt der Heizstab standardmäßig an und sein eingebauter Regler übernimmt (den Regler am Heizstab deshalb knapp über Soll stellen), alternativ wird er ausgeschaltet. Push nach „Melden nach“ (Standard 1 Minute), Entwarnung nach 2 Minuten mit gültigen Werten. Im Demo-Modus lässt sich ein Ausfall mit den Knöpfen darunter simulieren.
 
 ### Failsafe für den Heizstab (optional, standardmäßig aus)
 Ist `failsafe.enabled: true`, schaltet die App den Heizstab ab `max_temp` aus und sperrt ihn (auch gegen Zeitpläne und Schalten von außen), bis die Temperatur unter `release_temp` fällt; optional auch bei fehlenden Messwerten (`off_if_no_data_min`). **Das ersetzt keinen Schutz in Hardware** (Thermostat, Shelly-Schutzfunktion, ioBroker-Skript); es läuft nur, solange App, InfluxDB und ioBroker laufen. Einmal gezielt testen, indem `max_temp` knapp unter die aktuelle Temperatur gesetzt wird.
@@ -246,7 +256,8 @@ Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`). Was bei ein
 |---|---|
 | „InfluxDB nicht erreichbar“ | URL, Token oder Netzwerk prüfen |
 | „Keine Temperaturdaten gefunden“ | Bucket, Measurement, Field oder Tags der Temperatur stimmen nicht |
-| „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr |
+| „Messwert ist X Minuten alt“ | Sensor oder ioBroker-Logging liefert nichts mehr. Ändert sich die Temperatur nur selten, kann auch das Logging „nur Änderungen“ ohne Wiederholung die Ursache sein; zuverlässiger ist die Ausfallerkennung (siehe oben) |
+| „Temperatursensor ausgefallen“ (Übersicht) | Fühler, Shelly oder Verbindung; Ursache steht dabei, siehe [Was tun bei welchem Alarm](ALARME.md) |
 | „ioBroker ist nicht erreichbar“ | URL/Port, Adapter läuft, Zugangsdaten. Solange gelten alle Gerätezustände als unbekannt |
 | „InfluxDB liefert keine aktuellen Werte. Die Temperatur kommt solange direkt aus ioBroker …“ | InfluxDB weg oder das Logging des Sensors steht; die Ersatzquelle springt ein |
 | Push „Hintergrundaufgabe hängt“ | Ein Takt der App läuft nicht mehr (Einstellungen → System zeigt welcher). App neu starten, Log prüfen |
