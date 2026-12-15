@@ -80,6 +80,11 @@ class Controls:
         for kind in KINDS:
             if (pid := get_prices().source_id(kind)):
                 ids["price:" + kind] = pid
+        ts = self.cfg.temperature_source  # Sensorüberwachung: Online, Lebenszeichen, Wert (sensor_watch)
+        if ts.monitored():
+            for name, sid in (("online", ts.online_state), ("heartbeat", ts.heartbeat_state), ("temp", ts.fallback_state)):
+                if sid:
+                    ids["sensor:" + name] = sid
         return ids
 
     async def refresh(self) -> None:
@@ -90,11 +95,16 @@ class Controls:
             states, reachable = await self.io.get_many(list(ids.values()))
             self.io_ok = reachable
             self.updated = time.time()
+            from .sensor_watch import get_watch
+
             if not reachable:
+                get_watch().note_unreachable()
                 self._mark_unknown()
                 mode_runner.apply_offline(self)  # steuert die App Fütterung/Wasserwechsel, gilt ihr Zustand weiter
                 return
             get = lambda name: states.get(ids.get(name, ""))  # noqa: E731
+            if self.cfg.temperature_source.monitored():
+                get_watch().note_states(get("sensor:online"), get("sensor:heartbeat"), get("sensor:temp"))
 
             known: dict[str, bool] = {}
             for key in self.cfg.devices:
@@ -222,6 +232,8 @@ class Controls:
         from .failsafe import get_failsafe
 
         if on and source != "failsafe" and get_failsafe().blocks(key):
+            if get_failsafe().reason == "sensor":
+                raise Blocked(_("Gesperrt durch die Sicherheitsabschaltung (Sensorausfall). Der Heizstab ist wieder freigegeben, sobald der Temperatursensor wieder Werte liefert."))
             raise Blocked(_("Gesperrt durch die Sicherheitsabschaltung (Übertemperatur). Erst wenn die Temperatur wieder im sicheren Bereich ist, kann der Heizstab eingeschaltet werden."))
         self._actions[key] = (time.time(), source, on, user, scene)
         await self.io.set(dev.switch_id, on)

@@ -21,7 +21,8 @@ log = logging.getLogger("aquarium.alarm_log")
 # Welche Push-Alarme ins Diagramm kommen, und als was: temp = Temperatur (rot), sonst Störung (grau).
 # Nicht dabei: Wasserwerte (gelten über Wochen), Wasserwechsel-Modus zu lange und Fütterung hängt (Modus-Hinweise),
 # Sicherung und Hintergrundaufgaben (betreffen nur die App selbst).
-KINDS = {"temp": "temp", "temp:stale": "sensor", "down:influx": "connection", "down:iobroker": "connection",
+KINDS = {"temp": "temp", "temp:stale": "sensor", "temp:sensor": "sensor", "temp:link": "connection",
+         "down:influx": "connection", "down:iobroker": "connection",
          "failsafe": "heating", "heating:no_data": "heating", "heating:runtime": "heating"}
 GAP_S = 5 * 60   # so lange kein Durchlauf (App aus, Dienst hing): Ende eines vorbeigegangenen Alarms = zuletzt gesehen
 MAX_ROWS = 2000  # je Abfrage
@@ -133,6 +134,12 @@ def demo_outage(now: datetime | None = None) -> tuple[datetime, datetime]:
     return day + timedelta(hours=14, minutes=5), day + timedelta(hours=14, minutes=32)
 
 
+def demo_sensor_outage(now: datetime | None = None) -> tuple[datetime, datetime]:
+    """Demo: Temperatursensor (Shelly) vor zwei Tagen vormittags 25 Minuten offline (UTC ohne Zeitzone)."""
+    day = (now or utcnow()).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=2)
+    return day + timedelta(hours=10, minutes=15), day + timedelta(hours=10, minutes=40)
+
+
 def seed_demo(now: datetime | None = None) -> None:
     """Demo: Alarm-Historie passend zum Demo-Temperaturverlauf, berechnet mit derselben Logik wie im Betrieb."""
     from .notifier import temp_level
@@ -162,6 +169,8 @@ def seed_demo(now: datetime | None = None) -> None:
         cur.end, cur.ended = cur.last_seen, "clear"
     o1, o2 = demo_outage(now)
     rows.append(AlarmPeriod(key="down:iobroker", level=1, start=o1, end=o2, last_seen=o2, ended="clear"))
+    s1, s2 = demo_sensor_outage(now)
+    rows.append(AlarmPeriod(key="temp:sensor", level=2, dir="offline", start=s1, end=s2, last_seen=s2, ended="clear"))
     for r in rows:
         r.peak = round(r.peak, 2) if r.peak is not None else None
     with session() as s:

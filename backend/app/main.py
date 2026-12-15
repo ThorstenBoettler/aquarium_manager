@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from . import api_alarms, api_control, api_costs, api_export, api_heating, api_journal, api_stock, api_users, api_maintenance, api_supplies, api_power, api_pump, api_push, api_scenes, api_schedules, api_settings, api_vacation, api_water, auth, units
 from .db import get_setting, init_db, set_setting
 from .heating import get_heating
+from .sensor_watch import get_watch
 from .notifier import get_notifier, temp_alarm_pause
 from .schedules import get_scheduler
 from .controls import get_controls
@@ -55,6 +56,7 @@ async def lifespan(_: FastAPI):
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run()),
              asyncio.create_task(api_supplies.run()),
              asyncio.create_task(get_heating().run()),  # Heizungsregelung und Sicherheitsabschaltung
+             asyncio.create_task(get_watch().run()),    # Sensorüberwachung (Direktabfrage am Shelly)
              asyncio.create_task(backup.run()),         # tägliche Sicherung
              asyncio.create_task(water.import_loop()),  # Wasserwerte einmalig aus der InfluxDB übernehmen
              asyncio.create_task(watchdog.run())]       # Lebenszeichen nach außen
@@ -185,9 +187,22 @@ def _dashboard(reading: Reading) -> dict:
     history: list = []
     influx_ok = reading.influx_error is None
     last = reading.point
+    sensor = get_watch().snapshot()  # Sensorüberwachung (None = nicht eingerichtet)
+    if sensor and sensor["state"] == "fault":
+        from .notifier import sensor_text
+
+        title, body = sensor_text(sensor["cause"], sensor["direct"]["value"] if sensor["direct"] else None, sensor["minutes"])
+        alerts.append({"level": "alarm", "text": f"{title}: {body}"})
+    elif sensor and sensor["link"]:
+        from .notifier import link_text
+
+        title, body = link_text(sensor["link"])
+        alerts.append({"level": "warn", "text": f"{title}: {body}"})
 
     if last is None:
-        if influx_ok:
+        if reading.fault:
+            pass  # Hinweis zum Sensorausfall steht schon da
+        elif influx_ok:
             alerts.append({"level": "alarm", "text": _("Keine Temperaturdaten gefunden. Bucket, Measurement und Field in der config.yaml prüfen.")})
         else:
             log.error("Temperaturabfrage fehlgeschlagen: %s", reading.influx_error)
@@ -195,7 +210,7 @@ def _dashboard(reading: Reading) -> dict:
     else:
         ts_ms, value = last
         age_s = max(0, int(now.timestamp() - ts_ms / 1000))
-        stale = age_s > lim.stale_after_min * 60
+        stale = age_s > lim.stale_after_min * 60 and not reading.fault  # Ausfall: eigener Hinweis
         status = _status(value)
         delta, stats = 0.0, None
         if influx_ok:
@@ -219,6 +234,8 @@ def _dashboard(reading: Reading) -> dict:
             "stats_24h": stats,
             "source": reading.source,
             "alarm_pause": pause,
+            # Sensorüberwachung; bei einem Ausfall ist `value` der letzte gültige Wert
+            "sensor": sensor,
         }
 
         if reading.source == "iobroker":
@@ -227,8 +244,8 @@ def _dashboard(reading: Reading) -> dict:
             alerts.append({"level": "alarm", "text": _("InfluxDB nicht erreichbar. URL, Token und Netzwerk prüfen.")})
         if stale:
             alerts.append({"level": "warn", "text": _("Der letzte Messwert ist {n} Minuten alt. Sensor oder ioBroker prüfen.", n=age_s // 60)})
-        if pause:
-            pass  # der Wert ist die Lufttemperatur: kein roter Hinweis, die Übersicht zeigt „Alarm pausiert“
+        if pause or reading.fault:
+            pass  # Lufttemperatur bzw. ungültiger Wert: kein Temperaturhinweis (die Übersicht zeigt „Alarm pausiert“)
         elif status == "alarm":
             alerts.append({"level": "alarm", "text": _("Temperatur {v:.1f} °C liegt deutlich außerhalb von {lo:g}–{hi:g} °C.", v=units.t(value), lo=round(units.t(lim.min), 1), hi=round(units.t(lim.max), 1))})
         elif status == "warn":

@@ -3,6 +3,8 @@
 Regel (Zweipunktregler mit Schaltabstand): unter Soll − Abstand an, über Soll + Abstand aus, dazwischen bleibt der
 Zustand. Mindestlaufzeit und Mindestpause schonen das Relais. Sicherheit geht immer vor:
 - kein frischer Messwert (Sensor oder InfluxDB weg): Heizstab aus, Alarm, Regelung wartet auf neue Werte;
+- Ausfall laut Sensorüberwachung (sensor_watch.py, ab 2.27.0): je nach temperature_source.on_fault Heizstab an und
+  seinem eingebauten Regler/Begrenzer überlassen (Laufzeitlimit ruht) oder aus;
 - Heizstab länger als erlaubt am Stück an: aus, Alarm und Sperre (nach einem Wasserwechsel gilt ein höheres Limit);
 - die Sicherheitsabschaltung bei Übertemperatur (failsafe.py) läuft im selben Takt mit.
 Manuelles Schalten (App oder von außen) pausiert die Regelung für eine einstellbare Zeit. Solange der
@@ -39,7 +41,7 @@ def last_waterchange() -> float | None:
 
 class Heating:
     def __init__(self) -> None:
-        self.state = "off"          # off | unknown | no_data | locked | failsafe | pause | waterchange | feeding | heating | idle
+        self.state = "off"          # off | unknown | no_data | sensor | locked | failsafe | pause | waterchange | feeding | heating | idle
         self.temp: float | None = None
         self.temp_at: int | None = None   # ms
         self.no_data_since: float | None = None
@@ -51,7 +53,9 @@ class Heating:
         self.on_since: float | None = None
         self._seen: tuple[str, bool] | None = None
         self._wc_db: tuple[float, float | None] = (0.0, None)  # (abgefragt um, Zeitpunkt)
-        self.source = "influx"            # Herkunft des Messwerts: influx | iobroker (Ersatzquelle)
+        self.source = "influx"            # Herkunft des Messwerts: influx | iobroker (Ersatzquelle) | shelly (direkt)
+        self.fault: str | None = None     # Sensorausfall (Ursache), solange er besteht
+        self.runtime_from: float | None = None  # Laufzeit erst ab hier zählen (Ende eines Sensorausfalls)
         self._saved: dict | None = None   # zuletzt gespeicherte Sperre/Pause
 
     # ------------------------------------------------------------------ Sperre und Pause überstehen einen Neustart
@@ -148,12 +152,15 @@ class Heating:
             log.warning("Heizungsregelung konnte den Heizstab nicht schalten: %s", e)
 
     # ------------------------------------------------------------------ Regelung
-    async def regulate(self, last: tuple[int, float] | None, now: float | None = None) -> None:
+    async def regulate(self, last: tuple[int, float] | None, now: float | None = None, fault: str | None = None) -> None:
         now = now or time.time()
         cfg = get_config()
         hc = cfg.heating
         target = cfg.temperature_limits.target
         key = cfg.heater_key()
+        if self.fault and not fault:
+            self.runtime_from = now  # Während des Ausfalls lief der Heizstab ggf. dauerhaft: Laufzeit neu zählen
+        self.fault = fault
         if last:
             self.temp, self.temp_at = round(last[1], 2), last[0]
         if not key or target is None:
@@ -166,6 +173,12 @@ class Heating:
             self.state = "unknown"  # ioBroker nicht erreichbar: nichts schalten
             return
         since = self._since(key, on, now)
+        since_run = max(since, self.runtime_from or 0.0)  # für das Laufzeitlimit
+
+        # 0. Sensor ausgefallen (Sensorüberwachung): der Wert gilt nicht
+        if fault:
+            await self._sensor_fault(key, on, now, cfg.temperature_source.on_fault)
+            return
 
         # 1. Kein frischer Messwert: aus und warten
         fresh = last is not None and (now - last[0] / 1000) / 60 <= hc.no_data_min
@@ -181,7 +194,7 @@ class Heating:
         temp = last[1]  # type: ignore[index]
 
         # 2. Zu lange am Stück an: aus und sperren
-        run_min = (now - since) / 60 if on else 0.0
+        run_min = (now - since_run) / 60 if on else 0.0
         if on and run_min >= self.limit_min:
             if not self.lock:
                 log.warning("Heizstab läuft seit %d min (Limit %d min): aus und gesperrt", run_min, self.limit_min)
@@ -232,6 +245,28 @@ class Heating:
             await self._switch(key, want, f"{temp:.2f} °C, Soll {target:g} °C")
         self.state = "heating" if want else "idle"
 
+    async def _sensor_fault(self, key: str, on: bool, now: float, mode: str) -> None:
+        """Sensorausfall: Regelung ruht. thermostat = Heizstab an, sein eingebauter Regler/Begrenzer übernimmt
+        (das Laufzeitlimit ruht, eine Sperre bleibt gespeichert); off = Heizstab aus. Sicherheitsabschaltung, Pause
+        nach Schalten von Hand und Wasserwechsel/Fütterung gehen vor."""
+        self.no_data_since = None
+        from . import modes
+
+        hold = modes.reason(f"dev:{key}")
+        if get_failsafe().blocks(key):
+            self.state = "failsafe"
+        elif self.pause_until is not None and now < self.pause_until:
+            self.state = "pause"
+        elif get_controls().wc_active:
+            self.state = "waterchange"
+        elif hold:
+            self.state = hold
+        else:
+            self.state = "sensor"
+            want = mode == "thermostat"
+            if on != want:
+                await self._switch(key, want, "Sensorausfall, Heizstab regelt selbst" if want else "Sensorausfall")
+
     async def tick(self) -> None:
         """Ein Durchlauf: Messwert einmal lesen, dann Sicherheitsabschaltung und Regelung."""
         cfg = get_config()
@@ -240,8 +275,8 @@ class Heating:
             log.warning("Temperatur nicht lesbar: %s", reading.influx_error)
         last, self.source = reading.point, reading.source
         if cfg.failsafe.enabled and cfg.failsafe_device() in cfg.devices:
-            await get_failsafe().tick(last)
-        await self.regulate(last)
+            await get_failsafe().tick(last, reading.fault)
+        await self.regulate(last, fault=reading.fault)
         if self._persisted() != self._saved:
             try:
                 await asyncio.to_thread(self.save_state)
@@ -289,9 +324,10 @@ class Heating:
             "pause_until": int(self.pause_until * 1000) if self.pause_until and self.pause_until > now else None,
             "pause_scene": self.pause_scene if self.pause_until and self.pause_until > now else None,
             "lock": lock,
-            "on_since": int(self.on_since * 1000) if on and self.on_since else None,
+            "on_since": int(max(self.on_since, self.runtime_from or 0) * 1000) if on and self.on_since else None,
             "limit_min": self.limit_min or hc.max_on_min, "extended": self.extended,
             "no_data_since": int(self.no_data_since * 1000) if self.no_data_since else None,
+            "sensor": self.fault, "on_fault": cfg.temperature_source.on_fault,
         }
 
 

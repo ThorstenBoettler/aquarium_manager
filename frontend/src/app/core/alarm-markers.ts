@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { AlarmMarker, ApiService, fmtT } from './api';
 import { dtf, tl } from './i18n';
 import { uSym } from './units';
+import { sensorCauseText } from './sensor';
 
 const KEY = 'aq.alarmMarkers';
 
@@ -53,6 +54,8 @@ export function alarmTitle(a: Pick<AlarmMarker, 'key' | 'level' | 'dir'>): strin
   switch (a.key) {
     case 'temp': return tl(a.dir === 'high' ? 'alm.temp_high' : 'alm.temp_low', { level: tl(a.level >= 2 ? 'alm.level2' : 'alm.level1') });
     case 'temp:stale': return tl('alm.stale');
+    case 'temp:sensor': return tl('alm.sensor', { cause: sensorCauseText(a.dir) });
+    case 'temp:link': return tl('alm.link');
     case 'down:influx': return tl('alm.influx');
     case 'down:iobroker': return tl('alm.iobroker');
     case 'failsafe': return tl('alm.failsafe');

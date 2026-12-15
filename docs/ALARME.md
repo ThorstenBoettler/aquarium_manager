@@ -42,11 +42,31 @@ lässt einen geregelten Heizstab aus.
 - Sensor prüfen (Batterie, Funkverbindung). Für Admins: In ioBroker nachsehen, ob der Wert dort ankommt und in die
   InfluxDB geschrieben wird.
 
+### Temperatursensor ausgefallen
+„Temperaturfühler defekt“, „Unplausibler Temperaturwert“, „Temperatursensor offline“, „App erreicht den
+Temperatursensor nicht“ oder „Keine Lebenszeichen vom Temperatursensor“: Die App bekommt keinen gültigen Wert mehr vom
+Fühler (nur mit eingerichteter Ausfallerkennung). Die Übersicht zeigt den letzten gültigen Wert ausgegraut. Ein
+geregelter Heizstab bleibt an und sein eingebauter Regler übernimmt (oder ist aus, wenn so eingestellt; das steht in
+der Nachricht).
+
+- Thermometer im Becken ablesen. Ohne funktionierenden Sensor gibt es keinen Temperaturalarm.
+- **Fühler defekt / unplausibel:** Kabel und Stecker des Fühlers am Shelly prüfen, Fühler im Wasser?
+- **Offline / nicht erreichbar:** Hat der Shelly Strom und WLAN? Geräte am selben Shelly (z. B. die Pumpe) lassen sich
+  solange auch nicht schalten; die Nachricht nennt sie. „App erreicht … nicht“ heißt: ioBroker sieht den Shelly, die
+  App nicht, also das Netzwerk dazwischen prüfen.
+- **Keine Lebenszeichen:** Für Admins: Läuft die Shelly-Adapter-Instanz in ioBroker, ist ihr Abfrageintervall nicht 0?
+- Sobald 2 Minuten lang wieder gültige Werte kommen, folgt „Temperatursensor wieder in Ordnung“.
+
+### „Shelly-Adapter meldet den Sensor offline“ / „Keine Lebenszeichen vom Shelly-Adapter“
+Der Fühler selbst liefert direkt am Shelly gültige Werte, nur ioBroker bekommt nichts mehr. Temperaturanzeige, Alarme
+und Heizungsregelung laufen weiter, Verlauf und das Schalten über diesen Shelly sind gestört. Für Admins: die
+Shelly-Adapter-Instanz in ioBroker prüfen (oder neu starten).
+
 ## Heizstab
 
 ### „Sicherheitsabschaltung“
 Die App hat den Heizstab abgeschaltet und gesperrt, weil das Wasser zu warm wurde (oder, falls so eingestellt, weil
-keine Messwerte kamen). Sie gibt ihn selbst wieder frei, sobald die Temperatur unter die Freigabe-Grenze fällt; dann
+keine Messwerte kamen oder der Temperatursensor ausgefallen ist). Sie gibt ihn selbst wieder frei, sobald die Temperatur unter die Freigabe-Grenze fällt; dann
 kommt „Sicherheitsabschaltung aufgehoben“.
 
 - Thermometer ablesen. Ist das Wasser wirklich zu warm und steigt weiter, obwohl der Heizstab laut App aus ist:

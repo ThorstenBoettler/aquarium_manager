@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, TaskHealth, UserInfo, UserList, fmt } from '../core/api';
+import { sensorTestText } from '../core/sensor';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -33,6 +34,7 @@ const absIn = (c: unknown) => { const n = num(c); return n === null ? null : rou
 const absOut = (v: unknown) => { const n = num(v); return n === null ? null : round(fromU(n), 3); };
 const dIn = (c: unknown) => { const n = num(c); return n === null ? null : round(dU(n), 3); };
 const dOut = (v: unknown) => { const n = num(v); return n === null ? null : round(dFromU(n), 3); };
+const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? d.join(' ') : '');
 
 @Component({
   selector: 'app-settings',
@@ -399,12 +401,44 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
           </div>
           <div class="testrow"><button type="button" class="link" (click)="testSeries('series', t.series.measurement, t.series.bucket, t.series.field)">{{ tr('settings.messreihe_testen') }}</button><span class="res" [attr.data-ok]="ok('series')">{{ tests()['series'] }}</span></div>
 
-          <h3>{{ tr('temp.fb_title') }}</h3>
+          <h3>{{ tr('sensor.set_title') }}</h3>
           <div class="grid">
             <label class="wide">{{ tr('temp.fb_state') }} <input name="tfb" [(ngModel)]="tsrc.fallback_state" [placeholder]="tr('temp.fb_placeholder')" /></label>
           </div>
-          <div class="testrow"><button type="button" class="link" (click)="testState('tfb', tsrc.fallback_state || '')">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('tfb')">{{ tests()['tfb'] }}</span></div>
+          @if (innerTemp(tsrc.fallback_state)) { <p class="warnbox" role="status">{{ tr('sensor.inner_temp') }}</p> }
+          <div class="testrow">
+            <button type="button" class="link" (click)="testState('tfb', tsrc.fallback_state || '')">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('tfb')">{{ tests()['tfb'] }}</span>
+            <button type="button" class="link" (click)="suggestSensor()">{{ tr('sensor.suggest') }}</button><span class="res" [attr.data-ok]="ok('suggest')">{{ tests()['suggest'] }}</span>
+          </div>
           <p class="muted hint">{{ tr('temp.fb_hint') }}</p>
+          <div class="grid gap-top">
+            <label class="wide">{{ tr('sensor.url') }} <input name="tsu" [(ngModel)]="tsrc.shelly_url" placeholder="http://172.16.1.50" /></label>
+            <label>{{ tr('sensor.component') }} <input type="number" min="0" max="999" name="tsc" [(ngModel)]="tsrc.shelly_component" /></label>
+            <label class="wide">{{ tr('sensor.online') }} <input name="tso" [(ngModel)]="tsrc.online_state" [placeholder]="tr('sensor.online_ph')" /></label>
+            <label class="wide">{{ tr('sensor.heartbeat') }} <input name="tsh" [(ngModel)]="tsrc.heartbeat_state" [placeholder]="tr('sensor.heartbeat_ph')" /></label>
+            <label>{{ tr('sensor.hb_timeout') }} <input type="number" min="1" max="60" name="tst" [(ngModel)]="tsrc.heartbeat_timeout_min" /></label>
+            <label>{{ tr('sensor.notify_after') }} <input type="number" min="0" max="60" name="tsn" [(ngModel)]="tsrc.notify_after_min" /></label>
+            <label class="wide">{{ tr('sensor.on_fault') }}
+              <select name="tsf" [(ngModel)]="tsrc.on_fault">
+                <option value="thermostat">{{ tr('sensor.on_fault_thermostat') }}</option>
+                <option value="off">{{ tr('sensor.on_fault_off') }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="testrow"><button type="button" class="link" (click)="testSensor()">{{ tr('sensor.test') }}</button><span class="res" [attr.data-ok]="ok('sensor')">{{ tests()['sensor'] }}</span></div>
+          @for (x of sensorHints(); track x) { <p class="warnbox">{{ x }}</p> }
+          <p class="muted hint">{{ tr('sensor.hint') }}</p>
+          <p class="muted hint">{{ tr('sensor.hint_pass') }}</p>
+          @if (data()?.info?.demo) {
+            <div class="testrow sim">
+              <span class="muted">{{ tr('sensor.sim') }}</span>
+              <button type="button" class="link" (click)="simulate('offline')">{{ tr('sensor.sim_offline') }}</button>
+              <button type="button" class="link" (click)="simulate('read')">{{ tr('sensor.sim_read') }}</button>
+              <button type="button" class="link" (click)="simulate('silent')">{{ tr('sensor.sim_silent') }}</button>
+              <button type="button" class="link" (click)="simulate(null)">{{ tr('sensor.sim_end') }}</button>
+            </div>
+            @if (tests()['sim']) { <p class="res" role="status">{{ tests()['sim'] }}</p> }
+          }
 
           <h3>{{ tr('settings.grenzwerte') }}</h3>
           <div class="grid">
@@ -459,6 +493,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
             <label>{{ tr('settings.auch_abschalten_wenn_kein') }} <input type="number" name="fsnd" [placeholder]="tr('settings.aus')" [(ngModel)]="t.failsafe.off_if_no_data_min" /></label>
           </div>
           <p class="muted hint">{{ tr('settings.zusaetzliche_absicherung_ersetzt_keinen') }}</p>
+          @if (monitored()) { <p class="muted hint">{{ tr(tsrc.on_fault === 'off' ? 'sensor.fs_hint_off' : 'sensor.fs_hint_thermostat') }}</p> }
           <ng-container *ngTemplateOutlet="actions; context: { save: 'saveTemp', secs: ['temperature_series', 'temperature_source', 'temperature_limits', 'heating', 'failsafe'] }" />
         }
       </section>
@@ -695,6 +730,7 @@ const dOut = (v: unknown) => { const n = num(v); return n === null ? null : roun
     .head { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; background: none; border: 0; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
     .head .sub { color: var(--muted); font-size: 0.88rem; }
     .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); align-items: end; margin-top: 6px; }
+    .grid.gap-top { margin-top: 16px; }
     .grid .wide { grid-column: 1 / -1; }
     .meter { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; align-items: start; }
     .meter label { min-width: 0; }
@@ -870,7 +906,9 @@ export class SettingsPage implements OnInit {
     this.notif.contact = String(this.notif.contact ?? '').replace(/^mailto:/, '');
     this.upd = { ...s['updates'] };
     this.feat = { ...ALL_FEATURES, ...(s['features'] ?? {}) };
-    this.tsrc = { fallback_state: '', ...(s['temperature_source'] ?? {}) };
+    this.tsrc = { fallback_state: '', shelly_url: '', shelly_component: 100, online_state: '', heartbeat_state: '',
+      heartbeat_timeout_min: 3, notify_after_min: 1, on_fault: 'thermostat', ...(s['temperature_source'] ?? {}) };
+    this.sensorHints.set([]);
     this.hb = { url: '', iobroker_state: '', interval_s: 60, ...(s['heartbeat'] ?? {}) };
     this.bk = { auto: true, time: '03:30', keep_days: 7, keep_weeks: 4, copy_to: '', ...(s['backup'] ?? {}) };
   }
@@ -895,6 +933,52 @@ export class SettingsPage implements OnInit {
     this.api.testSeries(measurement, bucket, field).subscribe({
       next: (r) => this.setTest(key, r.ok ? tl('set.last', { v: Number(r.value).toLocaleString(locale(), { maximumFractionDigits: 3 }), m: r.age_min }) : `✗ ${r.error}`),
       error: () => this.setTest(key, tl('settings.server_nicht_erreichbar')),
+    });
+  }
+
+  // ---- Sensorüberwachung (2.27.0)
+  sensorHints = signal<string[]>([]);
+  /** Shelly-Innentemperatur (z. B. Light0.temperatureC) statt Fühler am Add-on (Ext.temperature100C)? */
+  innerTemp(id: string | null | undefined) {
+    const v = (id ?? '').trim();
+    return v.startsWith('shelly.') && /\.temperature[CF]$/.test(v) && !/\.Ext\./.test(v);
+  }
+  monitored() { return [this.tsrc.shelly_url, this.tsrc.online_state, this.tsrc.heartbeat_state].some((v) => String(v ?? '').trim()); }
+  private sensorCfg() {
+    const v = (x: unknown) => String(x ?? '').trim() || null;
+    const n = (x: unknown, d: number) => (x === '' || x == null || isNaN(Number(x)) ? d : Math.round(Number(x)));
+    const c = this.tsrc;
+    return { fallback_state: v(c.fallback_state), shelly_url: v(c.shelly_url), shelly_component: n(c.shelly_component, 100),
+      online_state: v(c.online_state), heartbeat_state: v(c.heartbeat_state), heartbeat_timeout_min: n(c.heartbeat_timeout_min, 3),
+      notify_after_min: n(c.notify_after_min, 1), on_fault: c.on_fault === 'off' ? 'off' : 'thermostat' };
+  }
+  suggestSensor() {
+    const id = (this.tsrc.fallback_state ?? '').trim();
+    if (!id) { this.setTest('suggest', tl('settings.bitte_erst_einen_datenpunkt')); return; }
+    this.setTest('suggest', tl('settings.pruefe'));
+    this.api.suggestSensor(id).subscribe({
+      next: (r) => {
+        const taken = (['shelly_url', 'shelly_component', 'online_state', 'heartbeat_state'] as const).filter((k) => r[k] != null);
+        for (const k of taken) this.tsrc[k] = r[k];
+        this.setTest('suggest', taken.length ? tl('sensor.suggested', { n: taken.length }) : tl('sensor.suggest_none'));
+      },
+      error: (e) => this.setTest('suggest', `✗ ${typeof e?.error?.detail === 'string' ? e.error.detail : tl('settings.server_nicht_erreichbar')}`),
+    });
+  }
+  testSensor() {
+    const c = this.sensorCfg();
+    this.sensorHints.set([]);
+    if (!c.fallback_state && !c.shelly_url && !c.online_state && !c.heartbeat_state) { this.setTest('sensor', tl('sensor.test_empty')); return; }
+    this.setTest('sensor', tl('settings.pruefe'));
+    this.api.testSensor(c).subscribe({
+      next: (r) => { this.setTest('sensor', sensorTestText(r)); this.sensorHints.set(r.hints ?? []); },
+      error: (e) => this.setTest('sensor', `✗ ${errText(e?.error?.detail) || tl('settings.server_nicht_erreichbar')}`),
+    });
+  }
+  simulate(cause: 'offline' | 'read' | 'silent' | null) {
+    this.api.simulateSensor(cause).subscribe({
+      next: (r) => this.setTest('sim', cause ? tl('sensor.sim_started', { n: r.sensor?.minutes ?? 0 }) : tl('sensor.sim_ended')),
+      error: () => this.setTest('sim', tl('settings.server_nicht_erreichbar')),
     });
   }
 
@@ -943,7 +1027,7 @@ export class SettingsPage implements OnInit {
   saveTemp() {
     return (async () => {
       await this.put('temperature_series', this.t.series);
-      await this.put('temperature_source', { fallback_state: (this.tsrc.fallback_state ?? '').trim() || null });
+      await this.put('temperature_source', this.sensorCfg());
       const L = this.t.limits, F = this.t.failsafe;
       await this.put('heating', { ...this.h, device: this.h.device || null, hysteresis_c: dOut(this.h.hysteresis_c) });
       await this.put('temperature_limits', { ...L, min: absOut(L.min), max: absOut(L.max), target: absOut(L.target), warn_margin: dOut(L.warn_margin) });

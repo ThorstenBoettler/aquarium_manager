@@ -143,6 +143,18 @@ heating:                    # Solltemperatur = temperature_limits.target
   waterchange_max_on_min: 480  # nach einem Wasserwechsel gilt dieses höhere Limit ...
   waterchange_window_h: 12     # ... so viele Stunden lang (Modus beendet oder Wasserwechsel eingetragen)
 
+# Temperatursensor und Ausfallerkennung (optional, ab 2.27.0, auch unter Einstellungen > Temperatur & Heizstab-Schutz).
+# Schreibt die InfluxDB bei einem Sensorausfall den alten Wert weiter, merkt die App es nur hiermit. Leer = aus.
+#temperature_source:
+#  fallback_state: shelly.0.shelly0110dimg3#80b54e32ffdc#1.Ext.temperature100C  # Datenpunkt des Fühlers (auch Ersatzquelle)
+#  shelly_url: http://172.16.1.50   # Fühler direkt am Shelly abfragen (ab Gen2); Passwort: AQUARIUM_SHELLY_PASS
+#  shelly_component: 100            # temperature:100 = erster Fühler am Sensor-Add-on
+#  online_state: shelly.0.shelly0110dimg3#80b54e32ffdc#1.online
+#  heartbeat_state: shelly.0.shelly0110dimg3#80b54e32ffdc#1.uptime   # Zeitstempel ändert sich bei jeder Abfrage
+#  heartbeat_timeout_min: 3         # so lange ohne Lebenszeichen = Ausfall
+#  notify_after_min: 1              # Ausfall so lange am Stück, bevor Push und Diagramm ihn melden
+#  on_fault: thermostat             # thermostat = Heizstab anlassen, sein Regler übernimmt; off = ausschalten
+
 # ---------------------------------------------------------------- Preise von außen über ioBroker (optional)
 # Mit einem Datenpunkt übernimmt die App den aktuellen Preis (z. B. dynamischer Strompreis), schreibt jede Änderung in die
 # InfluxDB mit und bewertet Verbrauch stundengenau. Ohne Datenpunkt gelten die festen Preise von oben.

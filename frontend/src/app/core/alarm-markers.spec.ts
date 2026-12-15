@@ -21,6 +21,9 @@ describe('Alarme in Diagrammen', () => {
     expect(alarmTitle(alarm({ level: 2, dir: 'high' }))).toBe('Temperatur zu hoch (Alarm)');
     expect(alarmTitle(alarm({ key: 'down:iobroker', kind: 'connection' }))).toBe('ioBroker nicht erreichbar');
     expect(alarmTitle(alarm({ key: 'heating:runtime', kind: 'heating' }))).toBe('Heizstab lief zu lange');
+    expect(alarmTitle(alarm({ key: 'temp:sensor', kind: 'sensor', level: 2, dir: 'offline' }))).toBe('Sensorausfall: Shelly offline');
+    expect(alarmTitle(alarm({ key: 'temp:sensor', kind: 'sensor', level: 2, dir: 'implausible' }))).toBe('Sensorausfall: unplausibler Messwert');
+    expect(alarmTitle(alarm({ key: 'temp:link', kind: 'connection', dir: 'silent' }))).toBe('Verbindung zum Sensor gestört');
   });
 
   it('schreibt den Zeitraum, über Mitternacht mit Datum, laufend als „seit“', () => {

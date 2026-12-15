@@ -11,9 +11,9 @@ import yaml
 
 # Module mit Caches (lru_cache) oder globalen Singletons, die zwischen Tests zurückgesetzt werden
 _MODULES = ("config", "db", "water", "temperature", "power", "influx", "controls", "schedules", "failsafe", "prices",
-            "notifier", "costs", "auth", "heating")
+            "notifier", "costs", "auth", "heating", "sensor_watch")
 _SINGLETONS = {"controls": "_controls", "schedules": "_scheduler", "failsafe": "_failsafe", "prices": "_book",
-               "notifier": "_notifier", "heating": "_heating"}
+               "notifier": "_notifier", "heating": "_heating", "sensor_watch": "_watch"}
 
 
 def reset_state() -> None:
@@ -32,7 +32,9 @@ def reset_state() -> None:
         attr = _SINGLETONS.get(name)
         if attr and hasattr(mod, attr):
             setattr(mod, attr, None)
-    from app import backup, config, costs, i18n, main, mode_runner, modes, scenes, updates, watchdog
+    from app import backup, config, costs, i18n, main, mode_runner, modes, scenes, sensor_watch, updates, watchdog
+
+    sensor_watch._sim = None
 
     modes.reset()
     mode_runner.reset()
@@ -58,8 +60,9 @@ def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
     """Schreibt eine config.yaml (Demo-Modus, Datenbank im Speicher) und setzt AQUARIUM_CONFIG darauf."""
 
     def _make(data: dict | None = None, **env: str) -> Path:
+        # Tests fragen nie GitHub; die Sensorüberwachung der Demo ist aus, außer ein Test stellt sie ein
         cfg = {"app": {"demo": True, "frontend_dir": str(tmp_path / "kein-frontend")}, "auth": {"mode": "none"},
-               "updates": {"enabled": False}}  # Tests fragen nie GitHub
+               "updates": {"enabled": False}, "temperature_source": {}}
         for key, value in (data or {}).items():
             if isinstance(value, dict) and isinstance(cfg.get(key), dict):
                 cfg[key] = {**cfg[key], **value}

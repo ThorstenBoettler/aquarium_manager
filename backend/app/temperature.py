@@ -220,9 +220,10 @@ def get_provider() -> Provider:
 # ---------------------------------------------------------- aktueller Wert
 @dataclass
 class Reading:
-    point: Point | None              # (ms, °C) oder None
-    source: str = "influx"           # influx | iobroker
+    point: Point | None              # (ms, °C) oder None; bei einem Sensorausfall der letzte gültige Wert
+    source: str = "influx"           # influx | iobroker | shelly (Direktabfrage der Sensorüberwachung)
     influx_error: Exception | None = None  # InfluxDB nicht erreichbar (dann ggf. Wert aus ioBroker)
+    fault: str | None = None         # Sensorüberwachung meldet einen Ausfall (Ursache): der Wert gilt nicht
 
 
 async def read_fallback(state_id: str) -> Point | None:
@@ -248,18 +249,31 @@ async def read_fallback(state_id: str) -> Point | None:
 
 
 async def current() -> Reading:
-    """Aktueller Messwert für Regelung, Sicherheitsabschaltung, Alarme und Übersicht. Normal aus der InfluxDB; ist sie
-    nicht erreichbar oder ihr Wert älter als FALLBACK_AFTER_S, ersatzweise aus dem eingestellten ioBroker-Datenpunkt
-    (der neuere der beiden Werte gilt)."""
+    """Aktueller Messwert für Regelung, Sicherheitsabschaltung, Alarme und Übersicht.
+
+    Mit Direktabfrage der Sensorüberwachung kommt er vom Shelly (die InfluxDB wird trotzdem gefragt, damit ein
+    Ausfall der InfluxDB gemeldet wird). Sonst aus der InfluxDB; ist sie nicht erreichbar oder ihr Wert älter als
+    FALLBACK_AFTER_S, ersatzweise aus dem eingestellten ioBroker-Datenpunkt (der neuere der beiden Werte gilt).
+    Meldet die Sensorüberwachung einen Ausfall, steht die Ursache in `fault` und `point` ist nur der letzte gültige
+    Wert (zur Anzeige)."""
+    from .sensor_watch import get_watch
+
     cfg = get_config()
     point, err = None, None
     try:
         point = await asyncio.to_thread(get_provider().last)
     except Exception as e:  # noqa: BLE001 - Aufrufer entscheiden, wie sie einen InfluxDB-Ausfall melden
         err = e
+    watch = get_watch()
+    fault = watch.fault_cause() if cfg.temperature_source.monitored() else None
+    direct = watch.reading()
+    if direct is not None:
+        return Reading(direct, "shelly", err, fault)
+    if fault and watch.last_valid and (point is None or watch.last_valid[0] > point[0]):
+        return Reading(watch.last_valid, "shelly", err, fault)
     state = cfg.temperature_source.fallback_state
     if state and not cfg.app.demo and (point is None or time.time() - point[0] / 1000 > FALLBACK_AFTER_S):
         fb = await read_fallback(state)
         if fb and (point is None or fb[0] > point[0]):
-            return Reading(fb, "iobroker", err)
-    return Reading(point, "influx", err)
+            return Reading(fb, "iobroker", err, fault)
+    return Reading(point, "influx", err, fault)

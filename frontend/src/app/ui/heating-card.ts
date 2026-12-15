@@ -19,10 +19,10 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
         </header>
         <dl>
           <div><dt>{{ tr('heat.target') }}</dt><dd>{{ fmtN(h.target) }} {{ uSym() }}</dd></div>
-          <div><dt>{{ tr('heat.actual') }}</dt><dd>{{ h.temp === null ? '–' : fmtN(h.temp) + ' ' + uSym() }}</dd></div>
+          <div><dt>{{ tr('heat.actual') }}</dt><dd>{{ h.temp === null || h.state === 'sensor' ? '–' : fmtN(h.temp) + ' ' + uSym() }}</dd></div>
         </dl>
         <p class="state" role="status">{{ stateText(h) }}</p>
-        @if (h.on && h.on_since) { <p class="muted small">{{ runText(h) }}</p> }
+        @if (h.on && h.on_since && h.state !== 'sensor') { <p class="muted small">{{ runText(h) }}</p> }
         @else if (h.extended) { <p class="muted small">{{ tr('heat.extended', { n: h.limit_min }) }}</p> }
         @if ((h.state === 'pause' || h.lock) && session.canEdit()) {
           <button class="btn" type="button" [disabled]="store.busy().has('heating')" (click)="store.resumeHeating()">{{ tr('heat.resume') }}</button>
@@ -39,9 +39,9 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
     dt { color: var(--muted); font-size: 0.9rem; }
     dd { margin: 2px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.35rem; }
     .state { margin: 6px 0 2px; font-weight: 500; }
-    .heat[data-state='no_data'] .state, .heat[data-state='locked'] .state, .heat[data-state='failsafe'] .state { color: var(--alarm); }
+    .heat[data-state='no_data'] .state, .heat[data-state='sensor'] .state, .heat[data-state='locked'] .state, .heat[data-state='failsafe'] .state { color: var(--alarm); }
     .heat[data-state='pause'] .state, .heat[data-state='waterchange'] .state, .heat[data-state='feeding'] .state { color: var(--warn); }
-    .heat[data-state='no_data'], .heat[data-state='locked'], .heat[data-state='failsafe'] { border-color: var(--alarm); }
+    .heat[data-state='no_data'], .heat[data-state='sensor'], .heat[data-state='locked'], .heat[data-state='failsafe'] { border-color: var(--alarm); }
     .small { margin: 0; font-size: 0.88rem; }
     .btn { margin-top: 10px; }
   `,
@@ -66,6 +66,7 @@ export class HeatingCard {
         return tl('heat.s_locked', { n: l.run_min, m: l.limit_min }) + (l.retry_at ? ' ' + tl('heat.retry', { t: tm.format(l.retry_at) }) : '');
       }
       case 'no_data': return tl('heat.s_no_data');
+      case 'sensor': return tl(h.on_fault === 'off' ? 'heat.s_sensor_off' : 'heat.s_sensor');
       case 'failsafe': return tl('heat.s_failsafe');
       case 'waterchange': return tl('heat.s_waterchange');
       case 'feeding': return tl('heat.s_feeding');
