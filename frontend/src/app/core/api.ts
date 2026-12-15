@@ -86,6 +86,18 @@ export interface HeatingInfo {
 export interface PumpInfo {
   name: string; speed: number | null; min: number; max: number;
   waterchange_percent?: number | null; feeding_percent?: number | null; hold?: 'waterchange' | 'feeding' | null;
+  /** Ansteuerung: 0–10 V über einen Datenpunkt oder direkt über den SmartDrift-Adapter (2.28.0) */
+  interface?: 'analog' | 'smartdrift';
+  /** Kleinster Wert über 0, mit dem die Pumpe läuft (SmartDrift: 30), sonst null */
+  floor?: number | null;
+  device?: SmartDriftInfo | null;
+}
+export interface SmartDriftInfo {
+  instance: string; known: boolean; found: boolean; connected: boolean; power: boolean | null;
+  timer: boolean; feed: boolean; faults: string[]; program: string | null;
+}
+export interface SmartDriftTest extends Partial<Omit<SmartDriftInfo, 'instance' | 'known'>> {
+  ok: boolean; demo?: boolean; speed?: number | null; error?: string;
 }
 export interface FeedingInfo { active: boolean | null; remaining_s: number | null }
 export interface Controls {
@@ -111,7 +123,7 @@ export interface Scene extends SceneDraft {
 }
 export interface SceneTargets {
   devices: { key: string; name: string; heater: boolean; confirm_off: boolean }[];
-  pump: { name: string; min: number; max: number } | null; feeding: boolean; waterchange: boolean;
+  pump: { name: string; min: number; max: number; floor?: number | null } | null; feeding: boolean; waterchange: boolean;
 }
 export interface SceneOverview { scenes: Scene[]; targets: SceneTargets; location_set: boolean; icons: string[] }
 export interface SceneRun { errors: { target: string; error: string }[]; until?: number | null; controls: Controls }
@@ -451,6 +463,7 @@ export class ApiService {
   testSeries(measurement: string, bucket: string | null, field: string): Observable<TestResult> {
     return this.http.post<TestResult>('/api/settings/test-series', { measurement, bucket: bucket || null, field: field || 'value' });
   }
+  testSmartDrift(instance: string): Observable<SmartDriftTest> { return this.http.post<SmartDriftTest>('/api/settings/test-smartdrift', { instance }); }
   testSensor(value: unknown): Observable<SensorTestResult> { return this.http.post<SensorTestResult>('/api/settings/test-sensor', { value }); }
   suggestSensor(state: string): Observable<SensorSuggestion> { return this.http.post<SensorSuggestion>('/api/settings/suggest-sensor', { state }); }
   simulateSensor(cause: 'offline' | 'read' | 'silent' | null): Observable<{ ok: boolean; sensor: SensorStatus | null }> {
@@ -561,7 +574,7 @@ export interface PumpStatus {
   desired: number; override: boolean; now_min: number; next_change: number | null; next_percent: number | null; curve: [number, number][];
 }
 export interface PumpSchedules {
-  configured: boolean; pump: { name: string; min: number; max: number; speed: number | null } | null;
+  configured: boolean; pump: { name: string; min: number; max: number; speed: number | null; floor?: number | null } | null;
   profiles: PumpProfile[]; status: PumpStatus | null;
 }
 

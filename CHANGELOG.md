@@ -2,6 +2,30 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.28.0]
+
+### Strömungspumpe direkt über den SmartDrift-Adapter
+- **Zweite Ansteuerung:** Unter Einstellungen > Pumpe gibt es jetzt „Ansteuerung“: wie bisher **0–10 V** über einen
+  Datenpunkt (0–100 %) oder **SmartDrift-Adapter (direkt)** über den ioBroker-Adapter
+  [aquamedic-smartdrift](https://github.com/ThorstenBoettler/ioBroker.aquamedic-smartdrift). Dafür trägt man nur die
+  Instanz ein (Standard `aquamedic-smartdrift.0`); „Adapter prüfen“ zeigt, ob die Pumpe verbunden ist, wie sie läuft
+  und ob sie Fehler meldet. Das Umschalten braucht einen Neustart. Bestehende Einstellungen bleiben bei 0–10 V.
+- **Was die App über den Adapter regelt:** nur die Leistung. 0 % schaltet die Pumpe aus (`control.power`), sonst setzt
+  die App `control.flow` und schaltet die Pumpe bei Bedarf ein. Wellenmodus und Frequenz bleiben, wie sie an der Pumpe
+  eingestellt sind. Läuft der eigene Zeitplan der Pumpe oder ihre Futterpause, schaltet die App beides aus, sobald sie
+  einen Wert setzt; bis dahin zeigt sie, was die Pumpe gerade tatsächlich tut.
+- **30-%-Untergrenze:** Die SmartDrift läuft nicht unter 30 %. Die App setzt Werte von 1–29 % deshalb als 30 %, auch aus
+  alten Pumpenplänen, Szenen und dem Schieberegler, damit Pumpenplan, Szenen und Wasserwechsel/Fütterung die Abweichung
+  nicht für eine Änderung von außen halten. Neue Pumpenplan-Schritte und „Beim Füttern/Wasserwechsel auf“ unter 30 %
+  (außer 0 %) lehnt sie mit einem Hinweis ab. Die Kurzwahl in der Steuerung bietet 0, 30, 50, 75 und 100 %.
+- **Steuerung:** Die Pumpenkarte zeigt, wenn die Pumpe nicht verbunden ist (Regler gesperrt), Fehler meldet (z. B.
+  Trockenlauf, Rotor blockiert), ihr eigener Zeitplan oder ihre Futterpause läuft oder ein Programm des Adapters läuft.
+- **Push:** Neue Art „Strömungspumpe (SmartDrift)“ (Standard an): Meldung, wenn die Pumpe Fehler meldet oder länger als
+  die Verbindungs-Wartezeit nicht verbunden ist, mit Entwarnung.
+- **Pumpenplan, Szenen, Wasserwechsel und Fütterung** funktionieren mit beiden Ansteuerungen gleich. Ist die Pumpe beim
+  Start von Fütterung/Wasserwechsel nicht verbunden, schaltet die App sie nach, sobald die Verbindung wieder steht.
+- **Demo:** Mit `pump.interface: smartdrift` simuliert der Demo-Modus den Adapter (inklusive 30-%-Untergrenze).
+
 ## [2.27.0]
 
 ### Ausfall des Temperatursensors erkennen

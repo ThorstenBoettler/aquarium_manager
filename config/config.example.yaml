@@ -76,7 +76,11 @@ devices:
 
 pump:
   name: Strömungspumpe
-  speed_id: shelly.0.shelly0-10v#EEEEEE#1.Light0.Brightness     # ANPASSEN (Wertebereich 0-100)
+  # Ansteuerung: analog = Datenpunkt 0–100 % (z. B. Shelly mit 0–10-V-Ausgang),
+  # smartdrift = direkt über den ioBroker-Adapter aquamedic-smartdrift (Aqua Medic SmartDrift/EcoDrift)
+  interface: analog
+  speed_id: shelly.0.shelly0-10v#EEEEEE#1.Light0.Brightness     # ANPASSEN (Wertebereich 0-100), nur bei analog
+  # smartdrift_instance: aquamedic-smartdrift.0                  # nur bei smartdrift; 0 % = aus, sonst mindestens 30 %
   speed_min: 0                       # z. B. 20, falls die Pumpe nie darunter laufen soll
   speed_max: 100
   # Eigener Zähler der Pumpe (z. B. Shelly-Plug in der Zuleitung). Nur eintragen, wenn vorhanden.

@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, TaskHealth, UserInfo, UserList, fmt } from '../core/api';
 import { sensorTestText } from '../core/sensor';
+import { smartDriftTestText } from '../core/pump';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
 import { Session } from '../core/session';
@@ -107,6 +108,7 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
             <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
             <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
             <label class="check"><input type="checkbox" name="nsys" [(ngModel)]="notif.system" /> {{ tr('settings.notif_system') }}</label>
+            @if (pumpOn && pump.interface === 'smartdrift') { <label class="check"><input type="checkbox" name="npump" [(ngModel)]="notif.pump" /> {{ tr('settings.notif_pump') }}</label> }
             <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>
           </div>
           <div class="grid">
@@ -554,7 +556,12 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
           @if (pumpOn) {
             <div class="grid">
               <label>{{ tr('schedules.name') }} <input name="pn" [(ngModel)]="pump.name" /></label>
-              <label class="wide">{{ tr('settings.drehzahl_datenpunkt_0_100') }}<input name="ps" [(ngModel)]="pump.speed_id" /></label>
+              <label>{{ tr('pump.interface') }} <select name="pif" [(ngModel)]="pump.interface"><option value="analog">{{ tr('pump.if_analog') }}</option><option value="smartdrift">{{ tr('pump.if_smartdrift') }}</option></select></label>
+              @if (pump.interface === 'smartdrift') {
+                <label class="wide">{{ tr('pump.instance') }}<input name="psi" placeholder="aquamedic-smartdrift.0" [(ngModel)]="pump.smartdrift_instance" /></label>
+              } @else {
+                <label class="wide">{{ tr('settings.drehzahl_datenpunkt_0_100') }}<input name="ps" [(ngModel)]="pump.speed_id" /></label>
+              }
               <label>{{ tr('settings.minimum') }} <input type="number" name="pmin" [(ngModel)]="pump.speed_min" /></label>
               <label>{{ tr('settings.maximum') }} <input type="number" name="pmax" [(ngModel)]="pump.speed_max" /></label>
               <label class="wide">{{ tr('settings.leistung_measurement_optional') }}<input name="pp" [(ngModel)]="pumpPower" /></label>
@@ -563,7 +570,12 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
                 <label>{{ tr('settings.einheit') }} <select name="pu" [(ngModel)]="pumpUnit"><option value="Wh">{{ tr('settings.wh') }}</option><option value="kWh">{{ tr('power.kwh') }}</option></select></label>
               </div>
             </div>
-            <div class="testrow"><button type="button" class="link" (click)="testState('pump', pump.speed_id)">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
+            @if (pump.interface === 'smartdrift') {
+              <div class="testrow"><button type="button" class="link" (click)="testSmartDrift()">{{ tr('pump.test') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
+              <p class="muted hint">{{ tr('pump.smartdrift_hint') }}</p>
+            } @else {
+              <div class="testrow"><button type="button" class="link" (click)="testState('pump', pump.speed_id)">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
+            }
             @if (feedOn || wcOn) {
               <div class="grid">
                 @if (feedOn) { <label>{{ tr('settings.pump_feeding_percent') }} <input type="number" min="0" max="100" name="pfp" [placeholder]="tr('settings.unveraendert')" [(ngModel)]="pump.feeding_percent" /></label> }
@@ -897,7 +909,7 @@ export class SettingsPage implements OnInit {
       off_waterchange: !!v.off_waterchange, off_feeding: !!v.off_feeding,
       power: v.power?.measurement ?? '', energy: v.energy?.measurement ?? '', energy_unit: v.energy?.unit ?? 'Wh', state: v.state?.measurement ?? '', orig: v,
     }));
-    this.pumpOn = !!s['pump']; this.pump = s['pump'] ?? { name: tl('settings.stroemungspumpe'), speed_id: '', speed_min: 0, speed_max: 100, power: null, energy: null };
+    this.pumpOn = !!s['pump']; this.pump = s['pump'] ?? { name: tl('settings.stroemungspumpe'), interface: 'analog', speed_id: '', smartdrift_instance: 'aquamedic-smartdrift.0', speed_min: 0, speed_max: 100, power: null, energy: null };
     this.pumpPower = this.pump.power?.measurement ?? ''; this.pumpEnergy = this.pump.energy?.measurement ?? ''; this.pumpUnit = this.pump.energy?.unit ?? 'Wh';
     this.feedOn = !!s['feeding']; this.feed = s['feeding'] ?? { trigger_id: '', active_id: '', remaining_id: '', managed: false, duration_min: 10 };
     this.wcOn = !!s['waterchange']; this.wc = s['waterchange'] ?? { trigger_id: '', active_id: '', managed: false };
@@ -925,6 +937,15 @@ export class SettingsPage implements OnInit {
     this.api.testState(id).subscribe({
       next: (r) => this.setTest(key, r.ok ? tl('set.found', { v: String(r.value) }) : `✗ ${r.error}`),
       error: () => this.setTest(key, tl('settings.server_nicht_erreichbar')),
+    });
+  }
+  testSmartDrift() {
+    const inst = String(this.pump.smartdrift_instance ?? '').trim();
+    if (!inst) { this.setTest('pump', tl('pump.test_empty')); return; }
+    this.setTest('pump', tl('settings.pruefe'));
+    this.api.testSmartDrift(inst).subscribe({
+      next: (r) => this.setTest('pump', smartDriftTestText(r)),
+      error: () => this.setTest('pump', tl('settings.server_nicht_erreichbar')),
     });
   }
   testSeries(key: string, measurement: string, bucket: string | null, field: string) {
@@ -1051,7 +1072,7 @@ export class SettingsPage implements OnInit {
   }
   savePump() {
     return (async () => {
-      await this.put('pump', this.pumpOn ? { ...this.pump, speed_id: this.pump.speed_id.trim(), feeding_percent: pct(this.pump.feeding_percent), waterchange_percent: pct(this.pump.waterchange_percent), power: meter(this.pump.power, this.pumpPower), energy: meter(this.pump.energy, this.pumpEnergy, this.pumpUnit) } : null);
+      await this.put('pump', this.pumpOn ? { ...this.pump, speed_id: String(this.pump.speed_id ?? '').trim(), smartdrift_instance: String(this.pump.smartdrift_instance ?? '').trim() || 'aquamedic-smartdrift.0', feeding_percent: pct(this.pump.feeding_percent), waterchange_percent: pct(this.pump.waterchange_percent), power: meter(this.pump.power, this.pumpPower), energy: meter(this.pump.energy, this.pumpEnergy, this.pumpUnit) } : null);
       await this.put('feeding', this.feedOn ? { ...this.feed, duration_min: Math.round(Number(this.feed.duration_min)) || 10 } : null);
       await this.put('waterchange', this.wcOn ? this.wc : null);
     })();

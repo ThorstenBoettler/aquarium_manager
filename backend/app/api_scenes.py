@@ -73,7 +73,7 @@ def _targets() -> dict:
     return {
         "devices": [{"key": k, "name": d.name, "heater": k == heater, "confirm_off": d.confirm_off}
                     for k, d in cfg.devices.items()],
-        "pump": {"name": cfg.pump.name, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max} if cfg.pump else None,
+        "pump": {"name": cfg.pump.name, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max, "floor": cfg.pump.floor} if cfg.pump else None,
         "feeding": cfg.feeding is not None,
         "waterchange": cfg.waterchange is not None,
     }
