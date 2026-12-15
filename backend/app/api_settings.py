@@ -217,6 +217,35 @@ async def test_series(body: SeriesTest):
     return {"ok": True, "value": round(res[0], 3), "age_min": int((time.time() * 1000 - res[1]) / 60000)}
 
 
+class SmartDriftTest(BaseModel):
+    instance: str
+
+
+@router.post("/settings/test-smartdrift")
+async def test_smartdrift(body: SmartDriftTest):
+    """Liest die Datenpunkte einer Instanz des SmartDrift-Adapters: gefunden, verbunden, Leistung, Fehler."""
+    from . import smartdrift
+
+    inst = body.instance.strip()
+    if not re.fullmatch(r"[a-z0-9_-]+\.\d+", inst):
+        return {"ok": False, "error": _("Adapter-Instanz wie „aquamedic-smartdrift.0“ erwartet")}
+    if get_config().app.demo:
+        return {"ok": True, "demo": True}
+    ids = smartdrift.ids(inst)
+    try:
+        states, reachable = await get_controls().io.get_many(list(ids.values()))
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": _("ioBroker nicht erreichbar ({e})", e=type(e).__name__)}
+    if not reachable:
+        return {"ok": False, "error": _("ioBroker nicht erreichbar")}
+    st = smartdrift.parse({name: states.get(sid) for name, sid in ids.items()})
+    if not st.found:
+        return {"ok": False, "error": _("Instanz {inst} nicht gefunden. Ist der Adapter installiert und die Instanz angelegt?", inst=inst)}
+    if not st.connected:
+        return {"ok": False, "error": _("Die Instanz läuft nicht oder ist nicht mit der Pumpe verbunden. IP-Adresse und Passcode in den Einstellungen der Instanz prüfen.")}
+    return {"ok": True, "speed": st.speed, **st.view()}
+
+
 class SensorTest(BaseModel):
     value: dict  # Abschnitt temperature_source, wie er gerade im Formular steht (noch nicht gespeichert)
 

@@ -97,6 +97,7 @@ interface Draft extends PumpProfileDraft { id?: number }
             </div>
           }
           @if (e.steps.length < 24) { <button type="button" class="link" (click)="e.steps.push({ time: '12:00', percent: 50 })">{{ tr('pump_schedules.schritt_hinzufuegen') }}</button> }
+          @if (data()?.pump?.floor; as n) { <p class="muted tiny">{{ tr('pump.floor_plan_hint', { n }) }}</p> }
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
             <button class="btn" type="submit" [disabled]="saving()">{{ tr('schedules.speichern') }}</button>
@@ -186,6 +187,8 @@ export class PumpSchedulesCard implements OnInit {
     const steps = d.steps.map((s) => ({ time: s.time, percent: Math.round(Number(s.percent)) }));
     if (steps.some((s) => !s.time || !Number.isFinite(s.percent) || s.percent < 0 || s.percent > 100)) { this.formError.set(tl('pump_schedules.jeder_schritt_braucht_eine')); return; }
     if (new Set(steps.map((s) => s.time)).size !== steps.length) { this.formError.set(tl('pump_schedules.jede_uhrzeit_darf_nur')); return; }
+    const floor = this.data()?.pump?.floor;
+    if (floor && steps.some((s) => s.percent > 0 && s.percent < floor)) { this.formError.set(tl('pump.floor_plan_error', { n: floor })); return; }
     const { id, ...body } = { ...d, steps };
     this.saving.set(true);
     (id === undefined ? this.api.createPumpProfile(body) : this.api.updatePumpProfile(id, body)).subscribe({

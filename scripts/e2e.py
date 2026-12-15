@@ -1,6 +1,7 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
-im Temperaturverlauf, die Einstellungen öffnen eingeklappt, ein simulierter Sensorausfall erscheint in der Übersicht.
+im Temperaturverlauf, die Einstellungen öffnen eingeklappt (Pumpe lässt sich auf den SmartDrift-Adapter umstellen), ein
+simulierter Sensorausfall erscheint in der Übersicht.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -185,6 +186,25 @@ def settings_collapsed(page: Page, errors: list[str]) -> None:
     print(f"  Einstellungen: {heads.count()} Bereiche eingeklappt, ?bereich=system öffnet „System“")
 
 
+def pump_settings(page: Page, errors: list[str]) -> None:
+    """Einstellungen > Pumpe: Ansteuerung auf SmartDrift-Adapter umstellen zeigt die Instanz, „Adapter prüfen“ antwortet
+    (nur ansehen, nicht speichern)."""
+    page.goto(BASE + "/einstellungen")
+    page.wait_for_load_state("networkidle")
+    page.locator("section.card > button.head", has_text="Pumpe").click()
+    page.locator('select[name="pif"]').select_option("smartdrift")
+    inst = page.locator('input[name="psi"]')
+    if not inst.is_visible() or inst.input_value() != "aquamedic-smartdrift.0" or page.locator('input[name="ps"]').count():
+        errors.append("Einstellungen Pumpe: Feld für die Adapter-Instanz fehlt oder 0–10-V-Datenpunkt bleibt sichtbar")
+    page.locator("button.link", has_text="Adapter prüfen").click()
+    res = page.locator(".testrow .res", has_text="Demo")
+    try:
+        res.wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        errors.append("Einstellungen Pumpe: „Adapter prüfen“ zeigt kein Ergebnis")
+    print("  Einstellungen Pumpe: SmartDrift-Adapter wählbar, „Adapter prüfen“ antwortet")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -214,6 +234,7 @@ def main() -> int:
                 water_change_markers(page, tok, errors)
                 alarm_markers(page, errors)
                 settings_collapsed(page, errors)
+                pump_settings(page, errors)
                 sensor_outage(page, tok, errors)
             else:
                 mobile_menu(page, errors)
@@ -224,7 +245,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Sensorausfall, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift, Sensorausfall, Handy-Menü.")
     return 0
 
 

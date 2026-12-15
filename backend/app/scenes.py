@@ -24,7 +24,7 @@ from sqlalchemy import select
 
 from . import modes
 from .config import get_config
-from .controls import Blocked, get_controls
+from .controls import Blocked, Unavailable, get_controls
 from .db import Scene, session, utcnow
 from .i18n import _
 
@@ -48,6 +48,8 @@ def target(a: dict) -> str:
 
 
 def value(a: dict):  # noqa: ANN201
+    if a["type"] == "pump" and (pump := get_config().pump) and a.get("percent") is not None:
+        return pump.clamp(a["percent"])  # so, wie die Pumpe ihn annimmt (SmartDrift: mindestens 30 %)
     return {"device": a.get("on"), "pump": a.get("percent"), "feeding": a.get("start"), "waterchange": a.get("start")}[a["type"]]
 
 
@@ -80,7 +82,7 @@ def validate_actions(raw: list[dict]) -> list[dict]:
                 raise ValueError(_("Drehzahl muss zwischen 0 und 100 % liegen.")) from None
             if not 0 <= pct <= 100:
                 raise ValueError(_("Drehzahl muss zwischen 0 und 100 % liegen."))
-            item = {"type": "pump", "percent": max(cfg.pump.speed_min, min(cfg.pump.speed_max, pct))}
+            item = {"type": "pump", "percent": cfg.pump.clamp(pct)}
         elif kind == "feeding":
             if not cfg.feeding:
                 raise ValueError(_("Keine Fütterung konfiguriert"))
@@ -212,7 +214,7 @@ async def _apply(actions: list[dict], user: str | None, name: str) -> list[dict]
             elif a["type"] == "waterchange":
                 await ctl.waterchange(a["start"], user=user, source=SOURCE, scene=name)
                 await modes.settle()
-        except Blocked as e:
+        except (Blocked, Unavailable) as e:
             errors.append({"target": target(a), "error": str(e)})
         except Exception as e:  # noqa: BLE001 - die übrigen Aktionen trotzdem ausführen
             log.warning("Szene %s: %s fehlgeschlagen: %s", name, target(a), e)

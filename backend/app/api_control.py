@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from . import auth, modes
-from .controls import Blocked, get_controls
+from .controls import Blocked, Unavailable, get_controls
 from .temperature import PRESETS
 
 log = logging.getLogger("aquarium.api")
@@ -67,6 +67,8 @@ async def set_speed(body: PumpBody):
         raise HTTPException(404, _("Keine Pumpe konfiguriert"))
     try:
         await c.set_speed(body.percent)
+    except Unavailable as e:
+        raise HTTPException(409, str(e))
     except httpx.HTTPError as e:
         raise _io_error(e)
     return c.snapshot()

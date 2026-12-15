@@ -11,6 +11,7 @@ import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 import { modeText } from '../core/modes';
+import { pumpNotes, pumpPresets } from '../core/pump';
 @Component({
   selector: 'app-control',
   imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard],
@@ -39,16 +40,17 @@ import { modeText } from '../core/modes';
         @if (c.pump; as p) {
           <section class="card pump">
             <h2>{{ p.name }}</h2>
+            @for (n of pumpNotes(p); track n.text) { <p class="note" [class.alarm]="n.alarm" [attr.role]="n.alarm ? 'alert' : null">{{ n.text }}</p> }
             <div class="speed"><span class="num">{{ shown() }}</span><span class="unit">%</span></div>
             <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" [attr.aria-label]="tr('control.drehzahl_in_prozent')"
                    [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()"
                    (input)="drag.set(+$any($event.target).value)" (change)="release(+$any($event.target).value)" />
             <div class="presets">
-              @for (v of presets(p.min, p.max); track v) {
-                <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || !session.canEdit()" (click)="release(v)">{{ v }} %</button>
+              @for (v of presets(p.min, p.max, p.floor); track v) {
+                <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()" (click)="release(v)">{{ v }} %</button>
               }
             </div>
-            @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
+            @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}@if (p.floor) { {{ ' ' + tr('pump.floor_hint', { n: p.floor }) }} }</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
             @if (p.hold) { <p class="muted small plan">{{ tr(p.hold === 'waterchange' ? 'modes.pump_hold_waterchange' : 'modes.pump_hold_feeding') }}</p> }
             @if (c.pump_schedule; as ps) {
               <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
@@ -104,11 +106,14 @@ import { modeText } from '../core/modes';
     .btn.stop { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     a { color: var(--accent); }
     .plan { margin-top: 4px; }
+    .note { margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--card-edge); font-size: 0.9rem; }
+    .note.alarm { border-color: var(--alarm); }
   `,
 })
 export class Control implements OnInit {
   protected readonly tr = t;
   protected readonly modeText = modeText;
+  protected readonly pumpNotes = pumpNotes;
   protected readonly fmtT = fmtT;
   store = inject(ControlStore);
   session = inject(Session);
@@ -142,7 +147,7 @@ export class Control implements OnInit {
     return t.toDateString() === new Date().toDateString() ? tl('when.today_at', { t: tm }) : tl('when.day_short', { d: t.toLocaleDateString(locale(), { weekday: 'short' }), t: tm });
   }
 
-  presets(min: number, max: number) {
-    return [0, 25, 50, 75, 100].filter((v) => v >= min && v <= max);
+  presets(min: number, max: number, floor?: number | null) {
+    return pumpPresets(min, max, floor);
   }
 }

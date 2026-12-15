@@ -6,6 +6,7 @@ import { ApiService, Scene, SceneAction, SceneDraft, SceneTargets, SceneTimer } 
 import { dtf, locale, t, tl } from '../core/i18n';
 import { actionsText, durationText, sceneIcon, timerText, weekdays } from '../core/scenes';
 import { Session } from '../core/session';
+import { pumpRuns } from '../core/pump';
 import { userLabel } from '../core/user-label';
 
 type Choice = 'keep' | 'on' | 'off';
@@ -122,6 +123,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
                       <input type="range" name="pump" [min]="p.min" [max]="p.max" step="5" [(ngModel)]="f.pump" [attr.aria-label]="tr('control.drehzahl_in_prozent')" />
                       <b>{{ f.pump }} %</b>
                     </div>
+                    @if (pumpRuns(f.pump, p.floor) !== +f.pump) { <small class="muted runs">{{ tr('pump.runs_at', { n: pumpRuns(f.pump, p.floor) }) }}</small> }
                   }
                 </li>
               }
@@ -242,6 +244,7 @@ const tm: { format(d: Date | number): string } = { format: (d) => dtf({ hour: '2
     .seg button + button { border-left: 1px solid var(--card-edge); }
     .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
     .pump { display: flex; align-items: center; gap: 12px; width: 100%; }
+    .runs { display: block; width: 100%; }
     .pump input { flex: 1; height: 40px; padding: 0; border: 0; accent-color: var(--accent); }
     .check { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 0.95rem; }
     .check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
@@ -272,6 +275,7 @@ export class ScenesPage implements OnInit {
   protected readonly duration = durationText;
   protected readonly timer = timerText;
   protected readonly userLabel = userLabel;
+  protected readonly pumpRuns = (v: number | string, floor?: number | null) => pumpRuns(Math.round(Number(v)), floor);
   private api = inject(ApiService);
   session = inject(Session);
   scenes = signal<Scene[]>([]);

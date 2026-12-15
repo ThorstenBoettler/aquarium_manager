@@ -95,8 +95,17 @@ class DemoIoBroker:
             self.changed[dev.switch_id] = now - 3 * 3600
         assert cfg.pump and cfg.feeding
         self.pump_id = cfg.pump.speed_id
-        self.values[self.pump_id] = 60
-        self.changed[self.pump_id] = now - 3600
+        self.sd: str | None = None  # Instanz des simulierten SmartDrift-Adapters
+        if cfg.pump.interface == "smartdrift":
+            self.sd = cfg.pump.smartdrift_instance
+            for sid, val in {"info.connection": True, "control.power": True, "control.flow": 60, "control.timer": False,
+                             "control.feed": False, "schedule.mode": 0, "schedule.flow": 50, "faults.list": "",
+                             "programs.active": ""}.items():
+                self.values[f"{self.sd}.{sid}"] = val
+                self.changed[f"{self.sd}.{sid}"] = now - 3600
+        else:
+            self.values[self.pump_id] = 60
+            self.changed[self.pump_id] = now - 3600
         self.feed = cfg.feeding
         self.wc = cfg.waterchange
         if self.wc:
@@ -174,5 +183,21 @@ class DemoIoBroker:
             return
         if self.wc and state_id == self.wc.trigger_id and self._script("waterchange"):
             state_id = self.wc.active_id
+        if self.sd and state_id.startswith(self.sd + "."):
+            self._smartdrift(state_id[len(self.sd) + 1:], value)
+            return
         self.values[state_id] = value
         self.changed[state_id] = time.time()
+
+    def _smartdrift(self, sid: str, value: Any) -> None:
+        """Verhält sich wie Adapter und Pumpe: unter 30 % hebt die Pumpe an, nach dem Ausschalten ihres Zeitplans
+        behält sie dessen Leistung."""
+        from .config import SMARTDRIFT_MIN_FLOW
+
+        key = f"{self.sd}.{sid}"
+        if sid == "control.flow":
+            value = max(SMARTDRIFT_MIN_FLOW, int(value))
+        elif sid == "control.timer" and not value and self.values.get(f"{self.sd}.control.timer"):
+            self.values[f"{self.sd}.control.flow"] = max(SMARTDRIFT_MIN_FLOW, int(self.values.get(f"{self.sd}.schedule.flow") or 0))
+        self.values[key] = value
+        self.changed[key] = time.time()

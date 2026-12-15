@@ -51,6 +51,10 @@ def _validate(body: ProfileIn, exclude_id: int | None) -> None:
     if bad:
         raise HTTPException(422, _("Die Pumpe ist auf {lo}–{hi} % begrenzt (Einstellungen > Pumpe). Ungültig: {bad}",
                                     lo=pump.speed_min, hi=pump.speed_max, bad=", ".join(f"{s.time} = {s.percent} %" for s in bad)))
+    low = [s for s in body.steps if pump.floor and 0 < s.percent < pump.floor]
+    if low:
+        raise HTTPException(422, _("Die SmartDrift läuft mit mindestens {n} %, 0 % schaltet sie aus. Ungültig: {bad}",
+                                    n=pump.floor, bad=", ".join(f"{s.time} = {s.percent} %" for s in low)))
     if body.enabled:
         with session() as s:
             others = [p for p in s.scalars(select(PumpProfile)) if p.enabled and p.id != exclude_id]
@@ -76,7 +80,8 @@ async def list_profiles():
     ctl = get_controls()
     return {
         "configured": True,
-        "pump": {"name": cfg.pump.name, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max, "speed": ctl.pump_speed},
+        "pump": {"name": cfg.pump.name, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max, "speed": ctl.pump_speed,
+                 "floor": cfg.pump.floor},
         "profiles": [_out(p) for p in profiles],
         "status": sch.pump_status,
     }

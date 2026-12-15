@@ -198,7 +198,7 @@ class Scheduler:
         if want is None:
             self.pump_status, self.pump_last, self.pump_override = None, None, False
             return None
-        want = max(pump.speed_min, min(pump.speed_max, want))  # type: ignore[union-attr]
+        want = pump.clamp(want)  # type: ignore[union-attr]  # SmartDrift: 1–29 % läuft als 30 %
         if self.pump_last != want:  # nächster Schritt erreicht: Übersteuerung endet
             self.pump_override = False
         self.pump_last = want

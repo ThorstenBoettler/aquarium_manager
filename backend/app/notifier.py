@@ -145,6 +145,7 @@ class Notifier:
         self.last_digest: str | None = None
         self.io_down_since: float | None = None
         self.influx_down_since: float | None = None
+        self.pump_down_since: float | None = None  # SmartDrift-Pumpe nicht verbunden seit
         self.temp_level = 0
         self.temp_value: float | None = None
         self.temp_paused = False  # Temperaturalarm ruht gerade (Wasserwechsel)
@@ -227,6 +228,8 @@ class Notifier:
             if now - self.io_down_since > down_after:
                 out["down:iobroker"] = Alert("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung", since=self.io_down_since)
 
+        self._pump(out, unknown, now, down_after)
+
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
             if fs["reason"] == "no_data":
@@ -282,6 +285,34 @@ class Notifier:
             unknown |= {k for k in self.sent if k.startswith("wv:")}
         return out, unknown
 
+    def _pump(self, out: dict[str, Alert], unknown: set[str], now: float, down_after: float) -> None:
+        """Strömungspumpe über den SmartDrift-Adapter: Fehler der Pumpe und fehlende Verbindung."""
+        from .smartdrift import fault_name
+
+        cfg, ctl = get_config(), get_controls()
+        pump = cfg.pump
+        if not pump or pump.interface != "smartdrift":
+            self.pump_down_since = None
+            return
+        dev = ctl.pump_device
+        if not ctl.io_ok or dev is None:
+            unknown |= {"pump:offline", "pump:fault"}  # ioBroker weg: das meldet schon „ioBroker nicht erreichbar“
+            return
+        if dev.connected:
+            self.pump_down_since = None
+            if dev.faults:
+                out["pump:fault"] = Alert("pump", _("Strömungspumpe meldet Fehler"),
+                                          _("{name} meldet: {list}. Bitte die Pumpe prüfen.", name=pump.name,
+                                            list=", ".join(fault_name(f) for f in dev.faults)), "/steuerung", level=2)
+            return
+        unknown.add("pump:fault")  # ohne Verbindung sind die Fehlerflags nicht aktuell
+        self.pump_down_since = self.pump_down_since or now
+        if now - self.pump_down_since > down_after:
+            inst = pump.smartdrift_instance
+            body = (_("Der SmartDrift-Adapter ({inst}) hat keine Verbindung zur Pumpe. Die App kann die Leistung solange weder lesen noch setzen. Bitte Pumpe, WLAN und Adapter-Instanz prüfen.", inst=inst)
+                    if dev.found else _("Die Adapter-Instanz {inst} wurde in ioBroker nicht gefunden. Die App kann die Pumpe nicht steuern.", inst=inst))
+            out["pump:offline"] = Alert("pump", _("Strömungspumpe nicht verbunden"), body, "/steuerung", since=self.pump_down_since)
+
     def all_clear(self, key: str) -> tuple[str, str, str] | None:
         """Entwarnung (Titel, Text, Link) für einen beendeten Alarm; None = keine Entwarnung für diese Meldung."""
         lim = get_config().temperature_limits
@@ -302,6 +333,10 @@ class Notifier:
             return (_("InfluxDB wieder erreichbar"), _("Temperatur und Stromdaten sind wieder abrufbar."), "/")
         if key == "down:iobroker":
             return (_("ioBroker wieder erreichbar"), _("Geräte können wieder gelesen und geschaltet werden."), "/steuerung")
+        if key == "pump:offline":
+            return (_("Strömungspumpe wieder verbunden"), _("Die App kann die Leistung wieder lesen und setzen."), "/steuerung")
+        if key == "pump:fault":
+            return (_("Strömungspumpe wieder in Ordnung"), _("Die Pumpe meldet keine Fehler mehr."), "/steuerung")
         if key == "heating:no_data":
             return (_("Heizungsregelung läuft wieder"), _("Es kommen wieder Temperaturwerte, der Heizstab wird wieder geregelt."), "/")
         if key == "heating:runtime":

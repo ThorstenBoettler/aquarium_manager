@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from . import mode_runner, watchdog
+from . import mode_runner, smartdrift, watchdog
 from .config import get_config
 from .events import (
     EventStore, InfluxEventStore, MemoryEventStore, build_intervals, range_days, split_by_day,
@@ -23,6 +23,10 @@ WATERCHANGE = "waterchange"
 
 class Blocked(Exception):
     """Befehl wurde durch die Sicherheitsabschaltung abgelehnt."""
+
+
+class Unavailable(Exception):
+    """Befehl nicht möglich, weil das Gerät gerade nicht erreichbar ist (z. B. SmartDrift-Pumpe nicht verbunden)."""
 
 ACTION_WINDOW_S = 30  # Statuswechsel bis 30 s nach einem App-Befehl gelten als "App"
 
@@ -44,6 +48,7 @@ class Controls:
         self.on: dict[str, bool | None] = {}
         self.changed: dict[str, int | None] = {}
         self.pump_speed: float | None = None
+        self.pump_device: smartdrift.Status | None = None  # Ansteuerung über den SmartDrift-Adapter
         self._pump_prev: float | None = None
         self._pump_action: tuple[float, str, int] | None = None
         self.on_pump_change = None  # Hook (percent, source), vom Zeitplan gesetzt
@@ -64,7 +69,10 @@ class Controls:
     # ------------------------------------------------------------ Lesen
     def _ids(self) -> dict[str, str]:
         ids = {f"dev:{k}": d.switch_id for k, d in self.cfg.devices.items()}
-        if self.cfg.pump:
+        if self.cfg.pump and self.cfg.pump.interface == "smartdrift":
+            for name, sid in smartdrift.ids(self.cfg.pump.smartdrift_instance).items():
+                ids["pump:" + name] = sid
+        elif self.cfg.pump:
             ids["pump"] = self.cfg.pump.speed_id
         if self.cfg.feeding:
             ids["feed_active"] = self.cfg.feeding.active_id
@@ -113,7 +121,11 @@ class Controls:
                 self.changed[key] = st.get("lc") if st else None
                 if self.on[key] is not None:
                     known[key] = self.on[key]  # type: ignore[assignment]
-            if (st := get("pump")) is not None:
+            if self.cfg.pump and self.cfg.pump.interface == "smartdrift":
+                self.pump_device = smartdrift.parse({name: get("pump:" + name) for name in smartdrift.STATES})
+                self.pump_speed = self.pump_device.speed
+                self._detect_pump_change(self.pump_speed)
+            elif (st := get("pump")) is not None:
                 try:
                     self.pump_speed = float(st["val"])
                 except (TypeError, ValueError):
@@ -152,6 +164,7 @@ class Controls:
         for key in self.cfg.devices:
             self.on[key] = None
         self.pump_speed = None
+        self.pump_device = None
         self._pump_prev = None
         self.feed_active, self.feed_remaining = None, None
         self.wc_active = None
@@ -257,9 +270,20 @@ class Controls:
     async def set_speed(self, percent: float, source: str = "app") -> int:
         pump = self.cfg.pump
         assert pump
-        value = int(round(min(pump.speed_max, max(pump.speed_min, percent))))
-        self._pump_action = (time.time(), source, value)
-        await self.io.set(pump.speed_id, value)
+        value = pump.clamp(percent)
+        if pump.interface == "smartdrift":
+            st = self.pump_device
+            if st is None or not st.connected:
+                raise Unavailable(_("Die Strömungspumpe ist nicht verbunden (SmartDrift-Adapter, Instanz {inst}).",
+                                    inst=pump.smartdrift_instance) if st is None or st.found else
+                                  _("Die Adapter-Instanz {inst} wurde in ioBroker nicht gefunden.", inst=pump.smartdrift_instance))
+            self._pump_action = (time.time(), source, value)
+            for sid, val in smartdrift.commands(st, value):
+                await self.io.set(f"{pump.smartdrift_instance}.{sid}", val)
+            smartdrift.assume(st, value)
+        else:
+            self._pump_action = (time.time(), source, value)
+            await self.io.set(pump.speed_id, value)
         self.pump_speed = value
         self._pump_prev = value
         if source == "app" and self.on_pump_change:
@@ -323,7 +347,8 @@ class Controls:
             ],
             "pump": {"name": cfg.pump.name, "speed": self.pump_speed, "min": cfg.pump.speed_min, "max": cfg.pump.speed_max,
                      "waterchange_percent": cfg.pump.waterchange_percent, "feeding_percent": cfg.pump.feeding_percent,
-                     "hold": modes.reason("pump")}
+                     "hold": modes.reason("pump"), "interface": cfg.pump.interface, "floor": cfg.pump.floor,
+                     "device": self._pump_view()}
             if cfg.pump else None,
             "pump_schedule": self._pump_sched(),
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
@@ -336,6 +361,13 @@ class Controls:
             "demo": cfg.app.demo,
             "server_time": int(time.time() * 1000),
         }
+
+    def _pump_view(self) -> dict | None:
+        """SmartDrift: Verbindung, Fehler, eigener Zeitplan/Futterpause der Pumpe, Programm des Adapters."""
+        if not self.cfg.pump or self.cfg.pump.interface != "smartdrift":
+            return None
+        view = (self.pump_device or smartdrift.Status()).view()
+        return {**view, "instance": self.cfg.pump.smartdrift_instance, "known": self.pump_device is not None}
 
     @staticmethod
     def _pump_sched() -> dict | None:

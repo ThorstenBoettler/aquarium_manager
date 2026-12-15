@@ -7,6 +7,7 @@ from contextlib import closing
 import json
 import logging
 import os
+import re
 import sqlite3
 from functools import lru_cache
 from pathlib import Path
@@ -101,9 +102,16 @@ class DeviceCfg(BaseModel):
     state: MeterCfg | None = None   # von ioBroker geloggter Schaltzustand (füllt Lücken im Schaltprotokoll)
 
 
+SMARTDRIFT_MIN_FLOW = 30  # kleinere Werte hebt die SmartDrift selbst auf 30 % an; 0 % = Pumpe aus
+
+
 class PumpCfg(BaseModel):
     name: str = "Strömungspumpe"
-    speed_id: str
+    # Ansteuerung: "analog" = ein Datenpunkt 0–100 % (z. B. Shelly mit 0–10-V-Ausgang), "smartdrift" = direkt über den
+    # ioBroker-Adapter aquamedic-smartdrift (Aqua Medic SmartDrift/EcoDrift im Heimnetz, ohne 0–10-V-Kabel)
+    interface: str = Field("analog", pattern="^(analog|smartdrift)$")
+    speed_id: str = ""  # nur bei "analog"
+    smartdrift_instance: str = "aquamedic-smartdrift.0"  # nur bei "smartdrift"
     speed_min: int = 0
     speed_max: int = 100
     power: MeterCfg | None = None
@@ -111,6 +119,35 @@ class PumpCfg(BaseModel):
     # Drehzahl während Wasserwechsel-Modus bzw. Fütterung (leer = unverändert); danach Pumpenplan bzw. alter Wert
     waterchange_percent: int | None = Field(None, ge=0, le=100)
     feeding_percent: int | None = Field(None, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _check(self) -> "PumpCfg":
+        self.speed_id = self.speed_id.strip()
+        self.smartdrift_instance = self.smartdrift_instance.strip()
+        if self.interface == "analog" and not self.speed_id:
+            raise ValueError("speed_id: Datenpunkt der Drehzahl fehlt")
+        if self.interface == "smartdrift":
+            if not re.fullmatch(r"[a-z0-9_-]+\.\d+", self.smartdrift_instance):
+                raise ValueError("smartdrift_instance: Adapter-Instanz wie „aquamedic-smartdrift.0“ erwartet")
+            low = [p for p in (self.waterchange_percent, self.feeding_percent) if p is not None and 0 < p < SMARTDRIFT_MIN_FLOW]
+            if low:
+                raise ValueError(f"Die SmartDrift läuft mit mindestens {SMARTDRIFT_MIN_FLOW} %, 0 % schaltet sie aus. "
+                                 f"Ungültig: {', '.join(f'{p} %' for p in low)}")
+        return self
+
+    @property
+    def floor(self) -> int | None:
+        """Kleinster Wert über 0, mit dem die Pumpe tatsächlich läuft (None = keine Untergrenze außer speed_min)."""
+        return SMARTDRIFT_MIN_FLOW if self.interface == "smartdrift" else None
+
+    def clamp(self, percent: float) -> int:
+        """Wert, den die Pumpe bei diesem Sollwert tatsächlich annimmt: begrenzt auf speed_min/speed_max, bei der
+        SmartDrift werden Werte unter 30 % zu 30 % (das täte die Pumpe sonst selbst, und Pumpenplan, Szenen und
+        Wasserwechsel/Fütterung würden die Abweichung für eine Änderung von außen halten)."""
+        v = int(round(min(self.speed_max, max(self.speed_min, percent))))
+        if self.floor and 0 < v < self.floor:
+            v = self.floor
+        return v
 
 
 class FeedingCfg(BaseModel):
@@ -221,6 +258,7 @@ class NotificationsCfg(BaseModel):
     supplies: bool = True          # Vorrat geht zur Neige (Futter, Dünger ...) oder läuft ab
     heating: bool = True           # Heizungsregelung: kein Messwert oder Heizstab läuft zu lange
     system: bool = True            # App selbst: Hintergrundaufgabe hängt, automatische Sicherung fehlgeschlagen
+    pump: bool = True              # Strömungspumpe über SmartDrift-Adapter: meldet Fehler oder ist nicht verbunden
     reminder_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     repeat_hours: int = Field(6, ge=1, le=48)  # Wiederholung bei anhaltendem Alarm
     all_clear: bool = True         # Entwarnung senden, sobald ein Alarm vorbei ist

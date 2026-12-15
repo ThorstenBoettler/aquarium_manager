@@ -93,7 +93,7 @@ def targets_for(mode: str) -> dict[str, bool | int]:
     pump = cfg.pump
     pct = (pump.waterchange_percent if mode == WATERCHANGE else pump.feeding_percent) if pump else None
     if pump and pct is not None:
-        out["pump"] = int(max(pump.speed_min, min(pump.speed_max, pct)))
+        out["pump"] = pump.clamp(pct)
     return out
 
 
@@ -154,6 +154,8 @@ async def _switch(t: str, value, mode: str, user: str | None) -> bool:  # noqa: 
         elif t == "pump":
             if not get_config().pump:
                 return True
+            if ctl.pump_speed is None:
+                return False  # Drehzahl unbekannt (ioBroker weg, SmartDrift nicht verbunden): später erneut
             if _same(t, ctl.pump_speed, value):
                 return True
             await ctl.set_speed(float(value), source=SOURCES[mode])
