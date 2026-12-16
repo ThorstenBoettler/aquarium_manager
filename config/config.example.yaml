@@ -207,6 +207,21 @@ notifications:
   vacation_connection_after_min: 5  # Urlaubsmodus: Verbindungsalarm schneller
   # Einzeln abschaltbar: temperature, failsafe, reminders, water_values, waterchange_mode, connection, supplies (true/false)
 
+# Optional: Meldungen zusätzlich per WhatsApp über eine eigene OpenWA-Instanz (https://github.com/rmyndharis/OpenWA).
+# Am einfachsten unter Einstellungen → Benachrichtigungen einrichten (dort auch der API-Token, verschlüsselt in der DB).
+# Token alternativ als AQUARIUM_OPENWA_TOKEN in aquarium.env. Anleitung: docs/EINRICHTUNG.md
+#openwa:
+#  enabled: true
+#  url: http://192.168.1.20:2785          # ohne /api
+#  session_id: 8f3c2b1a-…                 # Session ID (UUID) aus dem OpenWA-Dashboard
+#  target: "+49 171 1234567"              # eine Telefonnummer mit Ländervorwahl oder Gruppen-ID (…@g.us)
+#  monitor: true                          # per Push melden, wenn der Versand gestört ist ...
+#  monitor_after_min: 15                  # ... und zwar nach so vielen Minuten
+#  max_per_hour: 20                       # höchstens so viele WhatsApp-Nachrichten pro Stunde
+#  send:                                  # was per WhatsApp kommt (unabhängig von Push)
+#    reminders: false
+#    supplies: false
+
 # Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins
 # sehen ihn). Bei privatem Repository AQUARIUM_GITHUB_TOKEN in aquarium.env setzen oder enabled: false.
 # Anzeige: Temperatureinheit C oder F (gespeichert wird immer in °C, der Sensor muss °C liefern)

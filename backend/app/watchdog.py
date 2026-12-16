@@ -35,6 +35,7 @@ def _limits() -> dict[str, float]:
         "supplies": 300,
         "backup": 300,
         "sensor": 120,  # Sensorüberwachung, Takt 30 s (läuft auch ohne eingerichtete Überwachung)
+        "whatsapp": 120,  # WhatsApp-Versand, Takt 2 s (läuft auch, wenn WhatsApp aus ist)
     }
 
 

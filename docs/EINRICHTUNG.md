@@ -10,6 +10,7 @@ die Bedienung für alle anderen in der [Anleitung](ANLEITUNG.md), Hinweise zu de
 - [Konfiguration](#konfiguration)
 - [Funktionsweise im Detail](#funktionsweise-im-detail)
 - [Benachrichtigungen (Browser-Push)](#benachrichtigungen-browser-push)
+- [WhatsApp über OpenWA (optional)](#whatsapp-über-openwa-optional)
 - [HTTPS und Zugriff](#https-und-zugriff)
 - [Sicherung](#sicherung)
 - [Sicherheit](#sicherheit)
@@ -123,6 +124,62 @@ Alle Alarme kommen aus der App. Fällt sie selbst aus (abgestürzt, hängt, LXC 
 - **ioBroker-Datenpunkt:** Alternativ schreibt die App die aktuelle Zeit (ms) in einen Datenpunkt, z. B. `0_userdata.0.aquarium.lebenszeichen` (vorher in ioBroker als Zahl anlegen). Ein ioBroker-Skript kann melden, wenn er sich länger nicht ändert.
 
 Unter Einstellungen → System steht außerdem, wann jede Hintergrundaufgabe zuletzt lief. `GET /api/health` antwortet mit 503, sobald eine hängt (der Docker-Container gilt dann als „unhealthy“), und die App schickt dazu eine Push-Nachricht, solange sie noch senden kann.
+
+## WhatsApp über OpenWA (optional)
+
+Zusätzlich zu Push kann die App ausgewählte Meldungen als WhatsApp-Nachricht an **eine** Telefonnummer oder Gruppe
+schicken. Dafür braucht es eine eigene [OpenWA](https://github.com/rmyndharis/OpenWA)-Instanz im Heimnetz (Docker oder
+Proxmox-Community-Script, Standard-Port 2785). Ohne Einrichtung ist alles aus, und Push läuft unabhängig davon weiter.
+
+**Zweitnummer:** Die OpenWA-Sitzung sollte mit einer eigenen Nummer laufen (Prepaid-SIM, auch WhatsApp Business), nicht
+mit der eigenen. Nachrichten, die man selbst verschickt, lösen auf dem Handy keine Benachrichtigung aus, und ein Problem
+mit OpenWA trifft dann nicht das eigene Konto. OpenWA nutzt WhatsApp Web; die App schickt deshalb nur wenige
+Nachrichten an einen festen Empfänger und begrenzt sie pro Stunde.
+
+**In OpenWA:**
+1. Im Dashboard eine Sitzung anlegen und starten, den QR-Code mit dem Handy der Zweitnummer scannen (WhatsApp →
+   Verknüpfte Geräte). Die Sitzung muss „ready“ (verbunden) zeigen.
+2. Unter API-Schlüssel einen eigenen Schlüssel mit Rolle **Operator** anlegen, am besten beschränkt auf diese Sitzung
+   und den Chat des Empfängers. Den Schlüssel gleich kopieren.
+3. Vom eigenen Handy einmal an die Zweitnummer schreiben und sie als Kontakt speichern. Soll eine Gruppe die
+   Nachrichten bekommen, die Zweitnummer in die Gruppe aufnehmen.
+
+**In der App** (Admin, Einstellungen → Benachrichtigungen → WhatsApp (OpenWA)):
+1. „Benachrichtigungen zusätzlich per WhatsApp senden“ einschalten.
+2. **Server-URL**, z. B. `http://192.168.1.20:2785` (ein angehängtes `/api` entfernt die App selbst).
+3. **API-Token** eintragen. Er wird verschlüsselt gespeichert und nie wieder angezeigt; das Feld zeigt danach höchstens die
+   letzten vier Zeichen. „Entfernen“ löscht ihn.
+4. **Sitzung:** „Sitzungen laden“ und auswählen oder die Session ID (UUID) aus dem Dashboard einfügen. Ist der
+   Schlüssel auf einzelne Chats beschränkt, darf er die Liste nicht laden; dann die ID kopieren.
+5. **Empfänger:** Telefonnummer mit Ländervorwahl (`+49 171 1234567`, `0049…` oder `49171…`) oder eine Gruppe über
+   „Gruppen laden“. Eine Gruppen-ID (`120363…@g.us`) geht auch direkt. Unter dem Feld steht, wohin die Nachrichten
+   gehen.
+6. **„Verbindung prüfen & Testnachricht“** prüft nacheinander Server, Token, Sitzung und Empfänger und schickt eine
+   Testnachricht. Danach speichern.
+7. Unter „Was gemeldet wird“ gibt es jetzt die Spalten **Push** und **WhatsApp**. Standard für WhatsApp: alle Alarme,
+   Entwarnung und Urlaubsbericht an, tägliche Übersicht und Vorrat aus.
+
+Wie es arbeitet:
+
+- **Versand:** über eine eigene Hintergrundaufgabe („WhatsApp-Versand“ unter Einstellungen → System), damit ein langsames
+  OpenWA nie Push aufhält. Meldungen aus wenigen Sekunden gehen als eine Nachricht raus, höchstens 20 Nachrichten pro
+  Stunde (`openwa.max_per_hour`); was darüber hinaus kommt, sammelt sich und geht danach gebündelt raus. Klappt der
+  Versand nicht, versucht die App es bis zu einer Stunde lang erneut (nach 1, 2, 5, 10 und dann alle 15 Minuten), mit
+  demselben Idempotency-Key, damit OpenWA nichts doppelt schickt. „Angenommen“ heißt: OpenWA hat die Nachricht
+  übernommen, nicht dass sie schon auf dem Handy ist. Die Warteschlange liegt im Speicher; bei einem Neustart gehen
+  noch nicht gesendete Nachrichten verloren.
+- **Überwachung:** Alle 5 Minuten fragt die App den Status der Sitzung ab. Ist OpenWA länger als
+  `monitor_after_min` (Standard 15) nicht erreichbar oder die Sitzung getrennt, kommt per Push „WhatsApp-Versand
+  gestört“ (Kategorie „App selbst“), sofort, wenn eine Nachricht endgültig nicht zugestellt wurde. Läuft es wieder,
+  kommt eine Entwarnung. Abschaltbar mit „Per Push melden, wenn der WhatsApp-Versand gestört ist“.
+- **Token:** liegt verschlüsselt in der Datenbank (Schlüssel aus `AQUARIUM_SECRET_KEY`) und gilt nur für den Server, für
+  den er eingegeben wurde. Wer die Server-URL auf einen anderen Rechner ändert, muss den Token neu eingeben; so geht er
+  nie an einen anderen Server. Alternativ `AQUARIUM_OPENWA_TOKEN` in `aquarium.env` setzen: Er hat Vorrang, das Feld
+  in der App ist dann gesperrt. Wird eine Sicherung auf einer Installation mit anderem Secret Key zurückgespielt, ist
+  der gespeicherte Token nicht mehr lesbar und muss neu eingegeben werden.
+- **Netz:** Die App folgt keinen Weiterleitungen von OpenWA (der Token soll nicht an eine andere Adresse gehen). Läuft
+  OpenWA auf einem anderen Rechner, geht der Token per `http://` unverschlüsselt durchs Heimnetz; mit HTTPS vor OpenWA
+  (Reverse Proxy) ist er geschützt.
 
 ## HTTPS und Zugriff
 
@@ -264,6 +321,12 @@ Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`). Was bei ein
 | Push „Automatische Sicherung fehlgeschlagen“ | Platte voll, Rechte, oder der Zielordner (NAS) ist nicht eingehängt. Meldung steht unter Einstellungen → Sicherung |
 | „Einige gespeicherte Einstellungen sind ungültig …“ (Einstellungen) | Ein in der App gespeicherter Abschnitt passt nicht mehr (z. B. nach einem Update mit strengeren Grenzen) und gilt deshalb nicht, die übrigen schon. Abschnitt prüfen und neu speichern oder zurücksetzen |
 | „Unbekannter Push-Dienst“ | Der Browser nutzt einen Push-Dienst, den die App nicht kennt |
+| WhatsApp: „OpenWA nicht erreichbar“ | Adresse oder Port falsch, OpenWA läuft nicht, oder eine Firewall dazwischen. Die URL ohne `/api` eintragen |
+| WhatsApp: „OpenWA lehnt den API-Token ab“ | Schlüssel gelöscht, abgelaufen oder falsch kopiert. Neuen Schlüssel in OpenWA anlegen und eintragen |
+| WhatsApp: „Für diesen Server ist noch kein API-Token gespeichert“ | Die Server-URL zeigt auf einen anderen Rechner als beim Speichern des Tokens. Token neu eingeben |
+| WhatsApp: „Die WhatsApp-Sitzung ist nicht verbunden“ | Handy der Zweitnummer war lange offline oder die Verknüpfung wurde gelöst. Im OpenWA-Dashboard neu koppeln (QR-Code) |
+| WhatsApp: Testnachricht „angenommen“, kommt aber nicht an | Einmal vom Handy an die Zweitnummer schreiben und sie als Kontakt speichern. Bei Gruppen muss die Zweitnummer Mitglied sein |
+| WhatsApp: „Das ist die Nummer der OpenWA-Sitzung selbst“ | Als Empfänger ist die Zweitnummer eingetragen. Die eigene Nummer oder eine Gruppe eintragen |
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |
 | Stromverbrauch um Faktor 1000 falsch | `unit` (`Wh`/`kWh`) beim Energiezähler stimmt nicht |
 | Push-Schalter nicht verfügbar | Seite läuft über HTTP statt HTTPS |

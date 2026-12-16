@@ -2,6 +2,30 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.29.0]
+
+### WhatsApp-Benachrichtigungen über OpenWA (optional)
+- **Zweiter Kanal neben Push:** Unter Einstellungen > Benachrichtigungen gibt es den Bereich **WhatsApp (OpenWA)** (nur
+  Admin). Damit gehen ausgewählte Meldungen zusätzlich als WhatsApp-Nachricht an genau einen Empfänger, eine
+  Telefonnummer oder eine Gruppe, über eine selbst betriebene [OpenWA](https://github.com/rmyndharis/OpenWA)-Instanz.
+  Ein- und ausschaltbar; ohne Einrichtung ändert sich nichts.
+- **Einrichtung in der App:** Server-URL, API-Token, Sitzung („Sitzungen laden“ oder Session ID einfügen) und Empfänger
+  (Nummer mit Ländervorwahl in beliebiger Schreibweise oder Gruppe über „Gruppen laden“). „Verbindung prüfen &
+  Testnachricht“ prüft Schritt für Schritt Server, Token, Sitzung und Empfänger und schickt eine Testnachricht.
+- **Selbst wählen, was per WhatsApp kommt:** „Was gemeldet wird“ zeigt bei eingeschaltetem WhatsApp zwei Spalten,
+  **Push** und **WhatsApp**. Standard für WhatsApp: alle Alarme, Entwarnung und Urlaubsbericht an, tägliche Übersicht
+  und Vorrat aus.
+- **Token sicher abgelegt:** Der API-Token wird verschlüsselt in der Datenbank gespeichert, nie wieder angezeigt und
+  nur an den Server geschickt, für den er eingegeben wurde. Alternativ `AQUARIUM_OPENWA_TOKEN` in `aquarium.env`.
+- **Zuverlässiger Versand:** eigene Hintergrundaufgabe, damit Push nie auf OpenWA wartet. Gleichzeitige Meldungen gehen
+  als eine Nachricht raus, höchstens 20 Nachrichten pro Stunde, Wiederholung bis zu einer Stunde ohne doppelte
+  Nachrichten. Die letzten Nachrichten mit Zustand stehen in den Einstellungen.
+- **Neue Push-Meldung „WhatsApp-Versand gestört“:** wenn OpenWA länger als 15 Minuten (einstellbar) nicht erreichbar
+  oder die Sitzung getrennt ist, sofort bei einer endgültig nicht zugestellten Nachricht, mit Entwarnung. Abschaltbar.
+- **Push ohne Abo:** Ist WhatsApp eingerichtet, prüft die App die Alarme auch dann, wenn kein Gerät Push abonniert hat.
+- **Demo:** simuliert OpenWA, sodass Einrichtung und Testnachricht ohne echte Instanz ausprobiert werden können.
+- **Abhängigkeit:** `cryptography` steht jetzt direkt in `requirements.txt` (war schon über `pywebpush` installiert).
+
 ## [2.28.0]
 
 ### Strömungspumpe direkt über den SmartDrift-Adapter

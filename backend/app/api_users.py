@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import __version__, auth, users
+from . import __version__, auth, users, whatsapp
 from .config import get_config
 from .db import set_setting
 from .i18n import _
@@ -44,6 +44,7 @@ def auth_status(request: Request):
         "version": __version__,
         "temp_unit": get_config().display.temperature_unit,  # Anzeige in °C oder °F
         "features": get_config().features.model_dump(),  # eingeschaltete Funktionen (Menü, Kacheln, Knöpfe)
+        "whatsapp": whatsapp.enabled(),  # Alarme gehen zusätzlich per WhatsApp raus (Hinweis für alle Rollen)
     }
 
 

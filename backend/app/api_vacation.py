@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import auth, features, push, units
+from . import auth, features, i18n, push, units, whatsapp
 from .config import get_config
 from .db import SupplyItem, SupplyLog, User, Vacation, session
 from .i18n import _
@@ -246,6 +246,9 @@ async def send(v: Vacation, title: push.Text, body: push.Text, tag: str, url: st
     ok = 0
     for uid in await asyncio.to_thread(recipients, v):
         ok += await push.send_all(title, body, tag=tag, url=url, user_id=uid)
+    if whatsapp.wants("vacation"):  # zusätzlich an den WhatsApp-Empfänger (Sprache des Servers)
+        lang = i18n.default_lang()
+        ok += whatsapp.enqueue(tag, push.render(title, lang), push.render(body, lang), icon="info")
     return ok
 
 
@@ -361,7 +364,8 @@ async def catch_up_reminders() -> None:
     from .api_maintenance import mark_notified
     from .api_water import reminders
 
-    if not get_config().notifications.reminders:
+    to_push, to_wa = get_config().notifications.reminders, whatsapp.wants("reminders")
+    if not (to_push or to_wa):
         return
     try:
         items = [i for i in (await reminders())["items"] if i["state"] != "ok"]
@@ -376,7 +380,11 @@ async def catch_up_reminders() -> None:
         return ", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items)
 
     url = "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
-    await push.send_all(lambda: _("Nach dem Urlaub fällig"), text, tag="reminders", url=url)
+    if to_push:
+        await push.send_all(lambda: _("Nach dem Urlaub fällig"), text, tag="reminders", url=url)
+    if to_wa:
+        with i18n.use(i18n.default_lang()):
+            whatsapp.enqueue("reminders", _("Nach dem Urlaub fällig"), text(), icon="info")
 
 
 # ------------------------------------------------------------------ API
