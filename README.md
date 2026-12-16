@@ -2,8 +2,8 @@
 
 Web-App zum Überwachen und Steuern eines Aquariums im Heimnetz: Temperatur, Steckdosen, Strömungspumpe, Fütterung,
 Zeitpläne, Szenen, Stromverbrauch und Kosten, Wasserwerte und Wasserwechsel, Wartung, Vorrat, Tagebuch mit Bestand,
-Urlaubsmodus und Push-Benachrichtigungen. Die Oberfläche gibt es auf Deutsch und Englisch, am Handy als App
-installierbar.
+Urlaubsmodus und Push-Benachrichtigungen (optional auch per WhatsApp). Die Oberfläche gibt es auf Deutsch und
+Englisch, am Handy als App installierbar.
 
 **Technik:** Python/FastAPI (Backend), Angular (Frontend, PWA), SQLite (Daten der App), InfluxDB v2 (Messwerte),
 ioBroker-REST-API (Schalten der Shelly-Geräte). Ein Prozess, als systemd-Dienst in einem Debian-LXC oder als
@@ -13,7 +13,7 @@ Docker-Container.
 |---|---|
 | [Anleitung](docs/ANLEITUNG.md) | alle im Haushalt: Anmelden, Seiten, häufige Handgriffe, Push einschalten |
 | [Was tun bei welchem Alarm](docs/ALARME.md) | alle: jede Push-Nachricht und was dann zu tun ist |
-| [Einrichtung und Betrieb](docs/EINRICHTUNG.md) | wer die App betreut: Konfiguration, Funktionen im Detail, Push, HTTPS, Sicherung, Sicherheit, Docker, Sprachen, Fehlersuche |
+| [Einrichtung und Betrieb](docs/EINRICHTUNG.md) | wer die App betreut: Konfiguration, Funktionen im Detail, Push, WhatsApp, HTTPS, Sicherung, Sicherheit, Docker, Sprachen, Fehlersuche |
 | [Dokumentation](docs/DOKUMENTATION.md) | Technik: Architektur, Datenbank, Module, REST-API |
 | [CHANGELOG](CHANGELOG.md) | was sich in welcher Version geändert hat |
 

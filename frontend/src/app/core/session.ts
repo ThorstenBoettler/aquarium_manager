@@ -25,6 +25,8 @@ export class Session {
   isGuest = computed(() => !this.user() && this.guestAccess());
   /** Eingeschaltete Funktionen (Einstellungen → Funktionen). Aus = Menüpunkt, Kacheln und Knöpfe ausgeblendet. */
   features = signal<Features>({ ...ALL_FEATURES });
+  /** Alarme gehen zusätzlich per WhatsApp raus (Einstellungen → Benachrichtigungen, ab 2.29.0). */
+  whatsapp = signal(false);
 
   on(f: Feature) { return this.features()[f]; }
 
@@ -41,6 +43,7 @@ export class Session {
     this.guestAccess.set(s.guest_access);
     this.user.set(s.user);
     this.features.set(featuresFrom(s.features));
+    this.whatsapp.set(!!s.whatsapp);
   }
 }
 

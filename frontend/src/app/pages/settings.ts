@@ -5,8 +5,9 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, TaskHealth, UserInfo, UserList, fmt } from '../core/api';
+import { FEATURES, Features, ALL_FEATURES, ApiService, AuthSessionInfo, BackupInfo, BackupKind, BackupList, RestoreResult, Role, SettingsResponse, TaskHealth, UserInfo, UserList, WaRecent, WaSession, WaStatus, WaTestResult, fmt } from '../core/api';
 import { sensorTestText } from '../core/sensor';
+import { waStateText, waStatusText, waTargetText } from '../core/whatsapp';
 import { smartDriftTestText } from '../core/pump';
 import { deviceName } from '../core/format';
 import { PushService } from '../core/push';
@@ -36,6 +37,13 @@ const absOut = (v: unknown) => { const n = num(v); return n === null ? null : ro
 const dIn = (c: unknown) => { const n = num(c); return n === null ? null : round(dU(n), 3); };
 const dOut = (v: unknown) => { const n = num(v); return n === null ? null : round(dFromU(n), 3); };
 const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? d.join(' ') : '');
+
+/** Zeilen von „Was gemeldet wird“: Schlüssel wie in notifications bzw. openwa.send; push false = nur WhatsApp. */
+interface NotifRow { key: string; label: string; push: boolean }
+const WA_SEND_DEFAULT: Record<string, boolean> = {
+  temperature: true, failsafe: true, heating: true, water_values: true, waterchange_mode: true, connection: true, system: true,
+  pump: true, vacation: true, reminders: false, supplies: false, all_clear: true,
+};
 
 @Component({
   selector: 'app-settings',
@@ -95,22 +103,107 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
           }
           @if (push.error()) { <p class="err" role="alert">{{ push.error() }}</p> }
           @if (!push.contactSet() && session.isAdmin()) { <p class="warnbox">{{ tr('settings.bitte_unten_deine_e') }}</p> }
+          @if (session.whatsapp() && !session.isAdmin()) { <p class="muted hint">{{ tr('wa.also_info') }}</p> }
 
           @if (data()) {
+          <!-- WhatsApp über OpenWA (2.29.0) -->
+          <h3>{{ tr('wa.title') }}</h3>
+          <label class="check"><input type="checkbox" name="waOn" [(ngModel)]="wa.enabled" /> {{ tr('wa.enable') }}</label>
+          @if (wa.enabled) {
+            <div class="grid">
+              <label class="wide">{{ tr('wa.url') }} <input name="waUrl" [(ngModel)]="wa.url" placeholder="http://192.168.1.20:2785" autocomplete="off" /></label>
+              <label class="wide">{{ tr('wa.token') }}
+                @if (data()?.openwa?.token?.source === 'env') { <input name="waTok" [value]="tr('wa.token_env')" disabled /> }
+                @else { <input type="password" name="waTok" [(ngModel)]="waToken" autocomplete="new-password" [placeholder]="waTokenPlaceholder()" /> }
+              </label>
+            </div>
+            @if (data()?.openwa?.token; as tk) {
+              @if (tk.unreadable) { <p class="warnbox">{{ tr('wa.token_unreadable') }}</p> }
+              @else if (tk.other_host || (tk.set && waHostChanged())) { <p class="warnbox">{{ tr('wa.token_other_host') }}</p> }
+              @else if (tk.set && tk.source === 'app') {
+                <p class="muted hint">{{ tk.hint ? tr('wa.token_saved_hint', { h: tk.hint }) : tr('wa.token_saved') }}
+                  <button type="button" class="link" (click)="clearWaToken()">{{ tr('wa.token_remove') }}</button></p>
+              }
+            }
+            <div class="grid gap-top">
+              <label class="wide">{{ tr('wa.session') }} <input name="waSid" [(ngModel)]="wa.session_id" (ngModelChange)="wa.session_name = null" placeholder="8f3c2b1a-9d4e-4c7a-8b2f-1e6d5a4c3b2a" autocomplete="off" /></label>
+            </div>
+            <div class="testrow">
+              <button type="button" class="link" [disabled]="waBusy()" (click)="loadWaSessions()">{{ tr('wa.load_sessions') }}</button>
+              @if (wa.session_name) { <span class="res">{{ wa.session_name }}</span> }
+              <span class="res" [attr.data-ok]="ok('waSess')">{{ tests()['waSess'] }}</span>
+            </div>
+            @if (waSessions(); as list) {
+              <label>{{ tr('wa.pick_session') }}
+                <select name="waPickS" (change)="pickWaSession($any($event.target).value)">
+                  <option value="">{{ tr('wa.pick') }}</option>
+                  @for (x of list; track x.id) { <option [value]="x.id">{{ x.name }} · {{ x.status_text }}{{ x.phone ? ' · +' + x.phone : '' }}</option> }
+                </select>
+              </label>
+            }
+            <div class="grid gap-top">
+              <label class="wide">{{ tr('wa.target') }} <input name="waTo" [(ngModel)]="wa.target" (ngModelChange)="wa.target_name = null" [placeholder]="tr('wa.target_ph')" autocomplete="off" /></label>
+            </div>
+            @if (waTargetLine(); as line) { <p class="hint res" [attr.data-ok]="line.ok ? '' : 'false'">{{ line.text }}</p> }
+            <div class="testrow">
+              <button type="button" class="link" [disabled]="waBusy()" (click)="loadWaGroups()">{{ tr('wa.load_groups') }}</button>
+              <span class="res" [attr.data-ok]="ok('waGroups')">{{ tests()['waGroups'] }}</span>
+            </div>
+            @if (waGroups(); as list) {
+              <label>{{ tr('wa.pick_group') }}
+                <select name="waPickG" (change)="pickWaGroup($any($event.target).value)">
+                  <option value="">{{ tr('wa.pick') }}</option>
+                  @for (g of list; track g.id) { <option [value]="g.id">{{ g.name }}</option> }
+                </select>
+              </label>
+            }
+            <div class="checks col">
+              <label class="check"><input type="checkbox" name="waMon" [(ngModel)]="wa.monitor" /> {{ tr('wa.monitor') }}</label>
+            </div>
+            @if (wa.monitor) {
+              <div class="grid"><label>{{ tr('wa.monitor_after') }} <input type="number" min="1" max="1440" name="waMonAfter" [(ngModel)]="wa.monitor_after_min" /></label></div>
+            }
+            <div class="buttons"><button type="button" class="btn ghost" [disabled]="waBusy()" (click)="testWa()">{{ tr('wa.test') }}</button></div>
+            @if (waResult(); as r) {
+              <ul class="steps" role="status">
+                @for (s of r.steps; track s.key) { <li [attr.data-ok]="s.ok === null ? '' : s.ok">{{ s.ok === true ? '✓' : s.ok === false ? '✗' : '–' }} {{ s.text }}</li> }
+              </ul>
+            }
+            @if (data()?.openwa; as st) {
+              @if (waState(st); as line) { <p [class]="line.bad ? 'warnbox' : 'muted hint'">{{ line.text }}</p> }
+              @if (st.recent.length) {
+                <details class="recent">
+                  <summary>{{ tr('wa.recent', { n: st.recent.length }) }}</summary>
+                  <ul>
+                    @for (m of st.recent; track m.id) {
+                      <li [attr.data-state]="m.state"><span class="when">{{ when(m.time) }} · </span><b>{{ m.title }}</b> · {{ waMsgState(m) }}@if (m.error) { <span class="muted"> · {{ m.error }}</span> }</li>
+                    }
+                  </ul>
+                </details>
+              }
+            }
+            <p class="muted hint">{{ tr('wa.hint_key') }}</p>
+            <p class="muted hint">{{ tr('wa.hint_number') }}</p>
+          }
+
           <h3>{{ tr('settings.was_gemeldet_wird') }}</h3>
-          <div class="checks col">
-            <label class="check"><input type="checkbox" name="nt" [(ngModel)]="notif.temperature" /> {{ tr('settings.temperatur_ausserhalb_des_bereichs') }}</label>
-            <label class="check"><input type="checkbox" name="nf" [(ngModel)]="notif.failsafe" /> {{ tr('settings.sicherheitsabschaltung_des_heizstabs') }}</label>
-            <label class="check"><input type="checkbox" name="nh" [(ngModel)]="notif.heating" /> {{ tr('heat.notif') }}</label>
-            <label class="check"><input type="checkbox" name="nw" [(ngModel)]="notif.water_values" /> {{ tr('settings.wasserwert_ausserhalb_des_sollbereichs') }}</label>
-            <label class="check"><input type="checkbox" name="nr" [(ngModel)]="notif.reminders" /> {{ tr('settings.taegliche_uebersicht_faelliger_aufgaben') }}</label>
-            @if (session.on('supplies')) { <label class="check"><input type="checkbox" name="ns" [(ngModel)]="notif.supplies" /> {{ tr('settings.vorrat_nachkaufen') }}</label> }
-            <label class="check"><input type="checkbox" name="nm" [(ngModel)]="notif.waterchange_mode" /> {{ tr('settings.wasserwechsel_modus_laenger_als') }}</label>
-            <label class="check"><input type="checkbox" name="nc" [(ngModel)]="notif.connection" /> {{ tr('settings.iobroker_oder_influxdb_laenger') }}</label>
-            <label class="check"><input type="checkbox" name="nsys" [(ngModel)]="notif.system" /> {{ tr('settings.notif_system') }}</label>
-            @if (pumpOn && pump.interface === 'smartdrift') { <label class="check"><input type="checkbox" name="npump" [(ngModel)]="notif.pump" /> {{ tr('settings.notif_pump') }}</label> }
-            <label class="check"><input type="checkbox" name="nac" [(ngModel)]="notif.all_clear" /> {{ tr('settings.entwarnung_senden') }}</label>
-          </div>
+          @if (!wa.enabled) {
+            <div class="checks col">
+              @for (r of notifRows(); track r.key) {
+                @if (r.push) { <label class="check"><input type="checkbox" [name]="'n_' + r.key" [attr.name]="'n_' + r.key" [(ngModel)]="notif[r.key]" /> {{ tr(r.label) }}</label> }
+              }
+            </div>
+          } @else {
+            <div class="matrix" role="group" [attr.aria-label]="tr('settings.was_gemeldet_wird')">
+              <span></span><span class="mh">{{ tr('wa.col_push') }}</span><span class="mh">{{ tr('wa.col_wa') }}</span>
+              @for (r of notifRows(); track r.key) {
+                <span class="ml">{{ tr(r.label) }}</span>
+                @if (r.push) { <input type="checkbox" [name]="'n_' + r.key" [attr.name]="'n_' + r.key" [(ngModel)]="notif[r.key]" [attr.aria-label]="tr('wa.col_push') + ': ' + tr(r.label)" /> }
+                @else { <span class="na" [title]="tr('wa.push_vacation')">–</span> }
+                <input type="checkbox" [name]="'w_' + r.key" [attr.name]="'w_' + r.key" [(ngModel)]="wa.send[r.key]" [attr.aria-label]="tr('wa.col_wa') + ': ' + tr(r.label)" />
+              }
+            </div>
+          }
           <div class="grid">
             <label>{{ tr('settings.taegliche_uebersicht_um') }} <input type="time" name="ntime" [(ngModel)]="notif.reminder_time" /></label>
             <label>{{ tr('settings.alarm_wiederholen_nach_std') }} <input type="number" name="nrep" [(ngModel)]="notif.repeat_hours" /></label>
@@ -140,7 +233,7 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
           </div>
           <p class="muted hint">{{ tr('settings.urlaub_hinweis') }}</p>
           }
-          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications'] }" />
+          <ng-container *ngTemplateOutlet="actions; context: { save: 'saveNotif', secs: ['notifications', 'openwa'] }" />
           }
         }
       </section>
@@ -758,6 +851,15 @@ const errText = (d: unknown) => (typeof d === 'string' ? d : Array.isArray(d) ? 
     select option { background: var(--deep); color: var(--text); }
     input[type='checkbox'] { width: 22px; height: 22px; min-height: 22px; accent-color: var(--accent); flex: none; }
     .checks { display: flex; gap: 20px; flex-wrap: wrap; } .checks.col { flex-direction: column; gap: 0; }
+    .matrix { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 18px; align-items: center; margin: 4px 0 8px; }
+    .matrix .mh { font-size: 0.8rem; color: var(--muted); text-align: center; }
+    .matrix .ml { font-size: 0.95rem; } .matrix input { justify-self: center; } .matrix .na { justify-self: center; color: var(--muted); }
+    .steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 0.9rem; }
+    .steps li[data-ok='true'] { color: var(--accent); } .steps li[data-ok='false'] { color: var(--alarm); }
+    .recent { margin-top: 8px; font-size: 0.88rem; } .recent summary { cursor: pointer; color: var(--muted); }
+    .recent ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
+    .recent li[data-state='failed'], .recent li[data-state='unclear'] { color: var(--alarm); }
+    .recent .when { color: var(--muted); }
     .dev { border-top: 1px solid var(--card-edge); padding: 14px 0 6px; margin-top: 14px; }
     .devhead { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
     .role { font-size: 0.8rem; padding: 2px 9px; border-radius: 999px; background: var(--warn); color: #2a1a02; font-weight: 700; margin-right: auto; }
@@ -836,6 +938,13 @@ export class SettingsPage implements OnInit {
   feed: any = {}; feedOn = false; wc: any = {}; wcOn = false;
   sched: any = {}; tap: any = {}; salt: any = {}; salt2: any = {}; notif: any = {};
   tsrc: any = {}; hb: any = {}; bk: any = {};
+  // WhatsApp über OpenWA (2.29.0)
+  wa: any = { enabled: false, send: { ...WA_SEND_DEFAULT } };
+  waToken = '';
+  waBusy = signal(false);
+  waSessions = signal<WaSession[] | null>(null);
+  waGroups = signal<{ id: string; name: string }[] | null>(null);
+  waResult = signal<WaTestResult | null>(null);
 
   // Benutzerverwaltung (Admin)
   userList = signal<UserList | null>(null);
@@ -923,6 +1032,11 @@ export class SettingsPage implements OnInit {
     this.sensorHints.set([]);
     this.hb = { url: '', iobroker_state: '', interval_s: 60, ...(s['heartbeat'] ?? {}) };
     this.bk = { auto: true, time: '03:30', keep_days: 7, keep_weeks: 4, copy_to: '', ...(s['backup'] ?? {}) };
+    const w = s['openwa'] ?? {};
+    this.wa = { enabled: false, url: '', session_id: '', session_name: null, target: '', target_name: null, monitor: true,
+      monitor_after_min: 15, max_per_hour: 20, ...w, send: { ...WA_SEND_DEFAULT, ...(w.send ?? {}) } };
+    this.waSavedUrl = this.wa.url ?? '';
+    this.waToken = '';
   }
 
   toggle(id: string) { this.open.set(this.open() === id ? null : id); this.msg.set(''); this.err.set([]); }
@@ -1085,7 +1199,118 @@ export class SettingsPage implements OnInit {
     await this.put('features', { ...this.feat });
     this.session.apply(await firstValueFrom(this.api.authStatus()));  // Menü und Seiten sofort anpassen
   }
-  saveNotif() { return this.put('notifications', { ...this.notif, hysteresis_c: dOut(this.notif.hysteresis_c) }); }
+  saveNotif() {
+    return (async () => {
+      await this.put('notifications', { ...this.notif, hysteresis_c: dOut(this.notif.hysteresis_c) });
+      if (this.waToken.trim()) {  // zuerst den Token (gebunden an den Server der URL), dann den Abschnitt
+        await firstValueFrom(this.api.waSetToken(this.waToken.trim(), String(this.wa.url ?? '').trim()));
+        this.waToken = '';
+      }
+      await this.put('openwa', this.waCfg());
+      if (this.wa.enabled) setTimeout(() => this.refreshWaStatus(), 4000);  // die App prüft die Sitzung gleich nach dem Speichern
+    })();
+  }
+
+  // ---- WhatsApp über OpenWA (2.29.0)
+  private waSavedUrl = '';
+  notifRows(): NotifRow[] {
+    const rows: (NotifRow & { show?: boolean })[] = [
+      { key: 'temperature', label: 'settings.temperatur_ausserhalb_des_bereichs', push: true },
+      { key: 'failsafe', label: 'settings.sicherheitsabschaltung_des_heizstabs', push: true },
+      { key: 'heating', label: 'heat.notif', push: true },
+      { key: 'water_values', label: 'settings.wasserwert_ausserhalb_des_sollbereichs', push: true },
+      { key: 'reminders', label: 'settings.taegliche_uebersicht_faelliger_aufgaben', push: true },
+      { key: 'supplies', label: 'settings.vorrat_nachkaufen', push: true, show: this.session.on('supplies') },
+      { key: 'waterchange_mode', label: 'settings.wasserwechsel_modus_laenger_als', push: true },
+      { key: 'connection', label: 'settings.iobroker_oder_influxdb_laenger', push: true },
+      { key: 'system', label: 'settings.notif_system', push: true },
+      { key: 'pump', label: 'settings.notif_pump', push: true, show: this.pumpOn && this.pump.interface === 'smartdrift' },
+      { key: 'vacation', label: 'wa.notif_vacation', push: false, show: !!this.wa.enabled && this.session.on('vacation') },
+      { key: 'all_clear', label: 'settings.entwarnung_senden', push: true },
+    ];
+    return rows.filter((r) => r.show !== false);
+  }
+  private waCfg() {
+    const v = (x: unknown) => String(x ?? '').trim() || null;
+    const n = (x: unknown, d: number) => (x === '' || x == null || isNaN(Number(x)) ? d : Math.round(Number(x)));
+    const w = this.wa;
+    return { enabled: !!w.enabled, url: v(w.url), session_id: v(w.session_id), session_name: v(w.session_name), target: v(w.target),
+      target_name: v(w.target_name), send: { ...WA_SEND_DEFAULT, ...w.send }, monitor: !!w.monitor,
+      monitor_after_min: n(w.monitor_after_min, 15), max_per_hour: n(w.max_per_hour, 20) };
+  }
+  private waTypedToken() { return this.waToken.trim() || null; }
+  waTokenPlaceholder() {
+    const tk = this.data()?.openwa?.token;
+    return tk?.set && !this.waHostChanged() ? tl('wa.token_keep') : tl('wa.token_ph');
+  }
+  /** Server in der URL geändert: der gespeicherte Token gilt dort nicht. */
+  waHostChanged() {
+    const host = (u: string) => { try { return new URL(u.trim()).hostname.toLowerCase(); } catch { return ''; } };
+    const now = String(this.wa.url ?? '');
+    return !!now.trim() && host(now) !== host(this.waSavedUrl ?? '');
+  }
+  waTargetLine() { return waTargetText(this.wa.target, this.wa.target_name); }
+  waState(st: WaStatus) { return waStatusText(st, (ms) => this.when(ms)); }
+  waMsgState(m: WaRecent) {
+    const s = waStateText(m.state);
+    return m.count > 1 ? `${s} (${tl('wa.in_one', { n: m.count })})` : s;
+  }
+  private waProbeError(key: string, e: any) { this.setTest(key, `✗ ${errText(e?.error?.detail) || tl('settings.server_nicht_erreichbar')}`); }
+  loadWaSessions() {
+    this.waBusy.set(true); this.setTest('waSess', tl('settings.pruefe')); this.waSessions.set(null);
+    this.api.waSessions(this.waCfg(), this.waTypedToken()).subscribe({
+      next: (r) => {
+        this.waBusy.set(false);
+        if (!r.ok) { this.setTest('waSess', `✗ ${r.error ?? ''}${r.hint ? ' ' + r.hint : ''}`); return; }
+        const list = r.sessions ?? [];
+        this.waSessions.set(list);
+        this.setTest('waSess', list.length ? '' : tl('wa.no_sessions'));
+      },
+      error: (e) => { this.waBusy.set(false); this.waProbeError('waSess', e); },
+    });
+  }
+  pickWaSession(id: string) {
+    const x = this.waSessions()?.find((s) => s.id === id);
+    if (!x) return;
+    this.wa.session_id = x.id; this.wa.session_name = x.name || null;
+    this.setTest('waSess', '');
+  }
+  loadWaGroups() {
+    this.waBusy.set(true); this.setTest('waGroups', tl('settings.pruefe')); this.waGroups.set(null);
+    this.api.waGroups(this.waCfg(), this.waTypedToken()).subscribe({
+      next: (r) => {
+        this.waBusy.set(false);
+        if (!r.ok) { this.setTest('waGroups', `✗ ${r.error ?? ''}`); return; }
+        const list = r.groups ?? [];
+        this.waGroups.set(list);
+        this.setTest('waGroups', list.length ? '' : tl('wa.no_groups'));
+      },
+      error: (e) => { this.waBusy.set(false); this.waProbeError('waGroups', e); },
+    });
+  }
+  pickWaGroup(id: string) {
+    const g = this.waGroups()?.find((x) => x.id === id);
+    if (!g) return;
+    this.wa.target = g.id; this.wa.target_name = g.name;
+  }
+  testWa() {
+    this.waBusy.set(true); this.waResult.set(null);
+    this.api.waTest(this.waCfg(), this.waTypedToken()).subscribe({
+      next: (r) => { this.waBusy.set(false); this.waResult.set(r); this.refreshWaStatus(); },
+      error: (e) => {
+        this.waBusy.set(false);
+        this.waResult.set({ ok: false, steps: [{ key: 'form', ok: false, text: errText(e?.error?.detail) || tl('settings.server_nicht_erreichbar') }] });
+      },
+    });
+  }
+  async clearWaToken() {
+    try { await firstValueFrom(this.api.waClearToken()); } catch { /* Anzeige aktualisiert sich trotzdem */ }
+    this.refreshWaStatus();
+  }
+  /** Nur den WhatsApp-Zustand neu laden (das Formular mit ungespeicherten Eingaben bleibt). */
+  private refreshWaStatus() {
+    this.api.settings().subscribe({ next: (d) => this.data.update((x) => (x ? { ...x, openwa: d.openwa } : d)) });
+  }
   saveHeartbeat() {
     const v = (x: string | null | undefined) => (x ?? '').trim() || null;
     return this.put('heartbeat', { url: v(this.hb.url), iobroker_state: v(this.hb.iobroker_state), interval_s: this.hb.interval_s });

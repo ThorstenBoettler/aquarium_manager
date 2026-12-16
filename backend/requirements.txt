@@ -10,3 +10,4 @@ astral>=3,<4
 pywebpush>=2,<3
 alembic>=1.16,<2
 pillow>=10,<14
+cryptography>=42

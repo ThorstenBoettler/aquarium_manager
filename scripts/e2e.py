@@ -205,6 +205,29 @@ def pump_settings(page: Page, errors: list[str]) -> None:
     print("  Einstellungen Pumpe: SmartDrift-Adapter wählbar, „Adapter prüfen“ antwortet")
 
 
+def whatsapp_settings(page: Page, errors: list[str]) -> None:
+    """Einstellungen > Benachrichtigungen: WhatsApp einschalten zeigt Felder und die Spalte WhatsApp, „Verbindung prüfen
+    & Testnachricht“ läuft gegen das simulierte OpenWA der Demo durch (nur ansehen, nicht speichern)."""
+    page.goto(BASE + "/einstellungen")
+    page.wait_for_load_state("networkidle")
+    page.locator("section.card > button.head", has_text="Benachrichtigungen").click()
+    page.locator('input[name="waOn"]').check()
+    try:
+        page.locator('input[name="waUrl"]').wait_for(timeout=5000)
+        page.locator('input[name="w_temperature"]').wait_for(timeout=5000)
+    except Exception:  # noqa: BLE001
+        errors.append("Einstellungen WhatsApp: Felder oder Spalte WhatsApp fehlen nach dem Einschalten")
+        return
+    if "Telefonnummer +491711234567" not in page.locator("section.card").filter(has_text="WhatsApp (OpenWA)").inner_text():
+        errors.append("Einstellungen WhatsApp: Vorschau des Empfängers fehlt")
+    page.locator("button.btn", has_text="Verbindung prüfen").click()
+    try:
+        page.locator(".steps li", has_text="Testnachricht von OpenWA angenommen").wait_for(timeout=8000)
+    except Exception:  # noqa: BLE001
+        errors.append("Einstellungen WhatsApp: Testnachricht läuft nicht durch")
+    print("  Einstellungen WhatsApp: Felder, Spalte WhatsApp, Testnachricht über simuliertes OpenWA")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -235,6 +258,7 @@ def main() -> int:
                 alarm_markers(page, errors)
                 settings_collapsed(page, errors)
                 pump_settings(page, errors)
+                whatsapp_settings(page, errors)
                 sensor_outage(page, tok, errors)
             else:
                 mobile_menu(page, errors)
@@ -245,7 +269,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift, Sensorausfall, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift, WhatsApp, Sensorausfall, Handy-Menü.")
     return 0
 
 

@@ -13,9 +13,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from . import auth, backup, features, units, updates, watchdog
+from . import auth, backup, features, units, updates, watchdog, whatsapp
 from . import config
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, valid_overrides, write_override,
@@ -68,6 +68,11 @@ def _check(section: str, value: dict | None) -> object:
                                    v=round(units.t(target + hc.hysteresis_c), 2), r=round(units.t(cand.failsafe.release_temp), 2)))
     if cand.failsafe.release_temp >= cand.failsafe.max_temp:
         raise HTTPException(422, _("failsafe: „Freigabe unter“ muss kleiner sein als „Abschalten ab“."))
+    wa = cand.openwa
+    if section == "openwa" and wa.enabled and not cand.app.demo and not whatsapp.token_for(wa.url):
+        other = whatsapp.token_info(wa.url)["other_host"]
+        raise HTTPException(422, _("WhatsApp: Für diese Server-Adresse ist noch kein API-Token gespeichert. Bitte den Token eingeben.")
+                            if other else _("WhatsApp: Bitte den API-Token eingeben."))
     return cand
 
 
@@ -142,6 +147,8 @@ def get_settings():
         # Hintergrundaufgaben und letztes Lebenszeichen (Einstellungen → System)
         "health": watchdog.status(),
         "heartbeat": dict(watchdog.last_ping),
+        # WhatsApp über OpenWA: Token (nur ob gesetzt und die letzten 4 Zeichen), Verbindung, letzte Nachrichten
+        "openwa": whatsapp.status_view(),
     }
 
 
@@ -335,6 +342,79 @@ async def simulate_sensor(body: SensorSimulation):
     await get_controls().refresh()
     await get_heating().tick()
     return {"ok": True, "sensor": sensor_watch.get_watch().snapshot()}
+
+
+# ------------------------------------------------------------------ WhatsApp über OpenWA (2.29.0)
+class WaTokenIn(BaseModel):
+    token: str = Field(max_length=1000)
+    url: str = Field(max_length=500)  # Server, für den der Token gilt (wie gerade im Formular)
+
+
+class WaProbe(BaseModel):
+    value: dict  # Abschnitt openwa, wie er gerade im Formular steht (noch nicht gespeichert)
+    token: str | None = Field(None, max_length=1000)  # gerade eingegeben; leer = gespeicherter Token
+
+
+def _wa_cfg(value: dict, need: tuple[str, ...]):  # noqa: ANN202
+    from .config import OpenWaCfg
+
+    try:
+        c = OpenWaCfg.model_validate({**value, "enabled": False})
+    except ValidationError as e:
+        raise HTTPException(422, _errors(e)) from e
+    labels = {"url": _("Server-URL"), "session_id": _("Sitzung (Session ID)"), "target": _("Empfänger")}
+    missing = [labels[k] for k in need if not getattr(c, k)]
+    if missing:
+        raise HTTPException(422, _("Bitte ausfüllen: {list}", list=", ".join(missing)))
+    return c
+
+
+def _wa_token(c, typed: str | None) -> str:  # noqa: ANN001
+    """Gerade eingegebener Token, sonst der gespeicherte, aber nur für denselben Server."""
+    tok = (typed or "").strip() or whatsapp.token_for(c.url) or ("demo" if get_config().app.demo else None)
+    if tok:
+        return tok
+    if whatsapp.token_info(c.url)["other_host"]:
+        raise HTTPException(422, _("Der gespeicherte API-Token gehört zu einem anderen Server. Bitte den Token für diese Adresse eingeben."))
+    raise HTTPException(422, _("Bitte den API-Token eingeben."))
+
+
+@router.put("/settings/openwa/token")
+def put_openwa_token(body: WaTokenIn):
+    """Token speichern (verschlüsselt, gebunden an den Server der URL). Die Antwort enthält ihn nicht."""
+    c = _wa_cfg({"url": body.url}, ("url",))
+    try:
+        whatsapp.set_token(body.token, c.url or "")
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return whatsapp.token_info(c.url)
+
+
+@router.delete("/settings/openwa/token")
+def delete_openwa_token():
+    whatsapp.clear_token()
+    return whatsapp.token_info(get_config().openwa.url)
+
+
+@router.post("/settings/openwa/sessions")
+async def openwa_sessions(body: WaProbe):
+    """Sitzungen in OpenWA zur Auswahl (Name, Status, Nummer)."""
+    c = _wa_cfg(body.value, ("url",))
+    return await whatsapp.probe_sessions(c.url, _wa_token(c, body.token))
+
+
+@router.post("/settings/openwa/groups")
+async def openwa_groups(body: WaProbe):
+    """Gruppen der Sitzung zur Auswahl als Empfänger."""
+    c = _wa_cfg(body.value, ("url", "session_id"))
+    return await whatsapp.probe_groups(c.url, _wa_token(c, body.token), c.session_id or "")
+
+
+@router.post("/settings/openwa/test")
+async def openwa_test(body: WaProbe, request: Request):
+    """Erreichbarkeit, Token, Sitzung und Empfänger prüfen, dann eine Testnachricht senden."""
+    c = _wa_cfg(body.value, ("url", "session_id", "target"))
+    return await whatsapp.run_test(c, _wa_token(c, body.token), auth.user_of(request).username)
 
 
 def _schedule_exit() -> None:

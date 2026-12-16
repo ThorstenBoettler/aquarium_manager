@@ -6,7 +6,12 @@ im Urlaubsmodus alle 2). Ist es vorbei, ersetzt eine **Entwarnung** die Meldung,
 Bei einer Entwarnung ist nichts zu tun.
 
 Welche Meldungen kommen, stellt jede Person für ihr Gerät unter **Einstellungen → Benachrichtigungen** ein.
-Push bekommen alle Rollen. Wer nur ansehen darf (Viewer), kann nicht schalten: Dann bitte der Person Bescheid geben,
+Push bekommen alle Rollen.
+
+**WhatsApp (optional):** Hat ein Admin WhatsApp über OpenWA eingerichtet, kommen die dort ausgewählten Meldungen
+zusätzlich als WhatsApp-Nachricht an eine Nummer oder Gruppe. Der Text ist derselbe wie bei Push, mit einem Zeichen
+vorne: 🔴 Alarm, ⚠️ Warnung, ✅ Entwarnung, 🔔 Hinweis (Wartung, Vorrat, Übersicht, Urlaub). Kommen mehrere Meldungen
+gleichzeitig, fasst die App sie zu einer Nachricht zusammen. Was zu tun ist, steht unten genauso wie für Push. Wer nur ansehen darf (Viewer), kann nicht schalten: Dann bitte der Person Bescheid geben,
 die die App betreut.
 
 **Grundregel:** Die App ist eine zusätzliche Absicherung, kein Ersatz für einen Blick ins Becken. Bei Temperatur-
@@ -149,6 +154,15 @@ Ein Teil der App arbeitet nicht mehr (die Nachricht sagt welcher, z. B. Zeitplä
 ### „Automatische Sicherung fehlgeschlagen“
 Die nächtliche Sicherung oder ihre Kopie auf die NAS hat nicht geklappt. Der Grund steht in der Nachricht und unter
 **Einstellungen → Sicherung**. Häufig: NAS nicht eingehängt, Platte voll. Danach dort „Jetzt sichern“ tippen.
+
+### „WhatsApp-Versand gestört“
+Die WhatsApp-Nachrichten kommen gerade nicht an. Diese Meldung kommt nur per Push: wenn OpenWA länger als die
+eingestellte Zeit (Standard 15 Minuten) nicht erreichbar ist oder die Sitzung dort nicht verbunden ist, und sofort,
+wenn eine Nachricht auch nach einer Stunde Wiederholen nicht zugestellt werden konnte. Der Grund steht in der Nachricht.
+Push-Alarme laufen davon unabhängig normal weiter. Für Admins: unter **Einstellungen → Benachrichtigungen →
+WhatsApp** „Verbindung prüfen & Testnachricht“ tippen. Häufig: OpenWA-Server aus, Handy der Zweitnummer lange offline
+(Sitzung getrennt, im OpenWA-Dashboard neu koppeln), API-Schlüssel gelöscht oder abgelaufen. Läuft der Versand wieder,
+kommt eine Entwarnung.
 
 ### Meldung vom Wächter (healthchecks.io, Uptime Kuma, ioBroker-Skript)
 Wenn ein Lebenszeichen eingerichtet ist und eine solche Meldung kommt, läuft die App gar nicht mehr und kann selbst

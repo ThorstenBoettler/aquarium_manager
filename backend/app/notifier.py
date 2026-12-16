@@ -1,4 +1,5 @@
-"""Benachrichtigungen: prüft jede Minute die Lage und sendet bei Änderungen eine Push-Nachricht."""
+"""Benachrichtigungen: prüft jede Minute die Lage und sendet bei Änderungen eine Push-Nachricht (und, falls
+eingerichtet, zusätzlich eine WhatsApp-Nachricht über OpenWA, siehe app/whatsapp.py)."""
 from __future__ import annotations
 from .i18n import _
 
@@ -9,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from . import alarm_log, features, i18n, modes, push, watchdog
+from . import alarm_log, features, i18n, modes, push, watchdog, whatsapp
 from .config import get_config
 from .controls import WATERCHANGE, get_controls
 from .failsafe import get_failsafe
@@ -51,7 +52,7 @@ def temp_alarm_pause(now: float | None = None) -> dict | None:
 def task_name(key: str) -> str:
     names = {"polling": _("Gerätestatus"), "scheduler": _("Zeitpläne und Szenen"), "heating": _("Heizungsregelung"),
              "notifier": _("Benachrichtigungen"), "supplies": _("Vorrat"), "backup": _("Sicherung"),
-             "sensor": _("Sensorüberwachung")}
+             "sensor": _("Sensorüberwachung"), "whatsapp": _("WhatsApp-Versand")}
     return names.get(key, key)
 
 
@@ -114,6 +115,7 @@ class Alert:
     dir: str | None = None
     value: float | None = None
     since: float | None = None
+    whatsapp: bool = True  # auch per WhatsApp (nicht für „WhatsApp-Versand gestört“)
 
 
 @dataclass
@@ -121,6 +123,7 @@ class Sent:
     at: float
     level: int
     category: str
+    wa: bool = False  # auch per WhatsApp gemeldet (dann kommt dort auch die Entwarnung)
 
 
 def temp_level(value: float, lim, prev: int, hysteresis: float) -> int:  # noqa: ANN001
@@ -229,6 +232,7 @@ class Notifier:
                 out["down:iobroker"] = Alert("connection", _("ioBroker nicht erreichbar"), _("Geräte können nicht gelesen oder geschaltet werden."), "/steuerung", since=self.io_down_since)
 
         self._pump(out, unknown, now, down_after)
+        self._whatsapp(out, unknown, now)
 
         fs = get_failsafe().snapshot()
         if fs["tripped"]:
@@ -313,6 +317,20 @@ class Notifier:
                     if dev.found else _("Die Adapter-Instanz {inst} wurde in ioBroker nicht gefunden. Die App kann die Pumpe nicht steuern.", inst=inst))
             out["pump:offline"] = Alert("pump", _("Strömungspumpe nicht verbunden"), body, "/steuerung", since=self.pump_down_since)
 
+    def _whatsapp(self, out: dict[str, Alert], unknown: set[str], now: float) -> None:
+        """WhatsApp-Versand gestört (nur per Push): OpenWA weg, Sitzung abgemeldet, Token abgelehnt, Nachricht verloren."""
+        p = whatsapp.problem()
+        if p is None:
+            if whatsapp.unknown():
+                unknown.add("whatsapp:down")
+            return
+        since, text, immediate = p
+        if immediate or now - since >= get_config().openwa.monitor_after_min * 60:
+            out["whatsapp:down"] = Alert("system", _("WhatsApp-Versand gestört"), text, "/einstellungen", since=since,
+                                         whatsapp=False)
+        else:
+            unknown.add("whatsapp:down")  # noch nicht lange genug: weder melden noch entwarnen
+
     def all_clear(self, key: str) -> tuple[str, str, str] | None:
         """Entwarnung (Titel, Text, Link) für einen beendeten Alarm; None = keine Entwarnung für diese Meldung."""
         lim = get_config().temperature_limits
@@ -347,6 +365,8 @@ class Notifier:
             return (_("App läuft wieder"), _("Alle Hintergrundaufgaben laufen wieder."), "/")
         if key == "system:backup":
             return (_("Sicherung wieder erfolgreich"), _("Die automatische Sicherung hat wieder geklappt."), "/einstellungen")
+        if key == "whatsapp:down":
+            return (_("WhatsApp-Versand wieder in Ordnung"), _("Nachrichten über OpenWA gehen wieder raus."), "/einstellungen")
         return None
 
     # ------------------------------------------------------------ Versand
@@ -363,14 +383,16 @@ class Notifier:
             log.exception("Urlaubsmodus: Durchlauf fehlgeschlagen")
         active, unknown = await self.gather()
         await self.history(active, unknown)
-        if not await asyncio.to_thread(push.subscription_count):
+        n_push = await asyncio.to_thread(push.subscription_count)
+        if not n_push and not whatsapp.enabled():
             return
         cfg = get_config().notifications
         repeat_h = min(cfg.repeat_hours, cfg.vacation_repeat_hours) if self.on_vacation else cfg.repeat_hours
         # Empfänger mit anderer Sprache: dieselbe Lage noch einmal in ihrer Sprache beschreiben (die Messwerte kommen
-        # aus dem Zwischenspeicher, die Zustände ändern sich durch das Wiederholen nicht)
+        # aus dem Zwischenspeicher, die Zustände ändern sich durch das Wiederholen nicht). WhatsApp bekommt die
+        # Sprache des Servers (die Texte in `active`).
         texts: dict[str, dict[str, Alert]] = {i18n.get_lang(): active}
-        for lang in await asyncio.to_thread(push.recipient_languages):
+        for lang in await asyncio.to_thread(push.recipient_languages) if n_push else []:
             if lang not in texts and any(getattr(cfg, a.category, False) for a in active.values()):
                 with i18n.use(lang):
                     texts[lang] = (await self.gather())[0]
@@ -382,7 +404,9 @@ class Notifier:
         for key in [k for k in self.retry_at if k not in active]:
             del self.retry_at[key]  # erledigt, bevor eine Zustellung geklappt hat
         for key, a in active.items():
-            if not getattr(cfg, a.category, False):
+            to_push = bool(n_push) and getattr(cfg, a.category, False)
+            to_wa = a.whatsapp and whatsapp.wants(a.category)
+            if not (to_push or to_wa):
                 continue
             prev = self.sent.get(key)
             if prev is None or a.level > prev.level or now - prev.at >= repeat_h * 3600:
@@ -390,22 +414,29 @@ class Notifier:
                     continue  # letzter Versuch ist gerade erst gescheitert
                 if self.on_vacation and key not in self.retry_at:
                     await asyncio.to_thread(vacation.record_alarm, a.title, a.body)
-                if not await push.send_all(text(key, "title", a), text(key, "body", a), tag=key, url=a.url, urgency="high"):
+                ok = 0
+                if to_push:
+                    ok += await push.send_all(text(key, "title", a), text(key, "body", a), tag=key, url=a.url, urgency="high")
+                if to_wa:  # WhatsApp wiederholt selbst (Warteschlange), angenommen zählt als gemeldet
+                    ok += whatsapp.enqueue(key, a.title, a.body, icon="alarm" if a.level >= 2 else "warn")
+                if not ok:
                     # Kein Gerät erreicht (Push-Dienst oder Internet weg): nicht als gemeldet merken, bald erneut
                     log.warning("Alarm %s konnte keinem Gerät zugestellt werden, neuer Versuch in %d Min.", key, RETRY_S // 60)
                     self.retry_at[key] = now + RETRY_S
                     continue
                 self.retry_at.pop(key, None)
-                self.sent[key] = Sent(now, a.level, a.category)
+                self.sent[key] = Sent(now, a.level, a.category, wa=to_wa or bool(prev and prev.wa))
             elif a.level < prev.level:
                 prev.level = a.level  # Entschärft (z. B. Alarm -> Warnung): nicht melden, erneute Verschärfung schon
         for key in [k for k in self.sent if k not in active and k not in unknown]:
             prev = self.sent.pop(key)  # Zustand behoben: beim nächsten Auftreten wieder melden
             clear = self.all_clear(key)
-            if clear and cfg.all_clear and getattr(cfg, prev.category, False):
+            if clear and cfg.all_clear and n_push and getattr(cfg, prev.category, False):
                 url = clear[2]
                 await push.send_all(lambda k=key: self.all_clear(k)[0], lambda k=key: self.all_clear(k)[1],
                                     tag=key, url=url)  # gleicher Tag ersetzt die Alarmmeldung
+            if clear and prev.wa and whatsapp.wants("all_clear"):
+                whatsapp.enqueue(key, clear[0], clear[1], icon="clear", clear=True)
         await self.maintenance_due()
         await self.supplies_low()
         await self.digest()
@@ -423,24 +454,40 @@ class Notifier:
         except Exception:  # noqa: BLE001 - Push-Alarme gehen trotzdem raus
             log.exception("Alarm-Historie nicht gespeichert")
 
+    @staticmethod
+    async def send(category: str, title: push.Text, body: push.Text, tag: str, url: str = "/") -> int:
+        """Erinnerung/Hinweis an alle Kanäle, die diese Art melden: Push (notifications.<category>) und WhatsApp
+        (openwa.send.<category>). Gibt die Zahl der Zustellungen zurück (WhatsApp: angenommen = 1)."""
+        ok = 0
+        if getattr(get_config().notifications, category, False):
+            ok += await push.send_all(title, body, tag=tag, url=url) or 0
+        if whatsapp.wants(category):
+            lang = i18n.default_lang()
+            ok += whatsapp.enqueue(tag, push.render(title, lang), push.render(body, lang), icon="info")
+        return ok
+
+    @staticmethod
+    def wanted(category: str) -> bool:
+        return bool(getattr(get_config().notifications, category, False)) or whatsapp.wants(category)
+
     async def maintenance_due(self) -> None:
         """Wartungsaufgabe überfällig: einmal sofort melden (danach nur noch in der täglichen Übersicht)."""
-        if not get_config().notifications.reminders or self.on_vacation or not features.on("maintenance"):
+        if not self.wanted("reminders") or self.on_vacation or not features.on("maintenance"):
             return  # im Urlaub stumm, danach gesammelt (vacation.catch_up_reminders)
         from .api_maintenance import mark_notified
 
         for kind, name, days in await asyncio.to_thread(mark_notified):
             if kind == "due":
-                await push.send_all(lambda: _("Wartung fällig"), lambda n=name: _("{name} ist fällig.", name=n),
-                                    tag=f"mt:{name}", url="/wartung")
+                await self.send("reminders", lambda: _("Wartung fällig"), lambda n=name: _("{name} ist fällig.", name=n),
+                                tag=f"mt:{name}", url="/wartung")
             else:
-                await push.send_all(lambda: _("Wartung bald fällig"),
-                                    lambda n=name, d=max(days, 0): _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=n, n=d),
-                                    tag=f"mt:{name}", url="/wartung")
+                await self.send("reminders", lambda: _("Wartung bald fällig"),
+                                lambda n=name, d=max(days, 0): _("{name} ist in {n} Tagen fällig. Material rechtzeitig besorgen?", name=n, n=d),
+                                tag=f"mt:{name}", url="/wartung")
 
     async def supplies_low(self) -> None:
         """Vorrat geht zur Neige oder läuft ab: einmal melden, erneut erst bei einer Verschärfung (danach in der Übersicht)."""
-        if not get_config().notifications.supplies or not features.on("supplies"):
+        if not self.wanted("supplies") or not features.on("supplies"):
             return
         from .api_supplies import describe, mark_notified
 
@@ -452,13 +499,14 @@ class Notifier:
             return b[:1].upper() + b[1:]
 
         for o in await asyncio.to_thread(mark_notified):
-            await push.send_all(lambda o=o: title(o), lambda o=o: body(o), tag=f"supply:{o['id']}", url="/vorrat")
+            await self.send("supplies", lambda o=o: title(o), lambda o=o: body(o), tag=f"supply:{o['id']}", url="/vorrat")
 
     async def digest(self) -> None:
         """Einmal täglich zur eingestellten Uhrzeit: fällige Aufgaben und was nachgekauft werden muss."""
         cfg = get_config()
         ncfg = cfg.notifications
-        if not (ncfg.reminders or ncfg.supplies):
+        rem_wa, sup_wa = whatsapp.wants("reminders"), whatsapp.wants("supplies")
+        if not (ncfg.reminders or ncfg.supplies or rem_wa or sup_wa):
             return
         local = datetime.now(ZoneInfo(cfg.app.timezone))
         today = local.strftime("%Y-%m-%d")
@@ -469,16 +517,15 @@ class Notifier:
 
         try:
             # Im Urlaub ruhen Wasserwechsel-, Mess- und Wartungserinnerungen; die Einkaufsliste kommt weiter
-            items = [i for i in (await water_reminders())["items"] if i["state"] != "ok"] if ncfg.reminders and not self.on_vacation else []
+            items = ([i for i in (await water_reminders())["items"] if i["state"] != "ok"]
+                     if (ncfg.reminders or rem_wa) and not self.on_vacation else [])
             supplies = ([o for o in await asyncio.to_thread(attention_items) if o["state"] != "ok"]
-                        if ncfg.supplies and features.on("supplies") else [])
+                        if (ncfg.supplies or sup_wa) and features.on("supplies") else [])
         except Exception:  # noqa: BLE001
             return
         self.last_digest = today
-        if not items and not supplies:
-            return
 
-        def body() -> str:
+        def body(items: list[dict], supplies: list[dict]) -> str:
             lines = []
             if items:
                 lines.append(", ".join(f"{i['name']} ({_('überfällig') if i['state'] == 'overdue' else _('bald fällig')})" for i in items))
@@ -486,11 +533,21 @@ class Notifier:
                 lines.append(_("Nachkaufen: {list}", list=", ".join(o["name"] for o in supplies)))
             return "\n".join(lines)
 
-        if not items:
-            title, url = (lambda: _("Einkaufsliste")), "/vorrat"
-        else:
-            title, url = (lambda: _("Fällige Aufgaben")), "/wartung" if all(i["kind"] == "maintenance" for i in items) else "/wasser"
-        await push.send_all(title, body, tag="reminders", url=url)
+        # Push und WhatsApp können Erinnerungen und Vorrat unterschiedlich gewählt haben
+        for channel, rem, sup in (("push", ncfg.reminders, ncfg.supplies), ("whatsapp", rem_wa, sup_wa)):
+            its, sps = (items if rem else []), (supplies if sup else [])
+            if not its and not sps:
+                continue
+            if not its:
+                title, url = (lambda: _("Einkaufsliste")), "/vorrat"
+            else:
+                title, url = (lambda: _("Fällige Aufgaben")), "/wartung" if all(i["kind"] == "maintenance" for i in its) else "/wasser"
+            if channel == "push":
+                await push.send_all(title, lambda its=its, sps=sps: body(its, sps), tag="reminders", url=url)
+            else:
+                lang = i18n.default_lang()
+                with i18n.use(lang):
+                    whatsapp.enqueue("reminders", title(), body(its, sps), icon="info")
 
     async def run(self) -> None:
         await asyncio.sleep(20)

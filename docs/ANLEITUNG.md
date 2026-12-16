@@ -76,6 +76,10 @@ Unter **Einstellungen → Benachrichtigungen** „Auf diesem Gerät aktivieren�
 soll. Mit „Testnachricht senden“ prüfen, ob es ankommt. Das geht nur, wenn die Adresse mit `https://` beginnt. Jedes
 Gerät wird einzeln eingeschaltet.
 
+Hat ein Admin **WhatsApp** eingerichtet, kommen ausgewählte Meldungen zusätzlich als WhatsApp-Nachricht an eine feste
+Nummer oder Gruppe (z. B. die Familiengruppe). Das stellt nur ein Admin ein; Push auf dem eigenen Gerät bleibt davon
+unberührt.
+
 Was bei welcher Nachricht zu tun ist, steht unter [Was tun bei welchem Alarm](ALARME.md).
 
 ## Sprache

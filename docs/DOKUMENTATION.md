@@ -120,7 +120,7 @@ Fotos: `PUT …/photo` bzw. `PUT …/animals/<id>/photo` mit den Bilddaten als B
 **Wert des Besatzes:** `price` = Preis pro Stück der Gruppe. `value_of()`: aktive Einzeltiere mit eigenem Kaufpreis zählen mit diesem, alle übrigen Tiere der Anzahl mit `price`; ohne `price` zählen nur die Einzeltiere, der Rest steht in `unpriced`. Archivierte Gruppen, abgegebene und verstorbene Tiere zählen nicht, Nachwuchs zählt zum Stückpreis. Die Liste summiert je Typ (`summary[kind].value`, `unpriced` = Zahl der Gruppen mit Tieren ohne Preis); die Übersicht zeigt die Summe passend zum Typ-Filter, sobald irgendwo ein Preis eingetragen ist.
 
 ### 2.9 Benachrichtigungen
-Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), knappen oder ablaufenden Vorrat, vergessenen Wasserwechsel-Modus, Verbindungsstörungen und hängende Hintergrundaufgaben oder eine fehlgeschlagene automatische Sicherung (siehe 6.12), dazu Fehler und fehlende Verbindung der Strömungspumpe beim SmartDrift-Adapter (6.4c).
+Web-Push für Temperatur, Sicherheitsabschaltung, auffällige Wasserwerte, tägliche Übersicht fälliger Aufgaben, Wartung (Voralarm und überfällig), knappen oder ablaufenden Vorrat, vergessenen Wasserwechsel-Modus, Verbindungsstörungen und hängende Hintergrundaufgaben oder eine fehlgeschlagene automatische Sicherung (siehe 6.12), dazu Fehler und fehlende Verbindung der Strömungspumpe beim SmartDrift-Adapter (6.4c). Optional gehen ausgewählte Meldungen zusätzlich als WhatsApp-Nachricht über eine selbst betriebene OpenWA-Instanz an eine Nummer oder Gruppe (6.12a); was per WhatsApp kommt, wird getrennt von Push gewählt.
 
 ### 2.10 Einstellungen
 Datenpunkte, Preise, Grenzwerte, Standort, Salze, Benachrichtigungen u. a. werden in der App bearbeitet (siehe 5.2). Zu Datenpunkten gibt es einen Verbindungstest. Unter „System“ steht die Version; passt die Oberfläche nicht zum Server (alter Frontend-Build), erscheint ein Hinweis. „System“ zeigt außerdem, wann jede Hintergrundaufgabe zuletzt lief, und enthält die Einstellungen für das Lebenszeichen (siehe 6.15). Konfiguration und System sehen nur Admins. Für alle sichtbar: „Konto“ (Rolle, Passwort ändern, Abmelden), „Benachrichtigungen“ (Push für dieses Gerät) und „Angemeldete Geräte“ (eigene Anmeldungen mit Browser/System, angemeldet seit, zuletzt aktiv; einzelne, alle anderen oder alle abmelden; Admins wahlweise die Geräte aller Benutzer).
@@ -184,7 +184,7 @@ Ein Webpush-Dienst des Browsers (FCM, Mozilla, Apple, Windows) wird nur für aus
 |---|---|---|
 | HTTP | `main.py`, `api_*.py` | Routing, Validierung (Pydantic), Fehlerübersetzung in HTTP-Status |
 | Fachlogik | `controls`, `schedules`, `pump_plan`, `failsafe`, `power`, `costs`, `prices`, `water`, `salt`, `notifier` | Regeln und Berechnungen |
-| Zugriff | `iobroker`, `influx`, `temperature`, `events`, `db`, `push` | Adapter zu den externen Systemen, jeweils mit Demo-Variante |
+| Zugriff | `iobroker`, `influx`, `temperature`, `events`, `db`, `push`, `whatsapp` | Adapter zu den externen Systemen, jeweils mit Demo-Variante |
 | Querschnitt | `config`, `auth`, `i18n` | Konfiguration, Anmeldung, Übersetzung |
 
 Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_active`) hat keine Ein-/Ausgabe und ist dadurch einzeln testbar.
@@ -193,7 +193,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 1. `init_db()`: ausstehende Alembic-Migrationen anwenden (vorher Sicherung), Standard-Parameter einspielen.
 2. Gespeicherte Sprache laden.
 3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
-4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat, die Heizungsregelung (enthält den Failsafe) und automatische Sicherung, Übernahme der Wasserwerte und Lebenszeichen. Vorher setzt `watchdog.reset()` die Zeiten der Hintergrundaufgaben zurück.
+4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat, die Heizungsregelung (enthält den Failsafe) und automatische Sicherung, Übernahme der Wasserwerte, WhatsApp-Versand und Lebenszeichen. Vorher setzt `watchdog.reset()` die Zeiten der Hintergrundaufgaben zurück.
 5. Frontend-Dateien einhängen (falls ein Build vorhanden ist), sonst läuft nur die API.
 
 Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach die Datenbankverbindungen (`db.close()`).
@@ -210,10 +210,11 @@ Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach di
 | `Heating.run` | 5 s | kleinerer Wert aus `heating.interval_s` und (bei aktivem Failsafe) `failsafe.interval_s`, mind. 5 s | Gespeicherte Sperre/Pause laden, Messwert einmal lesen (mit Ersatzquelle), Failsafe prüfen, Heizstab regeln |
 | `backup.run` | 60 s | 60 s | Tägliche automatische Sicherung (siehe 2.10b) |
 | `water.import_loop` | sofort | einmalig, bei Fehler alle 10 Min. | Wasserwerte einmalig aus der InfluxDB übernehmen (siehe 6.11) |
+| `whatsapp.Sender.run` | sofort | 2 s (`whatsapp.LOOP_S`) | Warteschlange der WhatsApp-Nachrichten abarbeiten, Status der OpenWA-Sitzung alle 5 Minuten prüfen (nur mit eingerichtetem WhatsApp, siehe 6.12a) |
 | `SensorWatch.run` | 3 s | 30 s (`sensor_watch.POLL_S`) | Fühler direkt am Shelly abfragen, Sensorausfall bewerten (nur mit eingerichteter Überwachung, siehe 6.2a) |
 | `watchdog.run` | 30 s | `heartbeat.interval_s` (Standard 60 s) | Lebenszeichen senden, wenn alle Aufgaben laufen (siehe 6.15) |
 
-Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, damit die Ereignisschleife frei bleibt. Jeder Task fängt Fehler selbst ab und läuft nach dem Intervall weiter. Polling, Scheduler, Heizung, Notifier, Vorrat und Sicherung melden jeden Durchlauf mit `watchdog.beat(name)`; bleibt eine Meldung länger als ihre Frist aus, gilt die Aufgabe als hängend (siehe 6.15).
+Blockierende Aufrufe (InfluxDB, SQLite, Push) laufen über `asyncio.to_thread`, damit die Ereignisschleife frei bleibt. Jeder Task fängt Fehler selbst ab und läuft nach dem Intervall weiter. Polling, Scheduler, Heizung, Notifier, Vorrat, Sicherung und WhatsApp-Versand melden jeden Durchlauf mit `watchdog.beat(name)`; bleibt eine Meldung länger als ihre Frist aus, gilt die Aufgabe als hängend (siehe 6.15).
 
 ### 3.5 Zeit und Zeitzonen
 - Intern gilt UTC. In SQLite stehen Zeitstempel als UTC ohne Zeitzone (`datetime` naive), das Frontend und die API nutzen Millisekunden seit 1970.
@@ -332,6 +333,7 @@ auth_sessions      login_failures
 | `backup_auto_last`, `backup_auto_status` | automatische Sicherung: Datum der letzten erfolgreichen, Ergebnis der letzten (JSON) |
 | `heating_state` | Laufzeitsperre und Pause der Heizungsregelung (JSON) |
 | `water_values_imported` | Zeitpunkt der Übernahme der Wasserwerte aus der InfluxDB; leer = noch nicht übernommen |
+| `openwa_token`, `openwa_token_host` | API-Token für OpenWA, verschlüsselt (Fernet, Schlüssel per HMAC aus dem Secret Key abgeleitet), und der Server (`host:port`), für den er eingegeben wurde (siehe 6.12a) |
 
 #### `config_overrides` – Einstellungen aus der App
 `section` (PK), `value` (JSON). Wird von `config.py` direkt per `sqlite3` gelesen und geschrieben (nicht über SQLAlchemy), weil die Konfiguration vor der Datenbank-Initialisierung gebraucht wird.
@@ -393,6 +395,7 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 | `INFLUX_TOKEN` | Token der InfluxDB |
 | `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
 | `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token (mind. 32 Zeichen). `install.sh` trägt ihn ein, wenn er fehlt; fehlt er trotzdem, erzeugt die App einen und speichert ihn in `secret_key` neben der Datenbank |
+| `AQUARIUM_OPENWA_TOKEN` | optional: API-Token für OpenWA (WhatsApp). Hat Vorrang vor dem in der App gespeicherten Token und gilt für jeden Server |
 
 Weitere Umgebungsvariablen für den Betrieb (vor allem für Docker; ohne sie gilt alles wie bisher):
 
@@ -417,6 +420,7 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `tapwater` | `tapwater` | ja |
 | `salt`, `salt2` | `salt`, `salt2` | ja |
 | `notifications` | `notifications` | ja |
+| `openwa` | `openwa` | ja (Token über eigene Endpunkte, nicht im Abschnitt) |
 | `temperature_limits` | `temperature_limits` | ja |
 | `temperature_series` | `influx.temperature` | Neustart |
 | `devices` | `devices` | Neustart |
@@ -457,6 +461,7 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `WaterCostCfg` | `price_eur_m3`, `sewage_eur_m3` |
 | `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
 | `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`, `system`), `reminder_time`, `repeat_hours`, `all_clear`, `connection_after_min`, `hysteresis_c`, `waterchange_temp_pause`, `waterchange_temp_after_min`, `vacation_report_time`, `vacation_repeat_hours`, `vacation_connection_after_min` |
+| `OpenWaCfg` | `enabled`, `url` (http/https, ein angehängtes `/api` wird entfernt), `session_id` (`[A-Za-z0-9-]`, meist UUID), `session_name`, `target` (beim Speichern über `whatsapp.normalize_target` in eine Chat-ID umgewandelt: `…@c.us`, `…@g.us` oder `…@lid`), `target_name`, `send` (`OpenWaSendCfg`: je Kategorie wie in `notifications` plus `vacation` und `all_clear`; Standard Alarme, Urlaub und Entwarnung an, `reminders` und `supplies` aus), `monitor`, `monitor_after_min` (1–1440, Standard 15), `max_per_hour` (1–200, Standard 20). Eingeschaltet nur mit URL, Sitzung und Empfänger. Kein Token: der steht in `settings` bzw. `AQUARIUM_OPENWA_TOKEN` |
 | `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min`, `trusted_proxies` |
 | `TemperatureSourceCfg` | `fallback_state`: ioBroker-Datenpunkt des Temperatursensors (Ersatzquelle, Grundlage der Vorschläge); Sensorüberwachung (jede Prüfung einzeln, leer = aus): `shelly_url` (Fühler direkt abfragen, `http://` wird ergänzt), `shelly_component` (Standard 100 = erster Add-on-Fühler), `online_state`, `heartbeat_state`, `heartbeat_timeout_min` (1–60, Standard 3), `notify_after_min` (0–60, Standard 1), `on_fault` (`thermostat` Standard / `off`). Shelly-Passwort aus `AQUARIUM_SHELLY_PASS` (Digest, Benutzer `admin`) |
 | `HeartbeatCfg` | `url` (nur http/https, wird per GET aufgerufen), `iobroker_state` (bekommt die Zeit in ms), `interval_s` (30–600, Standard 60) |
@@ -623,6 +628,16 @@ Eine Meldung wird gesendet, sobald sie auftritt, und nach `repeat_hours` wiederh
 
 **Push (`push.py`):** Web Push mit VAPID. Das Schlüsselpaar wird beim ersten Bedarf erzeugt und in `settings` abgelegt. Als Absender dient `notifications.contact` (E-Mail oder https-Adresse). `send_all(title, body, …)` nimmt Texte oder Funktionen, die den Text in der aktiven Sprache liefern, und baut die Nachricht je Sprache der Empfänger (Sprache des Kontos, sonst Serversprache). Es sendet an alle Abonnements (TTL 1 Stunde, Zeitlimit 10 s je Abonnement) und entfernt ungültige; ein Fehler bei einem Abonnement (Netz, Zeitüberschreitung) hält die übrigen nicht auf. Rückgabe ist die Zahl der Zustellungen. Alarme gehen mit `Urgency: high`. Erreicht ein Alarm kein Gerät, merkt sich der Notifier ihn nicht als gesendet und versucht es nach 5 Minuten erneut (`RETRY_S`). `/push/subscribe` nimmt nur https-Adressen bekannter Push-Dienste an (`push.PUSH_HOSTS`: FCM, Mozilla, Apple, Windows), sonst 422.
 
+### 6.12a `whatsapp.py` – WhatsApp über OpenWA
+Zweiter, optionaler Kanal neben Push über eine selbst betriebene [OpenWA](https://github.com/rmyndharis/OpenWA)-Instanz (REST-API unter `<url>/api`, Anmeldung mit Header `X-API-Key`, der Token steht nie in einer URL). Genutzt werden `POST /sessions/{id}/messages/send-text` (`{chatId, text}`, höchstens 4096 Zeichen, Header `Idempotency-Key`), `GET /sessions/{id}` (Status, `ready` = verbunden), `GET /sessions` und `GET /sessions/{id}/groups` (Auswahl in den Einstellungen) sowie `GET /sessions/{id}/contacts/check/{nummer}` (Test). Weiterleitungen werden nicht verfolgt; Zeitlimit 20 s (OpenWA simuliert vor dem Senden bis zu 5 s Tippen), Verbindungsaufbau 5 s.
+
+- **Einreihen:** `enqueue(key, title, body, icon, clear)` legt eine Meldung in die Warteschlange (nur wenn `enabled()`); eine neuere Meldung mit demselben Schlüssel ersetzt die wartende, eine Entwarnung für einen noch wartenden Alarm streicht beide. `wants(category)` sagt, ob eine Kategorie per WhatsApp rausgeht. Aufrufer: der Notifier (Alarme, Entwarnung, Wartung, Vorrat, Übersicht über `Notifier.send`) und der Urlaubsmodus (`api_vacation`).
+- **Versand (`Sender`, eigene Hintergrundaufgabe `whatsapp`):** Meldungen, die seit `BUNDLE_S` (3 s) warten, gehen als eine Nachricht raus (`message_text`: eine Meldung `<Zeichen> *<Titel der App>: <Titel>*` plus Text, mehrere als Liste; zu lang = gekürzt mit „… und n weitere Meldungen“). Text in der Serversprache. Höchstens `max_per_hour` Nachrichten in 60 Minuten, danach sammelt sich der Rest. Fehler `unreachable`, `timeout`, `not_ready`, `server` und `pacing` (429, `retryAfterSeconds`) werden mit demselben Idempotency-Key wiederholt (`BACKOFF_S` 1, 2, 5, 10, dann 15 Minuten) bis `GIVE_UP_S` (1 Stunde); Token-, Rechte- und Formatfehler sofort nicht. 409 `IDEMPOTENCY_OUTCOME_UNKNOWN` = unklar, ob gesendet, wird nicht wiederholt. Die letzten 20 Nachrichten mit Zustand (`sent`, `retry`, `failed`, `unclear`, `test`) zeigt die Einstellungsseite. Die Warteschlange liegt nur im Speicher.
+- **Überwachung:** Mit `monitor` prüft `check()` alle 5 Minuten (und sofort nach geänderter URL/Sitzung/Empfänger) `GET /sessions/{id}`. `problem()` liefert eine Störung, die der Notifier als `whatsapp:down` (Kategorie `system`, nur Push, nie per WhatsApp) nach `monitor_after_min` meldet, sofort bei einer endgültig verlorenen Nachricht; Entwarnung bei `all_clear`. Solange der Zustand noch nicht geprüft ist, steht der Schlüssel in `unknown`.
+- **Token:** `set_token()` prüft das Format (8–1000 druckbare Zeichen ohne Leerzeichen) und speichert ihn mit Fernet verschlüsselt in `settings` (`openwa_token`), dazu `openwa_token_host` = `host:port` der URL. `token_for(url)` gibt ihn nur für denselben Server zurück, `AQUARIUM_OPENWA_TOKEN` hat Vorrang. `token_info()` liefert nur `set`, `source` (`env`/`db`), `hint` (`…` + letzte 4 Zeichen, ab 16 Zeichen), `other_host` und `unreadable` (mit anderem Secret Key verschlüsselt, z. B. nach Wiederherstellen einer fremden Sicherung). Der Token steht in keiner API-Antwort und keinem Log; Fehlertexte von httpx werden nur mit dem Typnamen weitergegeben.
+- **Einstellungsseite:** `probe_sessions`, `probe_groups` und `run_test` (Schritte `reach`, `token`, `session`, `target`, `send`; erkennt, wenn der Empfänger die Nummer der Sitzung selbst ist; 403 beim Nummern-Check = Schlüssel auf Chats beschränkt, kein Fehler). Gespeichert wird ein eingeschalteter Abschnitt nur, wenn für den Server ein Token vorliegt (`api_settings._check`).
+- **Demo:** Ohne eigenen Abschnitt `openwa` ist WhatsApp vorbelegt (`DEMO_URL`, `DEMO_SESSION`, Empfänger `491711234567@c.us`, noch aus); `_demo` simuliert OpenWA per `httpx.MockTransport` (Sitzung „aquarium“, Gruppe „Aquarium-Alarm“), Token `demo`.
+
 ### 6.13 `api_maintenance.py` – Wartung
 Zustand je Aufgabe über die Fälligkeitslogik von 6.11. Mit Voralarm gilt *bald fällig* ab `pre_alert_days` Tagen vor der Fälligkeit (statt der 15-%-Regel), *überfällig* nach Ablauf. Beim Anlegen kann der Zeitpunkt der letzten Erledigung angegeben werden. `reminder_items()` liefert die Aufgaben in der gleichen Form wie die Messwert-Erinnerungen (Art `maintenance`), damit Übersicht, Menü-Badge und Push einheitlich arbeiten.
 
@@ -630,7 +645,7 @@ Zustand je Aufgabe über die Fälligkeitslogik von 6.11. Mit Voralarm gilt *bald
 Siehe Abschnitte 5, 10 und 9.
 
 ### 6.15 `watchdog.py` – Lebenszeichen
-Jede Hintergrundaufgabe ruft nach jedem Durchlauf `beat(name)` (`polling`, `scheduler`, `heating`, `notifier`, `supplies`, `backup`). `status()` vergleicht die Zeit seit dem letzten Durchlauf mit einer Frist je Aufgabe (`_limits()`: Polling 6 Takte, Scheduler und Heizung 4 Takte, jeweils mindestens 2 Minuten; Notifier, Vorrat und Sicherung 5 Minuten). Direkt nach dem Start gelten Aufgaben ohne Durchlauf noch 2 Minuten zusätzlich als in Ordnung (`STARTUP_GRACE_S`). Genutzt wird das an drei Stellen:
+Jede Hintergrundaufgabe ruft nach jedem Durchlauf `beat(name)` (`polling`, `scheduler`, `heating`, `notifier`, `supplies`, `backup`, `whatsapp`). `status()` vergleicht die Zeit seit dem letzten Durchlauf mit einer Frist je Aufgabe (`_limits()`: Polling 6 Takte, Scheduler und Heizung 4 Takte, jeweils mindestens 2 Minuten; Notifier, Vorrat und Sicherung 5 Minuten, WhatsApp-Versand 2 Minuten). Direkt nach dem Start gelten Aufgaben ohne Durchlauf noch 2 Minuten zusätzlich als in Ordnung (`STARTUP_GRACE_S`). Genutzt wird das an drei Stellen:
 
 - `GET /api/health` (öffentlich, ohne Anmeldung) liefert `{ok, tasks: {name: true/false}}` und Status 503, wenn eine Aufgabe hängt. Der Docker-`HEALTHCHECK` und `deploy/deploy.sh` fragen diese Route ab.
 - Der Notifier meldet hängende Aufgaben als `system:tasks` (siehe 6.12).
@@ -756,6 +771,11 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI) unter `/api/docs` und Open
 | POST | `/settings/test-series` | InfluxDB-Messreihe prüfen |
 | POST | `/settings/test-sensor` | Sensorüberwachung einmal prüfen (`{value: temperature_source}`): Temperatur, Online, Lebenszeichen, Direktabfrage, Hinweise |
 | POST | `/settings/suggest-sensor` | Vorschläge aus dem Temperatur-Datenpunkt (`{state}`) |
+| PUT | `/settings/openwa/token` | `{token, url}`: OpenWA-Token verschlüsselt speichern, gebunden an den Server der URL; Antwort ohne Token |
+| DELETE | `/settings/openwa/token` | gespeicherten OpenWA-Token löschen |
+| POST | `/settings/openwa/sessions` | Sitzungen in OpenWA (`{value: openwa, token?}`; ohne `token` der gespeicherte für diesen Server) |
+| POST | `/settings/openwa/groups` | Gruppen der Sitzung zur Auswahl als Empfänger |
+| POST | `/settings/openwa/test` | Server, Token, Sitzung und Empfänger prüfen, Testnachricht senden → `{ok, steps}` |
 | POST | `/settings/simulate-sensor` | nur Demo: Ausfall simulieren (`{cause: offline\|read\|silent}`, 5 Minuten) oder beenden (`null`) |
 | POST | `/system/restart` | Dienst beenden, systemd bzw. Docker startet ihn neu |
 | GET | `/system/backups` | Sicherungen (Name, Größe, Zeit, Art), Ordner, Datenbankgröße; `auto` (Ergebnis der letzten automatischen Sicherung) |
@@ -842,7 +862,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
 - **Anmeldung (`auth.py`, `users.py`):** Benutzerkonten mit Passwort (mind. 8 Zeichen). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz); Vergleich mit `hmac.compare_digest`, bei unbekanntem Namen wird ein Pseudo-Hash geprüft (gleiche Antwortzeit). Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage), signiert mit einem Schlüssel aus `AQUARIUM_SECRET_KEY`: ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Ein Token gilt nur für ein aktives, nicht gelöschtes Konto. **Rollen** prüft `auth.guard` als Router-Abhängigkeit: GET braucht die Lese-, alles andere die Schreibrolle des Routers, einzelne Endpunkte weichen per `@auth.min_role` ab. So ist jeder neue schreibende Endpunkt automatisch mindestens auf User beschränkt; `tests/test_users.py` prüft jede Route für jede Rolle. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
 - **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Gezählt wird je Geräte-IP (`auth.client_key`): Normalerweise ist das die IP der Verbindung. Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, liest die App `X-Forwarded-For` von rechts und nimmt den ersten Eintrag, der kein vertrauenswürdiger Proxy ist; weiter links stehende (vom Gerät fälschbare) Einträge werden nie verwendet. Ein Proxy im selben LXC auf `127.0.0.1` braucht keinen Eintrag, weil uvicorn `X-Forwarded-For` von localhost schon selbst auswertet (Standard `--forwarded-allow-ips 127.0.0.1`).
-- **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API.
+- **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API. Ausnahme ist der OpenWA-Token, den ein Admin in der App eingeben kann: Er liegt verschlüsselt in `settings`, ist an den Server gebunden, für den er eingegeben wurde, und verlässt den Server nur im Header `X-API-Key` an genau diesen (6.12a). Wer ihn lieber in der Datei hat, setzt `AQUARIUM_OPENWA_TOKEN`.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`influx.esc`, auch Bucket, Gerät und Parameter). Gerätenamen und Parameter-Schlüssel aus der URL prüft der Server vorher gegen die Konfiguration bzw. das Muster `[a-z0-9_]` (sonst 404).
 - **Push:** Abonnements nur zu bekannten Push-Diensten über https, damit der Server keine beliebigen Adressen im Netz anspricht.
 - **Lebenszeichen und Sicherung:** `/api/health` ist öffentlich und verrät nur, welche Hintergrundaufgaben laufen. Die Lebenszeichen-Adresse (`heartbeat.url`, nur http/https) und der Zielordner der Sicherung (`backup.copy_to`, nur absolute Pfade) kann nur ein Admin setzen. Die Adresse steht in der Datenbank wie andere Einstellungen; ein Ping-Link von healthchecks.io o. Ä. erlaubt nur das Melden, ist also kein Geheimnis wie die Zugangsdaten in `aquarium.env`. Der Dienst läuft mit `ProtectHome=true` und `ProtectSystem=full`: Ein Sicherungsziel unter `/home` ist für ihn nicht sichtbar, unter `/mnt` oder `/media` muss der Benutzer `aquarium` schreiben dürfen.
@@ -868,6 +888,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 | Schaltprotokoll | `MemoryEventStore` mit einer simulierten Woche |
 | Strom | `power.DemoProvider` |
 | Wasserwerte, Preise | `MemoryWaterStore`, `MemoryPriceStore`, dynamischer Strompreis `demo.price.electricity` |
+| WhatsApp | Ohne eigenen Abschnitt `openwa`: vorbelegt (aus), simuliertes OpenWA mit Sitzung „aquarium“ und Gruppe „Aquarium-Alarm“; Verbindungstest und Versand laufen ohne Netz durch |
 | Temperatursensor | Ohne eigenen Abschnitt `temperature_source`: Datenpunkt `demo.temp` mit `.online` und `.uptime` (Zeitstempel alle 15 s), simulierter Shelly `http://demo-shelly.local`; Sensorausfall vor zwei Tagen im Verlauf; Knöpfe zum Simulieren in den Einstellungen |
 
 Die Demo-Daten sind deutsch beschriftet (Gerätenamen, Parameter, Zeitplan) und werden nicht übersetzt. Nach einem Neustart sind alle Änderungen weg.

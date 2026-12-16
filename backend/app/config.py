@@ -11,9 +11,12 @@ import re
 import sqlite3
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+
+from .i18n import _
 
 log = logging.getLogger("aquarium.config")
 
@@ -285,6 +288,90 @@ class NotificationsCfg(BaseModel):
         raise ValueError("E-Mail-Adresse oder https-Adresse erwartet")
 
 
+class OpenWaSendCfg(BaseModel):
+    """Welche Meldungen zusätzlich per WhatsApp gehen (Schlüssel wie in notifications). Standard: Alarme,
+    Entwarnungen und Urlaubsbericht ja, Erinnerungen und Vorrat nein."""
+    temperature: bool = True
+    failsafe: bool = True
+    heating: bool = True
+    water_values: bool = True
+    waterchange_mode: bool = True
+    connection: bool = True
+    system: bool = True
+    pump: bool = True
+    vacation: bool = True    # Urlaubsbericht und Zusammenfassung danach
+    reminders: bool = False  # Wartung fällig, tägliche Übersicht
+    supplies: bool = False   # Vorrat nachkaufen / Haltbarkeit
+    all_clear: bool = True   # Entwarnung für einen per WhatsApp gemeldeten Alarm
+
+
+class OpenWaCfg(BaseModel):
+    """Benachrichtigungen zusätzlich per WhatsApp über ein selbst betriebenes OpenWA (ab 2.29.0, app/whatsapp.py).
+
+    `url`: Adresse von OpenWA ohne /api (z. B. http://192.168.1.20:2785). `session_id`: UUID der WhatsApp-Sitzung.
+    `target`: genau ein Empfänger, Telefonnummer mit Ländervorwahl oder Gruppen-ID; gespeichert wird die Chat-ID
+    (491711234567@c.us bzw. …@g.us). Der API-Token steht nicht hier: Er wird in der App eingegeben und verschlüsselt in
+    der Datenbank gespeichert, oder er steht in AQUARIUM_OPENWA_TOKEN. `monitor`: Push „WhatsApp-Versand gestört“, wenn
+    OpenWA oder die Sitzung `monitor_after_min` Minuten lang nicht geht."""
+    enabled: bool = False
+    url: str | None = None
+    session_id: str | None = None
+    session_name: str | None = None  # nur Anzeige
+    target: str | None = None
+    target_name: str | None = None   # nur Anzeige (Name der Gruppe)
+    send: OpenWaSendCfg = OpenWaSendCfg()
+    monitor: bool = True
+    monitor_after_min: int = Field(15, ge=1, le=1440)
+    max_per_hour: int = Field(20, ge=1, le=200)
+
+    @field_validator("url", "session_id", "session_name", "target", "target_name", mode="before")
+    @classmethod
+    def _blank(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        v = v.rstrip("/")
+        if v.lower().endswith("/api"):
+            v = v[:-4].rstrip("/")
+        try:
+            u = urlsplit(v)
+            u.port  # noqa: B018 - wirft bei ungültigem Port
+        except ValueError:
+            raise ValueError(_("Adresse wie http://192.168.1.20:2785 erwartet")) from None
+        if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or u.query or u.fragment:
+            raise ValueError(_("Adresse wie http://192.168.1.20:2785 erwartet"))
+        return v
+
+    @field_validator("session_id")
+    @classmethod
+    def _session(cls, v: str | None) -> str | None:
+        if v is not None and not re.fullmatch(r"[A-Za-z0-9-]{1,128}", v):
+            raise ValueError(_("Nur Buchstaben, Ziffern und Bindestriche erlaubt (die UUID der Sitzung aus OpenWA)"))
+        return v
+
+    @field_validator("target")
+    @classmethod
+    def _target(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        from .whatsapp import normalize_target
+
+        return normalize_target(v)
+
+    @model_validator(mode="after")
+    def _complete(self) -> OpenWaCfg:
+        if self.enabled and not (self.url and self.session_id and self.target):
+            raise ValueError(_("Für WhatsApp werden Server-URL, Sitzung (Session ID) und Empfänger gebraucht."))
+        return self
+
+
 class DisplayCfg(BaseModel):
     """Anzeige: Temperatureinheit. Gespeichert und gerechnet wird immer in °C, umgerechnet wird nur für die Anzeige."""
     temperature_unit: str = Field("C", pattern="^(C|F)$")
@@ -436,6 +523,7 @@ class Config(BaseModel):
     salt: SaltCfg = SaltCfg()
     salt2: SaltCfg = SaltCfg(name="Mineralsalz 2")  # optional zweites Salz, kombinierbar mit dem ersten
     notifications: NotificationsCfg = NotificationsCfg()
+    openwa: OpenWaCfg = OpenWaCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
     updates: UpdatesCfg = UpdatesCfg()
@@ -462,6 +550,7 @@ class Secrets(BaseModel):
     secret_key: str = ""
     github_token: str = ""  # optional: Lesezugriff für den Update-Hinweis bei privatem Repository
     shelly_pass: str = ""   # optional: Passwort des Shellys für die Direktabfrage (nur bei eingeschaltetem Shelly-Login)
+    openwa_token: str = ""  # optional: API-Token für OpenWA (WhatsApp); sonst in der App eingegeben (verschlüsselt in der DB)
 
 
 # ---------------------------------------------------------------------------
@@ -478,6 +567,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "salt": (("salt",), True),
     "salt2": (("salt2",), True),
     "notifications": (("notifications",), True),
+    "openwa": (("openwa",), True),
     "temperature_limits": (("temperature_limits",), True),
     "temperature_series": (("influx", "temperature"), False),
     "devices": (("devices",), False),
@@ -603,6 +693,10 @@ def _finish(cfg: Config, data: dict) -> Config:
             cfg.temperature_source = TemperatureSourceCfg(
                 fallback_state="demo.temp", shelly_url="http://demo-shelly.local", shelly_component=100,
                 online_state="demo.temp.online", heartbeat_state="demo.temp.uptime")
+        if "openwa" not in data:  # Demo: simuliertes OpenWA (app/whatsapp.py), zum Ausprobieren nur einschalten
+            from .whatsapp import DEMO_SESSION, DEMO_URL
+
+            cfg.openwa = OpenWaCfg(url=DEMO_URL, session_id=DEMO_SESSION, session_name="aquarium", target="491711234567@c.us")
     return cfg
 
 
@@ -665,4 +759,5 @@ def get_secrets() -> Secrets:
         secret_key=os.environ.get("AQUARIUM_SECRET_KEY", ""),
         github_token=os.environ.get("AQUARIUM_GITHUB_TOKEN", "").strip(),
         shelly_pass=os.environ.get("AQUARIUM_SHELLY_PASS", ""),
+        openwa_token=os.environ.get("AQUARIUM_OPENWA_TOKEN", "").strip(),
     )

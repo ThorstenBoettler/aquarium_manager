@@ -36,6 +36,7 @@ click==8.5.1
     # via uvicorn
 cryptography==51.0.1
     # via
+    #   -r requirements.txt
     #   http-ece
     #   py-vapid
     #   pywebpush

@@ -290,6 +290,8 @@ export interface AuthStatus {
   temp_unit?: 'C' | 'F';
   /** Eingeschaltete Funktionen (ab 2.14.0; fehlt bei älterem Server = alles an). */
   features?: Partial<Features>;
+  /** Alarme gehen zusätzlich per WhatsApp raus (ab 2.29.0). */
+  whatsapp?: boolean;
 }
 export type Feature = 'scenes' | 'vacation' | 'journal' | 'stock' | 'maintenance' | 'supplies' | 'export';
 export type Features = Record<Feature, boolean>;
@@ -466,6 +468,11 @@ export class ApiService {
   testSmartDrift(instance: string): Observable<SmartDriftTest> { return this.http.post<SmartDriftTest>('/api/settings/test-smartdrift', { instance }); }
   testSensor(value: unknown): Observable<SensorTestResult> { return this.http.post<SensorTestResult>('/api/settings/test-sensor', { value }); }
   suggestSensor(state: string): Observable<SensorSuggestion> { return this.http.post<SensorSuggestion>('/api/settings/suggest-sensor', { state }); }
+  waSetToken(token: string, url: string): Observable<WaTokenInfo> { return this.http.put<WaTokenInfo>('/api/settings/openwa/token', { token, url }); }
+  waClearToken(): Observable<WaTokenInfo> { return this.http.delete<WaTokenInfo>('/api/settings/openwa/token'); }
+  waSessions(value: unknown, token: string | null): Observable<WaSessions> { return this.http.post<WaSessions>('/api/settings/openwa/sessions', { value, token }); }
+  waGroups(value: unknown, token: string | null): Observable<WaGroups> { return this.http.post<WaGroups>('/api/settings/openwa/groups', { value, token }); }
+  waTest(value: unknown, token: string | null): Observable<WaTestResult> { return this.http.post<WaTestResult>('/api/settings/openwa/test', { value, token }); }
   simulateSensor(cause: 'offline' | 'read' | 'silent' | null): Observable<{ ok: boolean; sensor: SensorStatus | null }> {
     return this.http.post<{ ok: boolean; sensor: SensorStatus | null }>('/api/settings/simulate-sensor', { cause });
   }
@@ -530,7 +537,22 @@ export interface SettingsResponse {
   health?: { ok: boolean; uptime_s: number; tasks: Record<string, TaskHealth> };
   /** Letztes Lebenszeichen nach außen (ab 2.17.0). */
   heartbeat?: { time: number | null; ok: boolean | null; error: string | null };
+  /** WhatsApp über OpenWA (ab 2.29.0): Token (nie der Token selbst), Verbindung, letzte Nachrichten. */
+  openwa?: WaStatus;
 }
+// ---- WhatsApp über OpenWA (2.29.0)
+export interface WaTokenInfo { set: boolean; source: 'env' | 'app' | null; hint: string | null; other_host: boolean; unreadable: boolean }
+export interface WaRecent { id: string; time: number; title: string; count: number; state: string; error: string | null; attempts: number }
+export interface WaStatus {
+  enabled: boolean; token: WaTokenInfo; ok: boolean | null; kind: string | null; error: string | null; since: number | null;
+  checked: number | null; status: string | null; status_text: string | null; name: string | null; phone: string | null;
+  queued: number; sent_last_hour: number; recent: WaRecent[];
+}
+export interface WaStep { key: string; ok: boolean | null; text: string }
+export interface WaTestResult { ok: boolean; steps: WaStep[] }
+export interface WaSession { id: string; name: string; status: string | null; status_text: string; phone: string | null }
+export interface WaSessions { ok: boolean; sessions?: WaSession[]; error?: string; hint?: string | null }
+export interface WaGroups { ok: boolean; groups?: { id: string; name: string }[]; error?: string }
 export interface TaskHealth { age_s: number | null; limit_s: number; ok: boolean }
 export type BackupKind = 'manuell' | 'automatisch' | 'vor-migration' | 'vor-update' | 'vor-wiederherstellung' | 'hochgeladen' | 'andere';
 export interface BackupInfo { name: string; size: number; time: number; kind: BackupKind }
