@@ -666,6 +666,7 @@ const WA_SEND_DEFAULT: Record<string, boolean> = {
             @if (pump.interface === 'smartdrift') {
               <div class="testrow"><button type="button" class="link" (click)="testSmartDrift()">{{ tr('pump.test') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
               <p class="muted hint">{{ tr('pump.smartdrift_hint') }}</p>
+              <p class="muted hint">{{ tr('pump.rinse_settings_hint') }}</p>
             } @else {
               <div class="testrow"><button type="button" class="link" (click)="testState('pump', pump.speed_id)">{{ tr('settings.datenpunkt_testen') }}</button><span class="res" [attr.data-ok]="ok('pump')">{{ tests()['pump'] }}</span></div>
             }

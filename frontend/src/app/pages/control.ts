@@ -11,7 +11,8 @@ import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 import { modeText } from '../core/modes';
-import { pumpNotes, pumpPresets } from '../core/pump';
+import { FREQ_MIN, FREQ_PRESETS, PUMP_MODES, endsAtText, programRunning, pumpNotes, pumpPresets, remainingClock, rinseBack, rinseInfo, rinsing } from '../core/pump';
+import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
 @Component({
   selector: 'app-control',
   imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard],
@@ -38,22 +39,72 @@ import { pumpNotes, pumpPresets } from '../core/pump';
         </section>
 
         @if (c.pump; as p) {
-          <section class="card pump">
+          <section class="card pump" [class.rinsing]="rinsing(p.device)">
             <h2>{{ p.name }}</h2>
             @for (n of pumpNotes(p); track n.text) { <p class="note" [class.alarm]="n.alarm" [attr.role]="n.alarm ? 'alert' : null">{{ n.text }}</p> }
+            @if (p.device; as d) {
+              <p class="lbl">{{ tr('pump.mode') }}</p>
+              <div class="seg" role="group" [attr.aria-label]="tr('pump.mode')">
+                @for (m of modes; track m; let i = $index) {
+                  <button type="button" [class.on]="d.mode === m" [attr.aria-pressed]="d.mode === m" [disabled]="waveOff(p)" (click)="setMode(i, d.mode)">{{ tr('pump.mode_' + m) }}</button>
+                }
+              </div>
+              <p class="lbl">{{ tr('pump.flow') }}</p>
+            }
             <div class="speed"><span class="num">{{ shown() }}</span><span class="unit">%</span></div>
-            <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" [attr.aria-label]="tr('control.drehzahl_in_prozent')"
-                   [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()"
+            <input type="range" [min]="p.min" [max]="p.max" step="1" [value]="shown()" [attr.aria-label]="tr(p.device ? 'pump.flow_aria' : 'control.drehzahl_in_prozent')"
+                   [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit() || programRunning(p.device)"
                    (input)="drag.set(+$any($event.target).value)" (change)="release(+$any($event.target).value)" />
-            <div class="presets">
-              @for (v of presets(p.min, p.max, p.floor); track v) {
-                <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()" (click)="release(v)">{{ v }} %</button>
+            @if (!programRunning(p.device)) {
+              <div class="presets">
+                @for (v of presets(p.min, p.max, p.floor); track v) {
+                  <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()" (click)="release(v)">{{ v === 0 && p.device ? tr('pump.off') : v + ' %' }}</button>
+                }
+              </div>
+              @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}@if (p.floor) { {{ ' ' + tr('pump.floor_hint', { n: p.floor }) }} }</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
+            }
+            @if (p.device; as d) {
+              @if (!programRunning(d)) {
+                <p class="lbl">{{ tr('pump.frequency') }}</p>
+                <div class="speed" [class.dim]="d.mode === 'constant'"><span class="num s">{{ shownFreq() }}</span><span class="unit">%</span></div>
+                <input type="range" [min]="freqMin" max="100" step="1" [value]="shownFreq()" [attr.aria-label]="tr('pump.frequency_aria')"
+                       [disabled]="waveOff(p) || d.mode === 'constant'"
+                       (input)="fdrag.set(+$any($event.target).value)" (change)="releaseFreq(+$any($event.target).value)" />
+                <div class="presets">
+                  @for (v of freqPresets; track v) {
+                    <button type="button" [class.on]="shownFreq() === v" [disabled]="waveOff(p) || d.mode === 'constant'" (click)="releaseFreq(v)">{{ v }} %</button>
+                  }
+                </div>
+                <p class="muted small">{{ tr(d.mode === 'constant' ? 'pump.freq_constant' : 'pump.freq_hint') }}</p>
+                @if (d.connected && d.power === false && session.canEdit()) { <p class="muted small">{{ tr('pump.off_hint') }}</p> }
               }
-            </div>
-            @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}@if (p.floor) { {{ ' ' + tr('pump.floor_hint', { n: p.floor }) }} }</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
+              <div class="rinse">
+                <div class="rhead">
+                  <h3>{{ tr('pump.rinse') }}</h3>
+                  @if (session.canEdit()) {
+                    @if (rinsing(d)) {
+                      <button class="btn stop" type="button" [disabled]="store.busy().has('rinse')" (click)="store.rinse(false)">{{ tr('pump.rinse_stop') }}</button>
+                    } @else {
+                      <button class="btn" type="button" [disabled]="rinseOff(c, d)" (click)="store.rinse(true)">{{ tr('pump.rinse_start') }}</button>
+                    }
+                  }
+                </div>
+                @if (rinsing(d) && d.ends_at) {
+                  <div class="speed"><span class="num">{{ rinseClock() }}</span><span class="unit">{{ tr('control.min') }}</span></div>
+                  <p class="muted small">{{ tr('pump.rinse_until', { t: endsAtText(d.ends_at) }) }} {{ rinseBack(d) }}</p>
+                  @if (c.pump_schedule) { <p class="muted small">{{ tr('pump.rinse_plan') }}</p> }
+                } @else {
+                  <p class="muted small">{{ rinseInfo(d) }}</p>
+                  @if (c.feeding?.active) { <p class="muted small">{{ tr('pump.rinse_blocked_feeding') }}</p> }
+                  @else if (c.waterchange?.active) { <p class="muted small">{{ tr('pump.rinse_blocked_waterchange') }}</p> }
+                }
+              </div>
+            }
             @if (p.hold) { <p class="muted small plan">{{ tr(p.hold === 'waterchange' ? 'modes.pump_hold_waterchange' : 'modes.pump_hold_feeding') }}</p> }
             @if (c.pump_schedule; as ps) {
-              <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
+              @if (!rinsing(p.device)) {
+                <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
+              }
             }
           </section>
         }
@@ -108,20 +159,52 @@ import { pumpNotes, pumpPresets } from '../core/pump';
     .plan { margin-top: 4px; }
     .note { margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--card-edge); font-size: 0.9rem; }
     .note.alarm { border-color: var(--alarm); }
+    .pump.rinsing { border-color: var(--accent); }
+    .lbl { margin: 14px 0 0; color: var(--muted); font-size: 0.9rem; font-weight: 600; }
+    .seg { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 6px; border: 1px solid var(--card-edge); border-radius: 14px; overflow: hidden; }
+    .seg button { background: transparent; border: 0; border-right: 1px solid var(--card-edge); min-height: 44px; padding: 8px 2px; color: var(--muted); font-size: 0.92rem; }
+    .seg button:last-child { border-right: 0; }
+    .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+    .seg button:disabled { cursor: default; }
+    .seg button:disabled:not(.on) { opacity: 0.5; }
+    .num.s { font-size: 2rem; }
+    .dim { opacity: 0.45; }
+    .presets button:disabled { opacity: 0.5; cursor: default; }
+    .rinse { border-top: 1px solid var(--card-edge); margin-top: 16px; padding-top: 12px; }
+    .rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .rhead h3 { font-size: 1.05rem; }
+    .rinse .small { margin-top: 6px; }
   `,
 })
 export class Control implements OnInit {
   protected readonly tr = t;
   protected readonly modeText = modeText;
   protected readonly pumpNotes = pumpNotes;
+  protected readonly modes = PUMP_MODES;
+  protected readonly freqPresets = FREQ_PRESETS;
+  protected readonly freqMin = FREQ_MIN;
+  protected readonly rinsing = rinsing;
+  protected readonly programRunning = programRunning;
+  protected readonly rinseInfo = rinseInfo;
+  protected readonly rinseBack = rinseBack;
+  protected readonly endsAtText = endsAtText;
   protected readonly fmtT = fmtT;
   store = inject(ControlStore);
   session = inject(Session);
   private destroyRef = inject(DestroyRef);
   drag = signal<number | null>(null);
+  fdrag = signal<number | null>(null);
   private now = signal(Date.now());
 
   shown = computed(() => this.drag() ?? Math.round(this.store.data()?.pump?.speed ?? 0));
+  shownFreq = computed(() => this.fdrag() ?? Math.round(this.store.data()?.pump?.device?.frequency ?? FREQ_MIN));
+
+  /** Restzeit des Spülens; Ende in Serverzeit, damit eine falsch gehende Uhr am Handy nicht stört */
+  rinseClock = computed(() => {
+    const c = this.store.data(), end = c?.pump?.device?.ends_at;
+    if (!c || !end) return '';
+    return remainingClock(end, c.server_time + (this.now() - this.store.receivedAt()));
+  });
 
   clock = computed(() => {
     const f = this.store.data()?.feeding;
@@ -140,6 +223,26 @@ export class Control implements OnInit {
     this.drag.set(v);
     this.store.setSpeed(v);
     setTimeout(() => this.drag.set(null), 1500);
+  }
+
+  /** Modus und Frequenz gesperrt: nur ansehen, Befehl läuft, Pumpe nicht verbunden oder Programm des Adapters läuft */
+  waveOff(p: PumpInfo) {
+    const d = p.device;
+    return !this.session.canEdit() || this.store.busy().has('pump') || !d || !d.connected || programRunning(d);
+  }
+
+  rinseOff(c: Controls, d: SmartDriftInfo) {
+    return this.store.busy().has('rinse') || !d.connected || !!c.feeding?.active || !!c.waterchange?.active;
+  }
+
+  setMode(i: number, current: PumpMode | null | undefined) {
+    if (PUMP_MODES[i] !== current) this.store.setWave({ mode: i });
+  }
+
+  releaseFreq(v: number) {
+    this.fdrag.set(v);
+    this.store.setWave({ frequency: v });
+    setTimeout(() => this.fdrag.set(null), 1500);
   }
 
   planWhen(ms: number) {

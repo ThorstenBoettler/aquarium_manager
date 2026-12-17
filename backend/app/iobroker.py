@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any, Protocol
@@ -98,14 +99,16 @@ class DemoIoBroker:
         self.sd: str | None = None  # Instanz des simulierten SmartDrift-Adapters
         if cfg.pump.interface == "smartdrift":
             self.sd = cfg.pump.smartdrift_instance
-            for sid, val in {"info.connection": True, "control.power": True, "control.flow": 60, "control.timer": False,
-                             "control.feed": False, "schedule.mode": 0, "schedule.flow": 50, "faults.list": "",
-                             "programs.active": ""}.items():
+            for sid, val in {"info.connection": True, "control.power": True, "control.flow": 60, "control.mode": 0,
+                             "control.frequency": 40, "control.timer": False, "control.feed": False,
+                             "schedule.mode": 0, "schedule.flow": 50, "schedule.frequency": 30, "faults.list": "",
+                             "programs.active": "", "programs.endsAt": 0, "programs.rinse": False}.items():
                 self.values[f"{self.sd}.{sid}"] = val
                 self.changed[f"{self.sd}.{sid}"] = now - 3600
         else:
             self.values[self.pump_id] = 60
             self.changed[self.pump_id] = now - 3600
+        self.sd_saved: dict[str, Any] | None = None  # Werte vor dem Spülprogramm (wie programs.saved)
         self.feed = cfg.feeding
         self.wc = cfg.waterchange
         if self.wc:
@@ -130,6 +133,8 @@ class DemoIoBroker:
 
     async def get_many(self, ids: list[str]) -> tuple[dict[str, State | None], bool]:
         out: dict[str, State | None] = {}
+        if self.sd and self.sd_saved is not None and time.time() * 1000 >= (self.values.get(f"{self.sd}.programs.endsAt") or 0):
+            self._program_end()  # Spülzeit vorbei: der Adapter stellt die Werte von vorher wieder her
         feed_script, wc_script = self._script("feeding"), self._script("waterchange")
         for i in ids:
             if feed_script and i in (self.feed.active_id, self.feed.trigger_id):
@@ -174,6 +179,9 @@ class DemoIoBroker:
         return None
 
     async def get_object(self, object_id: str) -> dict | None:
+        if self.sd and object_id == f"system.adapter.{self.sd}":
+            return {"type": "instance", "common": {"name": "aquamedic-smartdrift"},
+                    "native": dict(self.RINSE)}
         return None
 
     async def set(self, state_id: str, value: Any, ack: bool = False) -> None:
@@ -189,15 +197,54 @@ class DemoIoBroker:
         self.values[state_id] = value
         self.changed[state_id] = time.time()
 
+    RINSE = {"rinseFlow": 75, "rinseMinutes": 15}  # Einstellungen des Spülprogramms der simulierten Instanz
+    SAVED = ("control.power", "control.mode", "control.flow", "control.frequency", "control.timer")
+
     def _smartdrift(self, sid: str, value: Any) -> None:
-        """Verhält sich wie Adapter und Pumpe: unter 30 % hebt die Pumpe an, nach dem Ausschalten ihres Zeitplans
-        behält sie dessen Leistung."""
+        """Verhält sich wie Adapter und Pumpe: unter 30 % hebt die Pumpe an (Frequenz unter 5 %), nach dem Ausschalten
+        ihres Zeitplans behält sie dessen Leistung; das Spülprogramm läuft konstant und stellt danach zurück."""
         from .config import SMARTDRIFT_MIN_FLOW
 
         key = f"{self.sd}.{sid}"
+        if sid == "programs.rinse":
+            if value and self.values.get(f"{self.sd}.programs.active") != "rinse":
+                self._program_start()
+            elif not value and self.sd_saved is not None:
+                self._program_end()
+            return
         if sid == "control.flow":
             value = max(SMARTDRIFT_MIN_FLOW, int(value))
+        elif sid == "control.frequency":
+            value = max(5, int(value))
+        elif sid == "control.mode":
+            value = int(value)
         elif sid == "control.timer" and not value and self.values.get(f"{self.sd}.control.timer"):
             self.values[f"{self.sd}.control.flow"] = max(SMARTDRIFT_MIN_FLOW, int(self.values.get(f"{self.sd}.schedule.flow") or 0))
         self.values[key] = value
         self.changed[key] = time.time()
+
+    def _put(self, sid: str, value: Any) -> None:
+        self.values[f"{self.sd}.{sid}"] = value
+        self.changed[f"{self.sd}.{sid}"] = time.time()
+
+    def _program_start(self) -> None:
+        if self.sd_saved is None:
+            self.sd_saved = {sid: self.values.get(f"{self.sd}.{sid}") for sid in self.SAVED}
+        for sid, val in (("control.feed", False), ("control.timer", False), ("control.power", True),
+                         ("control.mode", 3), ("control.flow", self.RINSE["rinseFlow"])):
+            self._put(sid, val)
+        self._put("programs.active", "rinse")
+        ends = int((time.time() + self.RINSE["rinseMinutes"] * 60) * 1000)
+        self._put("programs.saved", json.dumps({"program": "rinse", "endsAt": ends,
+                                                "saved": {k.split(".")[1]: v for k, v in self.sd_saved.items()}}))
+        self._put("programs.rinse", True)
+        self._put("programs.endsAt", ends)
+
+    def _program_end(self) -> None:
+        for sid, val in (self.sd_saved or {}).items():
+            self._put(sid, val)
+        self.sd_saved = None
+        self._put("programs.active", "")
+        self._put("programs.saved", "")
+        self._put("programs.rinse", False)
+        self._put("programs.endsAt", 0)

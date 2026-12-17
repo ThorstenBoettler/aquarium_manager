@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -416,3 +417,243 @@ def test_alarm_ohne_verbindung(alarms):  # noqa: ANN001
     alarms.run()
     msgs = alarms.run(11 * 60)
     assert "nicht gefunden" in msgs[0][2]
+
+
+# ------------------------------------------------------------------ 2.30.0: Modus, Frequenz, Spülen
+def rinse_events(ctl) -> list[tuple[bool, str, str | None]]:  # noqa: ANN001
+    return [(e["on"], e["source"], e.get("user")) for e in ctl.store.events if e["device"] == "rinse"]
+
+
+def test_status_modus_frequenz_und_programm():
+    st = smartdrift.parse({"connection": {"val": True}, "power": {"val": True}, "flow": {"val": 60},
+                           "mode": {"val": "2"}, "frequency": {"val": 35}, "program": {"val": "rinse"},
+                           "ends_at": {"val": 1_700_000_000_000},
+                           "saved": {"val": json.dumps({"program": "rinse", "endsAt": 1, "saved": {
+                               "power": True, "mode": 1, "flow": 55, "frequency": 20, "timer": False}})}})
+    v = st.view()
+    assert v["mode"] == "random" and v["frequency"] == 35 and v["program_key"] == "rinse" and v["program"] == "Spülen"
+    assert v["ends_at"] == 1_700_000_000_000
+    assert v["restore"] == {"power": True, "mode": "sine", "flow": 55, "frequency": 20}
+    # eigener Zeitplan der Pumpe: dessen Modus (schedule.mode zählt ab 1) und Frequenz
+    assert status(mode=0, frequency=40, timer=True, auto_mode=4, auto_frequency=10).view()["mode"] == "constant"
+    assert status(mode=0, frequency=40, timer=True, auto_mode=4, auto_frequency=10).view()["frequency"] == 10
+    assert status(mode=0, timer=True, auto_mode=0).view()["mode"] == "classic"     # Zeitplan hält sie an
+    assert status(mode=7).view()["mode"] is None
+    idle = status(mode=0, frequency=40, ends_at=0)
+    assert idle.view()["program_key"] is None and idle.view()["ends_at"] is None and idle.view()["restore"] is None
+    assert smartdrift.parse({"saved": {"val": "kaputt"}, "connection": {"val": True}}).saved is None
+
+
+def test_befehle_modus_und_frequenz():
+    w = smartdrift.wave_commands
+    assert w(status(mode=0, frequency=40), 1) == [("control.mode", 1)]
+    assert w(status(mode=1, frequency=40), 1, 40) == []
+    assert w(status(mode=1, frequency=40), None, 20) == [("control.frequency", 20)]
+    # eigener Zeitplan: aus, danach alles so, wie es angezeigt war (mit der neuen Einstellung)
+    st = status(mode=0, frequency=40, timer=True, auto_mode=3, auto_flow=45, auto_frequency=25)
+    assert w(st, None, 60) == [("control.timer", False), ("control.flow", 45), ("control.mode", 2), ("control.frequency", 60)]
+    stopped = status(mode=0, frequency=40, timer=True, auto_mode=0, auto_flow=0, auto_frequency=3)
+    assert w(stopped, 3) == [("control.timer", False), ("control.power", False), ("control.mode", 3), ("control.frequency", 5)]
+    smartdrift.assume_wave(st, None, 60)
+    assert (st.timer, st.mode, st.frequency, st.flow, st.speed) == (False, 2, 60, 45, 45)
+    assert [smartdrift.clamp_frequency(v) for v in (0, 4.6, 5, 33.4, 120)] == [5, 5, 5, 33, 100]
+
+
+def test_spuel_einstellungen_aus_der_instanz():
+    rs = smartdrift.rinse_settings
+    assert rs({"native": {"rinseFlow": 80, "rinseMinutes": 20}}) == {"flow": 80, "minutes": 20}
+    assert rs({"native": {"rinseFlow": "x", "rinseMinutes": 999}}) == {"flow": 75, "minutes": 15}   # wie der Adapter
+    assert rs({"native": {"rinseFlow": 10, "rinseMinutes": 1}}) == {"flow": 30, "minutes": 1}       # Pumpe hebt auf 30 %
+    assert rs({"native": None}) is None and rs(None) is None
+    assert smartdrift.adapter_object(INST) == "system.adapter." + INST
+
+
+def test_modus_und_frequenz_setzen(ctl):  # noqa: ANN001
+    async def scenario() -> None:
+        await ctl.refresh()
+        d = ctl.snapshot()["pump"]["device"]
+        assert (d["mode"], d["frequency"], d["rinse"]) == ("classic", 40, {"flow": 75, "minutes": 15})
+        await ctl.set_wave(mode=1)
+        await ctl.set_wave(frequency=2)                       # unter 5 %: läuft mit 5 %
+        await ctl.refresh()
+        assert ctl.io.values[sd("mode")] == 1 and ctl.io.values[sd("frequency")] == 5 and ctl.pump_speed == 60
+        # eigener Zeitplan der Pumpe läuft: wird ausgeschaltet, Leistung und Frequenz bleiben wie angezeigt
+        ctl.io.values.update({sd("timer"): True, sd("auto_mode"): 4, sd("auto_flow"): 45, sd("auto_frequency"): 25})
+        await ctl.refresh()
+        assert ctl.snapshot()["pump"]["device"]["mode"] == "constant" and ctl.pump_speed == 45
+        await ctl.set_wave(mode=2)
+        await ctl.refresh()
+        assert ctl.io.values[sd("timer")] is False and ctl.pump_speed == 45
+        assert (ctl.io.values[sd("mode")], ctl.io.values[sd("frequency")]) == (2, 25)
+
+    asyncio.run(scenario())
+
+
+def test_spuelen_starten_sperren_beenden(ctl):  # noqa: ANN001
+    from app.controls import Unavailable
+
+    async def scenario() -> None:
+        await ctl.refresh()
+        await ctl.set_wave(mode=1, frequency=30)
+        await ctl.refresh()
+        assert await ctl.rinse(True, user="pfleger") is True
+        assert await ctl.rinse(True, user="pfleger") is False       # läuft schon
+        d = ctl.snapshot()["pump"]["device"]
+        assert d["program_key"] == "rinse" and d["mode"] == "constant" and ctl.pump_speed == 75 and d["ends_at"]
+        assert d["restore"] == {"power": True, "mode": "sine", "flow": 60, "frequency": 30}
+        assert ctl.pump_program() == "rinse"
+        with pytest.raises(Unavailable, match="Spülen läuft"):
+            await ctl.set_speed(40)
+        with pytest.raises(Unavailable, match="Spülen läuft"):
+            await ctl.set_wave(mode=0)
+        assert await ctl.rinse(False, user="pfleger") is True
+        assert ctl.pump_program() is None and ctl.pump_speed == 60
+        assert (ctl.io.values[sd("mode")], ctl.io.values[sd("frequency")]) == (1, 30)
+        assert await ctl.rinse(False) is False                       # läuft nicht
+        assert rinse_events(ctl) == [(True, "app", "pfleger"), (False, "app", "pfleger")]
+
+        # Ende nach Ablauf: der Adapter stellt zurück, im Protokoll dieselbe Quelle wie beim Start
+        await ctl.rinse(True, user="pfleger")
+        ctl.io.values[sd("ends_at")] = int(time.time() * 1000) + 5000  # gleich vorbei
+        await ctl.refresh()
+        ctl.io.values[sd("ends_at")] = 1                               # vorbei
+        await ctl.refresh()
+        assert ctl.pump_program() is None and ctl.pump_speed == 60
+        assert rinse_events(ctl)[-1] == (False, "app", None)
+        # in ioBroker gestartet und vorzeitig beendet: „extern“
+        await ctl.io.set(sd("program").replace("active", "rinse"), True)
+        await ctl.refresh()
+        await ctl.io.set(sd("program").replace("active", "rinse"), False)
+        await ctl.refresh()
+        assert rinse_events(ctl)[-2:] == [(True, "extern", None), (False, "extern", None)]
+        assert ctl.names()["rinse"] == "Spülen"
+
+    asyncio.run(scenario())
+
+
+def test_spuelen_nicht_waehrend_fuetterung(make_config, monkeypatch):  # noqa: ANN001
+    make_config({"pump": {"interface": "smartdrift", "feeding_percent": 0}})
+    fast(monkeypatch)
+    from app import modes
+    from app.controls import Unavailable, get_controls
+
+    async def scenario() -> None:
+        ctl = get_controls()
+        ctl.on_change = lambda k, o, s, u=None: modes.note_change(k, o, s, u)
+        await ctl.refresh()
+        await ctl.feeding(True, user="pfleger")
+        await modes.settle()
+        with pytest.raises(Unavailable, match="Fütterung"):
+            await ctl.rinse(True)
+        await ctl.feeding(False, user="pfleger")
+        await modes.settle()
+
+    asyncio.run(scenario())
+
+
+def test_fuetterung_beendet_spuelen(make_config, monkeypatch):  # noqa: ANN001
+    """Fütterung startet während des Spülens: Spülen endet zuerst, gemerkt wird der Zustand von davor."""
+    make_config({"pump": {"interface": "smartdrift", "feeding_percent": 0}})
+    fast(monkeypatch)
+    from app import modes
+    from app.controls import get_controls
+
+    async def scenario() -> None:
+        ctl = get_controls()
+        ctl.on_change = lambda k, o, s, u=None: modes.note_change(k, o, s, u)
+        await ctl.refresh()
+        await ctl.rinse(True, user="pfleger")
+        assert ctl.pump_speed == 75
+        await ctl.feeding(True, user="pfleger")
+        await modes.settle()
+        await ctl.refresh()
+        assert ctl.pump_program() is None and ctl.pump_speed == 0
+        await ctl.feeding(False, user="pfleger")
+        await modes.settle()
+        await ctl.refresh()
+        assert ctl.pump_speed == 60 and ctl.io.values[sd("mode")] == 0
+        assert [e[0] for e in rinse_events(ctl)] == [True, False]
+
+    asyncio.run(scenario())
+
+
+def test_szene_beendet_spuelen(ctl):  # noqa: ANN001
+    from app import scenes
+    from app.db import Scene, session
+
+    with session() as s:
+        sc = Scene(name="Ruhe", icon="scene", actions=json.dumps([{"type": "pump", "percent": 40}]), duration_min=5)
+        s.add(sc)
+        s.flush()
+        sid = sc.id
+
+    async def scenario() -> None:
+        await ctl.refresh()
+        await ctl.rinse(True, user="admin")
+        assert (await scenes.run(sid, user="admin"))["errors"] == []
+        await ctl.refresh()
+        assert ctl.pump_program() is None and ctl.pump_speed == 40
+        await scenes.stop(sid, user="admin")
+        await ctl.refresh()
+        assert ctl.pump_speed == 60                                  # Zustand vor dem Spülen
+
+    asyncio.run(scenario())
+
+
+def test_pumpenplan_wartet_waehrend_spuelen(ctl):  # noqa: ANN001
+    from app.db import PumpProfile, PumpStep, session
+    from app.schedules import get_scheduler
+
+    with session() as s:
+        s.add(PumpProfile(name="Tag", enabled=True, days="0,1,2,3,4,5,6", steps=[PumpStep(time="00:00", percent=40)]))
+    sched = get_scheduler()
+
+    async def scenario() -> None:
+        await ctl.refresh()
+        await ctl.rinse(True, user="admin")
+        await sched.tick_pump()
+        await ctl.refresh()
+        assert ctl.pump_speed == 75 and not sched.pump_override       # wartet, Wechsel zählt nicht als „von Hand“
+        await ctl.rinse(False, user="admin")
+        await sched.tick_pump()
+        await ctl.refresh()
+        assert ctl.pump_speed == 40 and not sched.pump_override
+
+    asyncio.run(scenario())
+
+
+def test_api_modus_frequenz_spuelen(make_config, monkeypatch):  # noqa: ANN001
+    make_config({"auth": {"mode": "users"}, "pump": {"interface": "smartdrift"}}, AQUARIUM_SECRET_KEY="test-schluessel")
+    fast(monkeypatch)
+    from app.main import app
+
+    from .test_users import PASSWORT, login
+
+    with TestClient(app) as c:
+        h = login(c, "admin", "aquarium")
+        assert c.post("/api/auth/password", json={"current": "aquarium", "new": PASSWORT}, headers=h).status_code == 200
+        r = c.post("/api/pump/wave", json={"mode": 2, "frequency": 70}, headers=h)
+        assert r.status_code == 200
+        d = r.json()["pump"]["device"]
+        assert (d["mode"], d["frequency"]) == ("random", 70)
+        assert c.post("/api/pump/wave", json={}, headers=h).status_code == 422
+        assert c.post("/api/pump/wave", json={"mode": 4}, headers=h).status_code == 422
+        r = c.post("/api/pump/rinse", json={"start": True}, headers=h)
+        assert r.status_code == 200 and r.json()["pump"]["device"]["program_key"] == "rinse"
+        r = c.post("/api/pump/speed", json={"percent": 50}, headers=h)
+        assert r.status_code == 409 and "Spülen läuft" in r.json()["detail"]
+        assert c.post("/api/pump/wave", json={"mode": 0}, headers=h).status_code == 409
+        r = c.post("/api/pump/rinse", json={"start": False}, headers=h)
+        assert r.status_code == 200 and r.json()["pump"]["device"]["program_key"] is None
+        assert r.json()["pump"]["device"]["mode"] == "random"
+        events = c.get("/api/log/events", params={"range": "24h", "device": "rinse"}, headers=h).json()
+        assert [(e["on"], e["user"], e["name"]) for e in events] == [(False, "admin", "Spülen"), (True, "admin", "Spülen")]
+
+
+def test_api_ohne_smartdrift(make_config):  # noqa: ANN001
+    make_config()
+    from app.main import app
+
+    with TestClient(app) as c:
+        assert c.post("/api/pump/wave", json={"mode": 1}).status_code in (400, 403)
+        assert "rinse" not in __import__("app.controls", fromlist=["get_controls"]).get_controls().names()
