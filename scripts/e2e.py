@@ -1,12 +1,14 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
 im Temperaturverlauf, die Einstellungen öffnen eingeklappt (Pumpe lässt sich auf den SmartDrift-Adapter umstellen), ein
-simulierter Sensorausfall erscheint in der Übersicht.
+simulierter Sensorausfall erscheint in der Übersicht. Mit E2E_SMARTDRIFT (zweite Demo mit SmartDrift-Pumpe): Modus,
+Frequenz und Spülen in der Steuerung.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -18,18 +20,18 @@ PAGES = ["/", "/verlauf", "/steuerung", "/szenen", "/zeitplaene", "/strom", "/st
          "/tagebuch/bestand", "/wartung", "/protokoll", "/wasser", "/wasser/wechsel", "/wasser/parameter", "/einstellungen"]
 
 
-def api(path: str, body: dict | None = None, token: str | None = None) -> dict:
-    req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
+def api(path: str, body: dict | None = None, token: str | None = None, base: str | None = None) -> dict:
+    req = urllib.request.Request((base or BASE) + path, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read() or b"{}")
 
 
-def token() -> str:
+def token(base: str | None = None) -> str:
     """Demo-Admin anmelden und das Startpasswort ändern (sonst leitet die App auf „Passwort ändern“ um)."""
-    first = api("/api/auth/login", {"username": "admin", "password": "aquarium"})["token"]
-    api("/api/auth/password", {"current": "aquarium", "new": PASSWORD}, first)
-    return api("/api/auth/login", {"username": "admin", "password": PASSWORD})["token"]
+    first = api("/api/auth/login", {"username": "admin", "password": "aquarium"}, base=base)["token"]
+    api("/api/auth/password", {"current": "aquarium", "new": PASSWORD}, first, base=base)
+    return api("/api/auth/login", {"username": "admin", "password": PASSWORD}, base=base)["token"]
 
 
 def watch(page: Page, errors: list[str]) -> None:
@@ -205,6 +207,41 @@ def pump_settings(page: Page, errors: list[str]) -> None:
     print("  Einstellungen Pumpe: SmartDrift-Adapter wählbar, „Adapter prüfen“ antwortet")
 
 
+def smartdrift_control(browser, base: str, errors: list[str]) -> None:  # noqa: ANN001
+    """Steuerung mit SmartDrift-Pumpe (zweite Demo): Modus Sine wählen, Frequenz per Kurzwahl, Spülen starten (Restzeit,
+    Bedienung gesperrt) und beenden (Modus von vorher wieder da), Eintrag im Schaltprotokoll."""
+    tok = token(base)
+    ctx = browser.new_context(locale="de-DE", viewport={"width": 1280, "height": 900})
+    ctx.add_init_script(f"localStorage.setItem('aquarium.token', {json.dumps(tok)})")
+    page = ctx.new_page()
+    watch(page, errors)
+    try:
+        page.goto(base + "/steuerung")
+        card = page.locator("section.card.pump")
+        card.wait_for()
+        card.locator(".seg button", has_text="Sine").click()
+        card.locator('.seg button.on[aria-pressed="true"]', has_text="Sine").wait_for(timeout=10_000)
+        card.locator(".presets button", has_text="25 %").last.click()
+        page.wait_for_function("() => [...document.querySelectorAll('section.card.pump .num')].some(e => e.textContent.trim() === '25')", timeout=10_000)
+        card.locator("button", has_text="Spülen starten").click()
+        card.locator("button", has_text="Spülen beenden").wait_for(timeout=10_000)
+        text = card.inner_text()
+        if "Spülen läuft" not in text or "Danach wieder Sine" not in text or not re.search(r"\d{1,2}:\d{2}\s*min", text):
+            errors.append("Steuerung SmartDrift: Spülen zeigt Hinweis, Restzeit oder Werte danach nicht")
+        if not card.locator(".seg button").first.is_disabled():
+            errors.append("Steuerung SmartDrift: Modus während des Spülens nicht gesperrt")
+        card.locator("button", has_text="Spülen beenden").click()
+        card.locator("button", has_text="Spülen starten").wait_for(timeout=15_000)
+        card.locator('.seg button.on', has_text="Sine").wait_for(timeout=10_000)
+        page.goto(base + "/protokoll")
+        page.locator("text=Spülen").first.wait_for(timeout=10_000)
+        print("  Steuerung SmartDrift: Modus Sine, Frequenz 25 %, Spülen gestartet und beendet, im Protokoll")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Steuerung SmartDrift: {e}")
+    finally:
+        ctx.close()
+
+
 def whatsapp_settings(page: Page, errors: list[str]) -> None:
     """Einstellungen > Benachrichtigungen: WhatsApp einschalten zeigt Felder und die Spalte WhatsApp, „Verbindung prüfen
     & Testnachricht“ läuft gegen das simulierte OpenWA der Demo durch (nur ansehen, nicht speichern)."""
@@ -263,13 +300,15 @@ def main() -> int:
             else:
                 mobile_menu(page, errors)
             ctx.close()
+        if os.environ.get("E2E_SMARTDRIFT"):
+            smartdrift_control(browser, os.environ["E2E_SMARTDRIFT"].rstrip("/"), errors)
         browser.close()
     if errors:
         print("\nFEHLER:")
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift, WhatsApp, Sensorausfall, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen), WhatsApp, Sensorausfall, Handy-Menü.")
     return 0
 
 

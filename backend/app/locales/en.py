@@ -540,4 +540,10 @@ MESSAGES = {
     "Das ist die Nummer der OpenWA-Sitzung selbst. Eigene Nachrichten lösen auf dem Handy keine Benachrichtigung aus; bitte eine andere Nummer oder eine Gruppe eintragen.": "That is the number of the OpenWA session itself. Your own messages do not trigger a notification on the phone; please enter another number or a group.",
     "Die Nummer +{d} ist nicht bei WhatsApp.": "The number +{d} is not on WhatsApp.",
     "Sitzung nicht gefunden. Bitte die Session ID (UUID) prüfen.": "Session not found. Please check the session ID (UUID).",
+    "Spülen läuft. Modus, Strömung und Frequenz lassen sich erst danach wieder ändern.": "Rinsing. Mode, flow and frequency can only be changed again afterwards.",
+    "Ein Programm des SmartDrift-Adapters läuft ({p}). Modus, Strömung und Frequenz lassen sich erst danach wieder ändern.": "A program of the SmartDrift adapter is running ({p}). Mode, flow and frequency can only be changed again afterwards.",
+    "Während der Fütterung kann die Pumpe nicht spülen.": "The pump cannot rinse while feeding.",
+    "Während des Wasserwechsels kann die Pumpe nicht spülen.": "The pump cannot rinse during a water change.",
+    "Modus, Frequenz und Spülen gibt es nur bei der Ansteuerung über den SmartDrift-Adapter.": "Mode, frequency and rinsing are only available when the pump is controlled through the SmartDrift adapter.",
+    "Modus oder Frequenz angeben.": "Specify mode or frequency.",
 }

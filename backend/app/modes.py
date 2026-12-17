@@ -12,6 +12,8 @@ zurück.
 - Halten beide Modi dasselbe Ziel, kommt es erst nach dem Ende beider zurück, und zwar in den Zustand vor dem ersten.
 - Ende: Heizstab der Regelung → die Regelung übernimmt; Gerät mit Zeitplan bzw. Pumpe mit Pumpenplan → der Plan stellt
   den Sollzustand her; sonst der vorherige Zustand. Was vorher schon aus war, bleibt aus.
+- Läuft das Spülprogramm der SmartDrift (Programm des Adapters), beendet der Start es zuerst und wartet, bis der Adapter
+  die Werte von vorher zurückgestellt hat.
 - Meldet ioBroker die Fütterung länger als `FEED_MAX_S` als aktiv (Skript hängt), gibt die App die Ziele trotzdem frei
   und der Notifier meldet es (`feed:long`). Steuert die App die Fütterung selbst (`feeding.managed`, siehe
   mode_runner.py), entfällt das: sie beendet sie nach der eingestellten Dauer.
@@ -156,6 +158,8 @@ async def _switch(t: str, value, mode: str, user: str | None) -> bool:  # noqa: 
                 return True
             if ctl.pump_speed is None:
                 return False  # Drehzahl unbekannt (ioBroker weg, SmartDrift nicht verbunden): später erneut
+            if ctl.pump_program():
+                return False  # Programm des SmartDrift-Adapters läuft (z. B. in ioBroker gestartet): danach
             if _same(t, ctl.pump_speed, value):
                 return True
             await ctl.set_speed(float(value), source=SOURCES[mode])
@@ -258,6 +262,10 @@ async def _start(mode: str, user: str | None) -> None:
     if mode in _state["active"]:
         return
     _state["active"][mode] = {"since": time.time(), "user": user, "expired": False}
+    try:  # Spülen der SmartDrift endet zuerst; gemerkt wird dann der Zustand von davor
+        await get_controls().end_program()
+    except Exception:  # noqa: BLE001 - der Takt versucht das Umschalten der Pumpe erneut
+        log.warning("%s: Programm der SmartDrift konnte nicht beendet werden", SOURCES[mode], exc_info=True)
     targets = targets_for(mode)
     if targets:
         log.info("%s gestartet: %s", SOURCES[mode], ", ".join(sorted(targets)))

@@ -2,18 +2,24 @@
 
 Der Adapter spricht die Pumpe direkt im Heimnetz an (ohne Cloud und ohne 0–10-V-Kabel). Die App liest über die
 REST-API die Datenpunkte einer Instanz und schreibt Befehle mit ack=false; der Adapter setzt ack=true, sobald die Pumpe
-den neuen Wert meldet. Geregelt wird nur die Leistung (control.flow) samt Ein/Aus; Wellenmodus und Frequenz bleiben,
-wie sie an der Pumpe eingestellt sind.
+den neuen Wert meldet. Die App setzt die Leistung (control.flow) samt Ein/Aus, ab 2.30.0 auch Strömungsmodus
+(control.mode) und Frequenz (control.frequency), und startet bzw. beendet das Spülprogramm des Adapters
+(programs.rinse). Pumpenplan, Szenen und Wasserwechsel/Fütterung setzen weiterhin nur die Leistung.
 
 Verhalten der Pumpe (README des Adapters):
 - Unter 30 % hebt die Pumpe den Wert auf 30 % an; 0 % heißt hier „Pumpe aus“ (control.power = false).
 - Läuft der eigene Zeitplan der Pumpe (control.timer), gelten dessen Werte (schedule.*). Setzt die App einen Wert,
   schaltet sie den Zeitplan aus, sonst würde er ihn gleich wieder überschreiben.
 - Die eigene Futterpause der Pumpe (control.feed) stoppt sie ganz; die App beendet sie, wenn sie die Pumpe einschaltet.
+- Ein Programm des Adapters (Spülen bzw. Füttern) merkt sich Modus, Leistung, Frequenz, Ein/Aus und Zeitplan, lässt die
+  Pumpe konstant laufen und stellt danach alles zurück, auch wenn die App gerade nicht läuft. Dauer und Leistung stehen in
+  den Einstellungen der Instanz (native.rinseMinutes/rinseFlow); die App liest sie nur. Solange ein Programm läuft,
+  schreibt die App keine Werte (sie würden am Ende ohnehin überschrieben).
 """
 from __future__ import annotations
 from .i18n import _
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,14 +28,24 @@ STATES = {
     "connection": "info.connection",
     "power": "control.power",
     "flow": "control.flow",
+    "mode": "control.mode",
+    "frequency": "control.frequency",
     "timer": "control.timer",
     "feed": "control.feed",
     "auto_mode": "schedule.mode",
     "auto_flow": "schedule.flow",
+    "auto_frequency": "schedule.frequency",
     "faults": "faults.list",
     "program": "programs.active",
+    "ends_at": "programs.endsAt",
+    "saved": "programs.saved",
 }
 AUTO_STOPPED = (0, 5)  # Modus des Pumpen-Zeitplans, in dem sie steht: 0 = aus, 5 = Futterpause
+MODES = ("classic", "sine", "random", "constant")  # control.mode 0–3 (im Pumpen-Zeitplan schedule.mode 1–4)
+CONSTANT = MODES.index("constant")
+FREQ_MIN = 5  # kleinere Frequenzen hebt die Pumpe (bzw. der Adapter) selbst auf 5 % an
+RINSE = "rinse"
+RINSE_DEFAULT = {"flow": 75, "minutes": 15}  # Standard des Adapters, falls die Instanz nicht lesbar ist
 FAULTS = ("overcurrent", "overvoltage", "overtemperature", "undervoltage", "lockedRotor", "dryRun", "moduleLink")
 
 
@@ -44,6 +60,28 @@ def fault_name(key: str) -> str:
 
 def program_name(key: str) -> str:
     return {"feed": _("Füttern"), "rinse": _("Spülen")}.get(key, key)
+
+
+def clamp_frequency(percent: float) -> int:
+    """Frequenz, wie die Pumpe sie annimmt: 5–100 %."""
+    return int(round(min(100, max(FREQ_MIN, percent))))
+
+
+def adapter_object(instance: str) -> str:
+    """Objekt der Instanz in ioBroker (enthält unter native die Einstellungen der Programme)."""
+    return f"system.adapter.{instance}"
+
+
+def rinse_settings(obj: dict | None) -> dict | None:
+    """Leistung und Dauer des Spülprogramms aus dem Instanz-Objekt; None, wenn nicht lesbar."""
+    native = (obj or {}).get("native")
+    if not isinstance(native, dict):
+        return None
+    flow, minutes = _num(native.get("rinseFlow")), _num(native.get("rinseMinutes"))
+    # Wie der Adapter: fehlende oder unsinnige Werte -> Standard (Leistung 0–100, Dauer 1–240 Min.)
+    flow = RINSE_DEFAULT["flow"] if flow is None or not 0 <= flow <= 100 else flow
+    minutes = RINSE_DEFAULT["minutes"] if minutes is None or not 1 <= minutes <= 240 else minutes
+    return {"flow": int(round(max(30, flow))), "minutes": int(round(minutes))}
 
 
 def ids(instance: str) -> dict[str, str]:
@@ -73,12 +111,17 @@ class Status:
     connected: bool = False        # Adapter ist mit der Pumpe verbunden
     power: bool | None = None
     flow: float | None = None
+    mode: int | None = None        # Strömungsmodus 0–3 (MODES)
+    frequency: float | None = None
     timer: bool = False            # eigener Zeitplan der Pumpe läuft
     feed: bool = False             # eigene Futterpause der Pumpe läuft (Pumpe steht)
     auto_mode: int | None = None
     auto_flow: float | None = None
+    auto_frequency: float | None = None
     faults: list[str] = field(default_factory=list)  # Schlüssel, z. B. ["dryRun"]
     program: str = ""              # Programm des Adapters („feed“, „rinse“)
+    ends_at: int | None = None     # Ende des Programms (ms)
+    saved: dict | None = None      # Werte, die nach dem Programm zurückkommen (programs.saved)
 
     @property
     def speed(self) -> float | None:
@@ -93,11 +136,37 @@ class Status:
             return self.auto_flow
         return self.flow
 
+    @property
+    def wave_mode(self) -> int | None:
+        """Strömungsmodus, mit dem die Pumpe gerade läuft (beim eigenen Zeitplan dessen Modus)."""
+        if self.timer and self.auto_mode is not None and 1 <= self.auto_mode <= len(MODES):
+            return self.auto_mode - 1
+        return self.mode if self.mode is not None and 0 <= self.mode < len(MODES) else None
+
+    @property
+    def wave_frequency(self) -> float | None:
+        """Frequenz, mit der die Pumpe gerade läuft (beim eigenen Zeitplan dessen Frequenz)."""
+        if self.timer and self.auto_frequency is not None:
+            return self.auto_frequency
+        return self.frequency
+
     def view(self) -> dict:
         """Für Steuerung und Einstellungen."""
+        mode = self.wave_mode
         return {"found": self.found, "connected": self.connected, "power": self.power, "timer": self.timer,
                 "feed": self.feed, "faults": [fault_name(f) for f in self.faults],
-                "program": program_name(self.program) if self.program else None}
+                "program": program_name(self.program) if self.program else None,
+                "program_key": self.program or None, "ends_at": self.ends_at if self.program else None,
+                "mode": MODES[mode] if mode is not None else None, "frequency": self.wave_frequency,
+                "restore": self._restore_view() if self.program else None}
+
+    def _restore_view(self) -> dict | None:
+        s = self.saved or {}
+        flow, freq, mode = _num(s.get("flow")), _num(s.get("frequency")), _num(s.get("mode"))
+        if flow is None or freq is None or not isinstance(s.get("power"), bool):
+            return None
+        return {"power": s["power"], "mode": MODES[int(mode)] if mode is not None and 0 <= mode < len(MODES) else None,
+                "flow": int(round(flow)), "frequency": int(round(freq))}
 
 
 def parse(states: dict[str, dict | None]) -> Status:
@@ -105,18 +174,32 @@ def parse(states: dict[str, dict | None]) -> Status:
     val = lambda name: (states.get(name) or {}).get("val")  # noqa: E731
     conn = states.get("connection")
     mode = _num(val("auto_mode"))
+    wave = _num(val("mode"))
+    ends = _num(val("ends_at"))
+    saved = val("saved")
+    if isinstance(saved, str):
+        try:
+            saved = json.loads(saved) if saved.strip() else None
+        except ValueError:
+            saved = None
     faults = [f.strip() for f in str(val("faults") or "").split(",") if f.strip()]
     return Status(
         found=conn is not None,
         connected=bool(_bool(val("connection"))),
         power=_bool(val("power")),
         flow=_num(val("flow")),
+        mode=None if wave is None else int(wave),
+        frequency=_num(val("frequency")),
         timer=bool(_bool(val("timer"))),
         feed=bool(_bool(val("feed"))),
         auto_mode=None if mode is None else int(mode),
         auto_flow=_num(val("auto_flow")),
+        auto_frequency=_num(val("auto_frequency")),
         faults=faults,
         program=str(val("program") or ""),
+        ends_at=int(ends) if ends else None,
+        # programs.saved enthält den ganzen Datensatz des Programms: {program, endsAt, saved: {power, mode, …}}
+        saved=saved.get("saved") if isinstance(saved, dict) and isinstance(saved.get("saved"), dict) else None,
     )
 
 
@@ -151,3 +234,47 @@ def assume(st: Status, value: int) -> None:
         st.power = False
         return
     st.feed, st.power, st.flow = False, True, float(value)
+
+
+def wave_commands(st: Status, mode: int | None = None, frequency: int | None = None) -> list[tuple[str, Any]]:
+    """Befehle, damit die Pumpe mit diesem Modus bzw. dieser Frequenz läuft (None = bleibt).
+
+    Läuft der eigene Zeitplan der Pumpe, wird er ausgeschaltet. Danach behält die Pumpe dessen Werte nicht verlässlich,
+    deshalb schreibt die App dann Modus, Leistung und Frequenz so, wie sie gerade angezeigt wurden."""
+    out: list[tuple[str, Any]] = []
+    if st.timer:
+        want_mode = mode if mode is not None else st.wave_mode
+        want_freq = frequency if frequency is not None else st.wave_frequency
+        out.append(("control.timer", False))
+        if st.auto_mode in AUTO_STOPPED:
+            out.append(("control.power", False))  # der Zeitplan hatte sie angehalten: bleibt aus
+        elif st.auto_flow is not None:
+            out.append(("control.flow", int(round(st.auto_flow))))
+        if want_mode is not None:
+            out.append(("control.mode", want_mode))
+        if want_freq is not None:
+            out.append(("control.frequency", clamp_frequency(want_freq)))
+        return out
+    if mode is not None and mode != st.mode:
+        out.append(("control.mode", mode))
+    if frequency is not None and (st.frequency is None or abs(st.frequency - frequency) >= 0.5):
+        out.append(("control.frequency", frequency))
+    return out
+
+
+def assume_wave(st: Status, mode: int | None, frequency: int | None) -> None:
+    """Zustand nach wave_commands annehmen, bis der Adapter ihn bestätigt."""
+    if st.timer:
+        if mode is None:
+            mode = st.wave_mode
+        if frequency is None and st.wave_frequency is not None:
+            frequency = clamp_frequency(st.wave_frequency)
+        if st.auto_mode in AUTO_STOPPED:
+            st.power = False
+        elif st.auto_flow is not None:
+            st.flow = float(round(st.auto_flow))
+        st.timer = False
+    if mode is not None:
+        st.mode = mode
+    if frequency is not None:
+        st.frequency = float(frequency)

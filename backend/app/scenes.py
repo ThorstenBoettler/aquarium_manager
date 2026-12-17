@@ -4,7 +4,7 @@ Eine Szene ist eine Liste von Aktionen (Gerät an/aus, Pumpe auf %, Fütterung s
 beenden). Mit Dauer merkt sie sich die vorherigen Zustände und stellt sie danach wieder her; Ziele, die inzwischen
 jemand anders umgeschaltet hat, bleiben dabei unangetastet. Solange eine Szene mit Dauer läuft, greifen Zeitpläne und
 Pumpenplan bei ihren Geräten nicht ein. Ohne Dauer wirkt sie wie Schalten von Hand (übersteuert den Zeitplan bis zum
-nächsten Schaltpunkt). Was Wasserwechsel oder Fütterung gerade halten (modes.held()), schalten automatisch ausgelöste
+nächsten Schaltpunkt). Eine Szene mit Pumpen-Aktion beendet zuerst ein laufendes Spülen der SmartDrift. Was Wasserwechsel oder Fütterung gerade halten (modes.held()), schalten automatisch ausgelöste
 Szenen und das Zurückstellen am Szenenende nicht; von Hand ausgelöste Szenen schon.
 
 Sicherheit geht vor: Den Heizstab der Temperaturregelung darf eine Szene nur ausschalten. Die Regelung pausiert dann
@@ -265,6 +265,11 @@ async def _run(scene_id: int, user: str | None) -> dict:
         hold = modes.held()
         actions = [a for a in actions if target(a) not in hold]
     targets = {target(a) for a in actions}
+    if "pump" in targets:  # Spülen der SmartDrift endet zuerst, gemerkt wird der Zustand von davor
+        try:
+            await ctl.end_program()
+        except Exception:  # noqa: BLE001 - die Pumpen-Aktion meldet dann ihren Fehler
+            log.warning("Szene %s: Programm der SmartDrift konnte nicht beendet werden", name, exc_info=True)
     until: datetime | None = None
     if duration:
         until = utcnow().replace(microsecond=0) + timedelta(minutes=duration)

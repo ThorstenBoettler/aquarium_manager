@@ -92,9 +92,18 @@ export interface PumpInfo {
   floor?: number | null;
   device?: SmartDriftInfo | null;
 }
+export type PumpMode = 'classic' | 'sine' | 'random' | 'constant';
 export interface SmartDriftInfo {
   instance: string; known: boolean; found: boolean; connected: boolean; power: boolean | null;
   timer: boolean; feed: boolean; faults: string[]; program: string | null;
+  /** 2.30.0: Strömungsmodus und Frequenz (beim eigenen Zeitplan der Pumpe dessen Werte) */
+  mode?: PumpMode | null; frequency?: number | null;
+  /** Laufendes Programm des Adapters ('rinse' = Spülen) und sein Ende (ms) */
+  program_key?: 'rinse' | 'feed' | null; ends_at?: number | null;
+  /** Werte, die nach dem Programm zurückkommen */
+  restore?: { power: boolean; mode: PumpMode | null; flow: number; frequency: number } | null;
+  /** Leistung und Dauer des Spülprogramms aus den Einstellungen der Instanz (null = nicht lesbar) */
+  rinse?: { flow: number; minutes: number } | null;
 }
 export interface SmartDriftTest extends Partial<Omit<SmartDriftInfo, 'instance' | 'known'>> {
   ok: boolean; demo?: boolean; speed?: number | null; error?: string;
@@ -352,6 +361,8 @@ export class ApiService {
   }
   setDevice(key: string, on: boolean): Observable<Controls> { return this.http.post<Controls>(`/api/devices/${key}/state`, { on }); }
   setPump(percent: number): Observable<Controls> { return this.http.post<Controls>('/api/pump/speed', { percent }); }
+  setPumpWave(b: { mode?: number; frequency?: number }): Observable<Controls> { return this.http.post<Controls>('/api/pump/wave', b); }
+  pumpRinse(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/pump/rinse', { start }); }
   waterchangeMode(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/waterchange', { start }); }
   feeding(start: boolean): Observable<Controls> { return this.http.post<Controls>('/api/feeding', { start }); }
   timeline(range: string): Observable<Timeline> { return this.http.get<Timeline>('/api/log/timeline', { params: { range } }); }

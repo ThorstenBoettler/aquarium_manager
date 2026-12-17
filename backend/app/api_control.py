@@ -26,6 +26,15 @@ class PumpBody(BaseModel):
     percent: float = Field(ge=0, le=100)
 
 
+class WaveBody(BaseModel):
+    mode: int | None = Field(None, ge=0, le=3)       # 0 Classic, 1 Sine, 2 Random, 3 Constant
+    frequency: float | None = Field(None, ge=0, le=100)
+
+
+class RinseBody(BaseModel):
+    start: bool
+
+
 class FeedBody(BaseModel):
     start: bool
 
@@ -67,6 +76,43 @@ async def set_speed(body: PumpBody):
         raise HTTPException(404, _("Keine Pumpe konfiguriert"))
     try:
         await c.set_speed(body.percent)
+    except Unavailable as e:
+        raise HTTPException(409, str(e))
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+def _smartdrift_or_404():  # noqa: ANN202
+    c = get_controls()
+    if not c.cfg.pump:
+        raise HTTPException(404, _("Keine Pumpe konfiguriert"))
+    if c.cfg.pump.interface != "smartdrift":
+        raise HTTPException(400, _("Modus, Frequenz und Spülen gibt es nur bei der Ansteuerung über den SmartDrift-Adapter."))
+    return c
+
+
+@router.post("/pump/wave")
+async def set_wave(body: WaveBody):
+    """SmartDrift: Strömungsmodus und/oder Frequenz."""
+    c = _smartdrift_or_404()
+    if body.mode is None and body.frequency is None:
+        raise HTTPException(422, _("Modus oder Frequenz angeben."))
+    try:
+        await c.set_wave(body.mode, body.frequency)
+    except Unavailable as e:
+        raise HTTPException(409, str(e))
+    except httpx.HTTPError as e:
+        raise _io_error(e)
+    return c.snapshot()
+
+
+@router.post("/pump/rinse")
+async def rinse(body: RinseBody, request: Request):
+    """SmartDrift: Spülprogramm des Adapters starten bzw. vorzeitig beenden."""
+    c = _smartdrift_or_404()
+    try:
+        await c.rinse(body.start, user=auth.user_of(request).username)
     except Unavailable as e:
         raise HTTPException(409, str(e))
     except httpx.HTTPError as e:

@@ -2,6 +2,32 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.30.0]
+
+### SmartDrift: Modus, Frequenz und Spülen in der Steuerung
+- **Modus:** Bei Ansteuerung über den SmartDrift-Adapter hat die Pumpenkarte jetzt einen Umschalter **Classic, Sine,
+  Random, Constant** (Namen wie in der Aqua-Medic-App). Ein Tipp schaltet sofort (`control.mode`).
+- **Frequenz:** zweiter Regler **Frequenz 5–100 %** mit Kurzwahl 5, 25, 50, 75, 100 % unter der **Strömung** 30–100 %
+  (`control.frequency`). Wie bei der Strömung wird beim Loslassen gesendet. Im Modus Constant ist er ausgegraut, weil
+  die Pumpe dann gleichmäßig läuft. Ist die Pumpe aus, gelten Modus und Frequenz beim nächsten Einschalten.
+- **Spülen:** Knopf **Spülen starten** startet das Spülprogramm des Adapters (`programs.rinse`): die Pumpe läuft
+  konstant mit der Leistung und Dauer aus den Einstellungen der Adapter-Instanz (Standard 75 % für 15 Min.), danach
+  stellt der Adapter Modus, Strömung, Frequenz, Ein/Aus und den Zeitplan der Pumpe von vorher wieder her, auch wenn die
+  App gerade nicht läuft. Die Karte zeigt Leistung und Dauer, während des Spülens die Restzeit, das Ende und die Werte
+  danach; **Spülen beenden** bricht vorzeitig ab. Leistung und Dauer stellt man in ioBroker ein, die App liest sie nur.
+- **Während des Spülens** sind Modus, Strömung und Frequenz gesperrt, der Pumpenplan wartet (der Wechsel zählt nicht als
+  „von Hand übersteuert“). Fütterung, Wasserwechsel und Szenen mit Pumpen-Aktion beenden ein laufendes Spülen zuerst und
+  merken sich den Zustand von davor. Während Fütterung oder Wasserwechsel lässt sich Spülen nicht starten.
+- **Schaltprotokoll:** „Spülen“ steht wie die Fütterung mit Start, Ende, Quelle und Benutzer im Protokoll, auch wenn es
+  in ioBroker gestartet wurde.
+- **Pumpenplan, Szenen, Fütterung und Wasserwechsel** setzen weiterhin nur die Strömung; Modus und Frequenz bleiben, wie
+  sie zuletzt eingestellt wurden. Läuft der eigene Zeitplan der Pumpe, zeigt die Karte dessen Modus und Frequenz; wer
+  etwas verstellt, schaltet ihn aus.
+- **Einstellungen:** „Adapter prüfen“ meldet zusätzlich Modus, Frequenz sowie Leistung und Dauer des Spülens.
+- **Demo** und **Klicktest:** Die Demo simuliert Modus, Frequenz und das Spülprogramm; der Klicktest startet eine zweite
+  Demo mit SmartDrift-Pumpe und prüft Modus, Frequenz, Spülen und den Protokolleintrag.
+- Keine Datenbank-Migration, keine neuen Einstellungen.
+
 ## [2.29.0]
 
 ### WhatsApp-Benachrichtigungen über OpenWA (optional)

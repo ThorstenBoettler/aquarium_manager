@@ -250,7 +250,11 @@ async def test_smartdrift(body: SmartDriftTest):
         return {"ok": False, "error": _("Instanz {inst} nicht gefunden. Ist der Adapter installiert und die Instanz angelegt?", inst=inst)}
     if not st.connected:
         return {"ok": False, "error": _("Die Instanz läuft nicht oder ist nicht mit der Pumpe verbunden. IP-Adresse und Passcode in den Einstellungen der Instanz prüfen.")}
-    return {"ok": True, "speed": st.speed, **st.view()}
+    try:  # Leistung und Dauer des Spülprogramms (Einstellungen der Instanz)
+        rinse = smartdrift.rinse_settings(await get_controls().io.get_object(smartdrift.adapter_object(inst)))
+    except Exception:  # noqa: BLE001 - nur zur Anzeige
+        rinse = None
+    return {"ok": True, "speed": st.speed, **st.view(), "rinse": rinse}
 
 
 class SensorTest(BaseModel):

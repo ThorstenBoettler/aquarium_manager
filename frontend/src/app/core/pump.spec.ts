@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lang } from './i18n';
 import type { PumpInfo, SmartDriftInfo } from './api';
-import { pumpNotes, pumpPresets, pumpRuns, smartDriftTestText } from './pump';
+import { PUMP_MODES, modeName, programRunning, pumpNotes, pumpPresets, pumpRuns, remainingClock, rinseBack, rinseInfo, rinsing, smartDriftTestText } from './pump';
 
 const device = (d: Partial<SmartDriftInfo> = {}): SmartDriftInfo => ({
   instance: 'aquamedic-smartdrift.0', known: true, found: true, connected: true, power: true,
@@ -45,5 +45,27 @@ describe('Strömungspumpe (SmartDrift)', () => {
       .toBe('✓ Verbunden: aus, eigener Zeitplan aktiv, Fehler: Trockenlauf');
     expect(smartDriftTestText({ ok: true, demo: true })).toBe('✓ (Demo)');
     expect(smartDriftTestText({ ok: false, error: 'Instanz x.0 nicht gefunden.' })).toBe('✗ Instanz x.0 nicht gefunden.');
+  });
+
+  it('Modus, Spülen und Restzeit (2.30.0)', () => {
+    expect(PUMP_MODES).toEqual(['classic', 'sine', 'random', 'constant']);
+    expect(modeName('sine')).toBe('Sine');
+    expect(modeName(null)).toBe('–');
+    const run = device({ program: 'Spülen', program_key: 'rinse', ends_at: 1, restore: { power: true, mode: 'random', flow: 55, frequency: 20 } });
+    expect(rinsing(run) && programRunning(run)).toBe(true);
+    expect(rinsing(device({ program: 'Füttern', program_key: 'feed' }))).toBe(false);
+    expect(programRunning(device({ program_key: 'feed' }))).toBe(true);
+    expect(programRunning(device({ program_key: 'rinse', connected: false }))).toBe(false);
+    expect(rinseBack(run)).toBe('Danach wieder Random, Strömung 55 %, Frequenz 20 %.');
+    expect(rinseBack(device({ restore: { power: false, mode: 'classic', flow: 30, frequency: 5 } }))).toBe('Danach ist die Pumpe wieder aus.');
+    expect(rinseInfo(device({ rinse: { flow: 75, minutes: 15 } }))).toBe('75 % konstant für 15 Min., danach kommen Modus, Strömung und Frequenz von vorher zurück.');
+    expect(rinseInfo(device())).toContain('Einstellungen der Adapter-Instanz');
+    expect(pumpNotes(pump({ program: 'Spülen', program_key: 'rinse' })).map((n) => n.text))
+      .toEqual(['Spülen läuft. Modus, Strömung und Frequenz sind bis zum Ende gesperrt.']);
+    expect(remainingClock(10 * 60_000 + 5_000, 0)).toBe('10:05');
+    expect(remainingClock(3_725_000, 0)).toBe('1:02:05');
+    expect(remainingClock(0, 5_000)).toBe('0:00');
+    expect(smartDriftTestText({ ok: true, speed: 60, power: true, mode: 'sine', frequency: 40, rinse: { flow: 75, minutes: 15 } }))
+      .toBe('✓ Verbunden: läuft mit 60 %, Modus Sine, Frequenz 40 %, Spülen 75 % für 15 Min.');
   });
 });

@@ -265,6 +265,8 @@ class Scheduler:
             return
         if ctl.feed_active or ctl.wc_active:
             return  # während Fütterung/Wasserwechsel nicht eingreifen; danach stellt der Plan die Drehzahl wieder her
+        if ctl.pump_program():
+            return  # Spülprogramm der SmartDrift läuft: danach stellt der Adapter zurück, dann gilt wieder der Plan
         from .scenes import held
 
         if "pump" in held():
