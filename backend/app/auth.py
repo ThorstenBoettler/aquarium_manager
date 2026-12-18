@@ -125,10 +125,33 @@ def _parse(token: str) -> str | None:
     try:
         sid, expires, sig = token.split(".")
         if not sid or not hmac.compare_digest(sig, _sign(f"{sid}.{expires}")):
+            _rejected(token, "Signatur passt nicht, z. B. weil sich der Secret Key geändert hat")
             return None
-        return sid if int(expires) > time.time() else None
+        if int(expires) <= time.time():
+            _rejected(token, "Anmeldung abgelaufen (auth.token_days)")
+            return None
+        return sid
     except ValueError:
+        _rejected(token, "kein gültiges Token")
         return None
+
+
+_REJECTED: dict[str, float] = {}  # Kennung des Tokens → wann zuletzt geloggt
+
+
+def _rejected(token: str, reason: str) -> None:
+    """Abgelehnte Anmeldung ins Log schreiben, je Token höchstens einmal pro Stunde.
+
+    Hilft bei „plötzlich abgemeldet“: Ohne Hinweis sieht ein Gerät mit ungültigem Token bei eingeschaltetem
+    Gastzugang einfach alles nur noch als Gast. Geloggt wird nur eine kurze Kennung, nie das Token selbst."""
+    key = hashlib.sha256(token.encode()).hexdigest()[:8]
+    now = time.time()
+    if now - _REJECTED.get(key, 0.0) < 3600:
+        return
+    if len(_REJECTED) >= 500:
+        _REJECTED.clear()
+    _REJECTED[key] = now
+    log.warning("Anmeldung eines Geräts abgelehnt (Token %s): %s. Das Gerät muss sich neu anmelden.", key, reason)
 
 
 def token_session(token: str, lang: str | None = None) -> Principal | None:
@@ -142,9 +165,12 @@ def token_session(token: str, lang: str | None = None) -> Principal | None:
     with db.session() as s:
         row = s.scalars(select(db.AuthSession).where(db.AuthSession.sid == sid)).first()
         if row is None or row.expires < now:
+            _rejected(token, "Sitzung unbekannt, abgemeldet oder widerrufen (Einstellungen → Angemeldete Geräte, "
+                             "Passwortwechsel, Sicherung zurückgespielt)" if row is None else "Sitzung abgelaufen")
             return None
         user = s.get(db.User, row.user_id)
         if user is None or not user.active or user.deleted is not None:
+            _rejected(token, "Konto deaktiviert oder gelöscht")
             return None
         if (now - row.last_seen).total_seconds() > _TOUCH_SECONDS:
             row.last_seen = now

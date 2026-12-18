@@ -166,6 +166,32 @@ def test_gastzugang_schalter(app_client):
     assert c.get("/api/dashboard").status_code == 401
 
 
+
+def test_ungueltiges_token_wird_bei_gastzugang_zum_gast_und_geloggt(app_client, caplog):
+    """Bei eingeschaltetem Gastzugang antwortet der Server auf ein nicht mehr gültiges Token mit „Gast“ statt 401.
+    Das Frontend erkennt das am fehlenden `user` (2.30.1); den Grund findet man im Journal, einmal je Token und Stunde."""
+    c = app_client
+    admin = c.headers_by_role["admin"]
+    c.put("/api/users/guest-access", json={"enabled": True}, headers=admin)
+    tablet = login(c, "ein-user", ua="Tablet")
+    assert c.get("/api/auth/status", headers=tablet).json()["user"]["username"] == "ein-user"
+    sid = next(s["id"] for s in c.get("/api/auth/sessions", headers=tablet).json() if s["current"])
+    assert c.delete(f"/api/auth/sessions/{sid}", headers=tablet).status_code == 200  # „Angemeldete Geräte“ → abmelden
+    auth._REJECTED.clear()
+    with caplog.at_level("WARNING", logger="aquarium"):
+        for _ in range(3):
+            st = c.get("/api/auth/status", headers=tablet).json()
+            assert st["authenticated"] is True and st["user"] is None and st["role"] == "viewer"
+    hits = [r.getMessage() for r in caplog.records if "Anmeldung eines Geräts abgelehnt" in r.getMessage()]
+    assert len(hits) == 1 and "abgemeldet" in hits[0]
+    assert tablet["Authorization"][7:] not in hits[0]  # nie das Token selbst
+
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="aquarium"):
+        c.get("/api/auth/status", headers={"Authorization": "Bearer abc.123.falsch"})
+    assert any("Signatur" in r.getMessage() for r in caplog.records)
+    c.put("/api/users/guest-access", json={"enabled": False}, headers=admin)
+
 # ------------------------------------------------------------- Konten verwalten
 def test_benutzer_anlegen_und_pruefen(app_client):
     c = app_client

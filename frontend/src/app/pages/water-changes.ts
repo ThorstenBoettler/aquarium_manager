@@ -1,4 +1,5 @@
 import { ExportButton } from '../ui/export-button';
+import { ViewOnly } from '../ui/view-only';
 import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { dtf, t, tl } from '../core/i18n';
 import { FormsModule } from '@angular/forms';
@@ -16,7 +17,7 @@ import { Session } from '../core/session';
 import { modeText } from '../core/modes';
 @Component({
   selector: 'app-water-changes',
-  imports: [ExportButton, FormsModule, RouterLink],
+  imports: [ExportButton, FormsModule, RouterLink, ViewOnly],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
 
@@ -27,11 +28,11 @@ import { modeText } from '../core/modes';
           <p class="running">{{ tr('water_changes.laeuft_seit', {p0: (elapsed(wc.since))}) }}</p>
           <p class="muted small">{{ tr('water_changes.der_modus_endet_nicht') }}</p>
           @if (modeText(store.data()!, 'waterchange'); as m) { <p class="muted small">{{ tr('modes.until_end', { text: m }) }}</p> }
-          @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">{{ tr('water_changes.wasserwechsel_beenden') }}</button> }
+          @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('waterchange')" (click)="store.waterchange(false)">{{ tr('water_changes.wasserwechsel_beenden') }}</button> } @else { <app-view-only /> }
         } @else {
           <p class="muted small">{{ tr('water_changes.startet_den_wasserwechsel_modus') }}</p>
           @if (modeText(store.data()!, 'waterchange'); as m) { <p class="muted small modes">{{ m }}</p> }
-          @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">{{ tr('water_changes.wasserwechsel_starten') }}</button> }
+          @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('waterchange') || wc.active === null" (click)="store.waterchange(true)">{{ tr('water_changes.wasserwechsel_starten') }}</button> } @else { <app-view-only /> }
         }
         @if (store.error()) { <p class="err" role="alert">{{ store.error() }}</p> }
       </section>

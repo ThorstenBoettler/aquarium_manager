@@ -7,6 +7,7 @@ import { DeviceList } from '../ui/device-list';
 import { VacationCard } from '../ui/vacation-card';
 import { HeatingCard } from '../ui/heating-card';
 import { ScenesCard } from '../ui/scenes-card';
+import { ViewOnly } from '../ui/view-only';
 import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
@@ -15,7 +16,7 @@ import { FREQ_MIN, FREQ_PRESETS, PUMP_MODES, endsAtText, programRunning, pumpNot
 import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
 @Component({
   selector: 'app-control',
-  imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard],
+  imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard, ViewOnly],
   template: `
     <h1>{{ tr('control.steuerung') }}</h1>
 
@@ -61,7 +62,7 @@ import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
                   <button type="button" [class.on]="shown() === v" [disabled]="store.busy().has('pump') || p.speed === null || !session.canEdit()" (click)="release(v)">{{ v === 0 && p.device ? tr('pump.off') : v + ' %' }}</button>
                 }
               </div>
-              @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}@if (p.floor) { {{ ' ' + tr('pump.floor_hint', { n: p.floor }) }} }</p> } @else { <p class="muted small">{{ tr('auth.nur_ansehen') }}</p> }
+              @if (session.canEdit()) { <p class="muted small">{{ tr('control.der_wert_wird_beim') }}@if (p.floor) { {{ ' ' + tr('pump.floor_hint', { n: p.floor }) }} }</p> } @else { <app-view-only /> }
             }
             @if (p.device; as d) {
               @if (!programRunning(d)) {
@@ -119,11 +120,11 @@ import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
               <div class="speed"><span class="num">{{ clock() }}</span><span class="unit">{{ tr('control.min') }}</span></div>
               <p class="muted">{{ tr('control.fuetterungsmodus_laeuft') }}</p>
               @if (modeText(c, 'feeding'); as m) { <p class="muted small">{{ tr('modes.until_end', { text: m }) }}</p> }
-              @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button> }
+              @if (session.canEdit()) { <button class="btn stop" type="button" [disabled]="store.busy().has('feeding')" (click)="store.feed(false)">{{ tr('control.abbrechen') }}</button> } @else { <app-view-only /> }
             } @else {
               <p class="muted">{{ tr('control.startet_den_fuetterungsmodus_der') }}</p>
               @if (modeText(c, 'feeding'); as m) { <p class="muted small modes">{{ m }}</p> }
-              @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button> }
+              @if (session.canEdit()) { <button class="btn" type="button" [disabled]="store.busy().has('feeding') || f.active === null" (click)="store.feed(true)">{{ tr('control.fuetterung_starten') }}</button> } @else { <app-view-only /> }
             }
           </section>
         }

@@ -2,7 +2,7 @@ import { setTempUnit } from './units';
 import { HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, map, of, tap } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 import { ALL_FEATURES, ApiService, AuthStatus, Feature, Features, Me, Role } from './api';
 import { featuresFrom } from './features';
 
@@ -27,24 +27,55 @@ export class Session {
   features = signal<Features>({ ...ALL_FEATURES });
   /** Alarme gehen zusätzlich per WhatsApp raus (Einstellungen → Benachrichtigungen, ab 2.29.0). */
   whatsapp = signal(false);
+  /** Die gespeicherte Anmeldung galt nicht mehr (abgelaufen, abgemeldet …): Die Anmeldeseite sagt es dazu. */
+  expired = signal(false);
+  /** Zeitpunkt des letzten Anmeldestatus vom Server (0 = noch keiner). */
+  checkedAt = 0;
 
   on(f: Feature) { return this.features()[f]; }
 
   can(role: Role) { const r = this.role(); return r !== null && RANK[r] >= RANK[role]; }
 
   setToken(t: string | null) {
+    if (t) this.expired.set(false);
     this.token.set(t);
     t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY);
     if (!t) this.user.set(null);
   }
 
   apply(s: AuthStatus) {
+    this.checkedAt = Date.now();
     setTempUnit(s.temp_unit);
     this.guestAccess.set(s.guest_access);
     this.user.set(s.user);
     this.features.set(featuresFrom(s.features));
     this.whatsapp.set(!!s.whatsapp);
   }
+}
+
+/**
+ * Anmeldestatus vom Server holen und übernehmen.
+ *
+ * Kennt der Server das gespeicherte Token nicht (mehr) – abgelaufen, auf einem anderen Gerät abgemeldet, Passwort
+ * geändert –, antwortet er nicht mit 401, sondern mit „Gast“ bzw. „nicht angemeldet“. Früher blieb das Token dann
+ * liegen und die App zeigte bei eingeschaltetem Gastzugang still alles nur zum Ansehen (Knöpfe weg, kein Hinweis).
+ * Jetzt wird es gelöscht und `stale` gesetzt: Die Wächter schicken auf die Anmeldeseite, die den Grund nennt.
+ */
+export function loadAuthStatus(api: ApiService, session: Session): Observable<AuthStatus & { stale: boolean }> {
+  const sent = session.token();
+  return api.authStatus().pipe(
+    map((s) => {
+      api.title.set(s.title);
+      session.apply(s);
+      // Nur das Token, mit dem gefragt wurde: Hat sich jemand inzwischen neu angemeldet, bleibt das neue stehen.
+      const stale = !!sent && !s.user && session.token() === sent;
+      if (stale) {
+        session.setToken(null);
+        session.expired.set(true);
+      }
+      return { ...s, stale };
+    }),
+  );
 }
 
 @Injectable({ providedIn: 'root' })
@@ -73,6 +104,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   return next(authed).pipe(
     catchError((err) => {
       if (err.status === 401 && !req.url.endsWith('/auth/login') && !req.url.endsWith('/auth/password')) {
+        if (token && session.token() === token) session.expired.set(true);
         session.setToken(null);
         router.navigateByUrl('/login');
       } else if (err.status === 403 && err.headers?.get('X-Auth-Reason') === 'password_change_required') {
@@ -88,10 +120,9 @@ export const authGuard: CanActivateFn = () => {
   const api = inject(ApiService);
   const session = inject(Session);
   const router = inject(Router);
-  return api.authStatus().pipe(
-    tap((s) => { api.title.set(s.title); session.apply(s); }),
+  return loadAuthStatus(api, session).pipe(
     map((s) => {
-      if (!s.authenticated) return router.createUrlTree(['/login']);
+      if (s.stale || !s.authenticated) return router.createUrlTree(['/login']);
       if (s.user?.must_change_password) return router.createUrlTree(['/passwort']);
       return true;
     }),
@@ -104,8 +135,7 @@ export const accountGuard: CanActivateFn = () => {
   const api = inject(ApiService);
   const session = inject(Session);
   const router = inject(Router);
-  return api.authStatus().pipe(
-    tap((s) => { api.title.set(s.title); session.apply(s); }),
+  return loadAuthStatus(api, session).pipe(
     map((s) => (s.user ? true : router.createUrlTree(['/login']))),
     catchError(() => of(router.createUrlTree(['/login']))),
   );
@@ -116,9 +146,9 @@ export const featureGuard = (f: Feature, fallback?: { feature: Feature; url: str
   const api = inject(ApiService);
   const session = inject(Session);
   const router = inject(Router);
-  return api.authStatus().pipe(
-    tap((s) => session.apply(s)),
-    map(() => session.on(f) || (fallback && session.on(fallback.feature) ? router.parseUrl(fallback.url) : router.createUrlTree(['/']))),
+  return loadAuthStatus(api, session).pipe(
+    map((s) => s.stale ? router.createUrlTree(['/login'])
+      : session.on(f) || (fallback && session.on(fallback.feature) ? router.parseUrl(fallback.url) : router.createUrlTree(['/']))),
     catchError(() => of(true)),
   );
 };

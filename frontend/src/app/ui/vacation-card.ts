@@ -6,6 +6,7 @@ import { ApiService, FoodCheck, FoodItemCheck, Vacation, VacationOverview, fmt }
 import { toLocalInput } from '../core/format';
 import { dtf, t, tl } from '../core/i18n';
 import { Session } from '../core/session';
+import { ViewOnly } from './view-only';
 
 interface Form { id?: number; active: boolean; start: string; end: string; note: string }
 const when = (ms: number) => dtf({ weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(ms);
@@ -14,7 +15,7 @@ const day = (ms: number) => dtf({ day: '2-digit', month: '2-digit' }).format(ms)
 /** Urlaubsmodus auf der Steuerungsseite: Zeitraum eintragen, Futterabgleich, laufenden Urlaub beenden. */
 @Component({
   selector: 'app-vacation-card',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, ViewOnly],
   template: `
     <section class="card vac" [class.active]="data()?.active">
       <h2>{{ tr('vac.title') }}</h2>
@@ -69,6 +70,8 @@ const day = (ms: number) => dtf({ day: '2-digit', month: '2-digit' }).format(ms)
           </form>
         } @else if (session.canEdit() && !d.active) {
           <button class="btn add" type="button" (click)="create()">{{ tr('vac.add') }}</button>
+        } @else if (!session.canEdit()) {
+          <app-view-only />
         }
       } @else if (!error()) {
         <p class="muted">{{ tr('vac.loading') }}</p>
