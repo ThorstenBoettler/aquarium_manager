@@ -1,7 +1,7 @@
 """Klicktest im Browser gegen die laufende Demo (siehe e2e.sh): jede Seite lädt ohne Fehler, ein Gerät lässt sich
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
 im Temperaturverlauf, die Einstellungen öffnen eingeklappt (Pumpe lässt sich auf den SmartDrift-Adapter umstellen), ein
-simulierter Sensorausfall erscheint in der Übersicht. Mit E2E_SMARTDRIFT (zweite Demo mit SmartDrift-Pumpe): Modus,
+simulierter Sensorausfall erscheint in der Übersicht, Gäste sehen den Hinweis „Nicht angemeldet“. Mit E2E_SMARTDRIFT (zweite Demo mit SmartDrift-Pumpe): Modus,
 Frequenz und Spülen in der Steuerung.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
@@ -20,9 +20,11 @@ PAGES = ["/", "/verlauf", "/steuerung", "/szenen", "/zeitplaene", "/strom", "/st
          "/tagebuch/bestand", "/wartung", "/protokoll", "/wasser", "/wasser/wechsel", "/wasser/parameter", "/einstellungen"]
 
 
-def api(path: str, body: dict | None = None, token: str | None = None, base: str | None = None) -> dict:
+def api(path: str, body: dict | None = None, token: str | None = None, base: str | None = None,
+        method: str | None = None) -> dict:
     req = urllib.request.Request((base or BASE) + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+                                 headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})},
+                                 method=method)
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read() or b"{}")
 
@@ -265,6 +267,42 @@ def whatsapp_settings(page: Page, errors: list[str]) -> None:
     print("  Einstellungen WhatsApp: Felder, Spalte WhatsApp, Testnachricht über simuliertes OpenWA")
 
 
+def guest_hints(browser, tok: str, errors: list[str]) -> None:  # noqa: ANN001
+    """Gastzugang an: Ohne Anmeldung steht oben „Nicht angemeldet“ und an Stelle der Knöpfe „Nur ansehen“; ein nicht
+    mehr gültiges Token führt zur Anmeldeseite mit Hinweis, statt still als Gast weiterzumachen (2.30.1)."""
+    api("/api/users/guest-access", {"enabled": True}, tok, method="PUT")
+    try:
+        ctx = browser.new_context(locale="de-DE", viewport={"width": 1280, "height": 800})
+        page = ctx.new_page()
+        watch(page, errors)
+        page.goto(BASE + "/steuerung")
+        page.wait_for_load_state("networkidle")
+        banner = page.locator("main p.guest")
+        if not banner.is_visible() or "Nicht angemeldet" not in banner.inner_text():
+            errors.append("Gast: Hinweis „Nicht angemeldet“ oben fehlt")
+        if page.locator("app-view-only p").count() == 0:
+            errors.append("Gast: kein „Nur ansehen“ an Stelle der Knöpfe")
+        if page.get_by_role("button", name="Urlaub eintragen").count():
+            errors.append("Gast: Knopf „Urlaub eintragen“ sichtbar")
+        ctx.close()
+
+        ctx = browser.new_context(locale="de-DE", viewport={"width": 1280, "height": 800})
+        ctx.add_init_script("localStorage.setItem('aquarium.token', 'abc.1.ungueltig')")
+        page = ctx.new_page()
+        page.goto(BASE + "/steuerung")
+        page.wait_for_url(re.compile(r"/login$"), timeout=10_000)
+        if not page.get_by_text("gilt nicht mehr").is_visible():
+            errors.append("Ungültiges Token: Anmeldeseite ohne Hinweis")
+        if not page.get_by_role("link", name="Ohne Anmeldung ansehen").is_visible():
+            errors.append("Ungültiges Token: „Ohne Anmeldung ansehen“ fehlt")
+        ctx.close()
+        print("  Gast: Hinweis oben und in den Karten, ungültige Anmeldung → Anmeldeseite")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Gast: {e}")
+    finally:
+        api("/api/users/guest-access", {"enabled": False}, tok, method="PUT")
+
+
 def mobile_menu(page: Page, errors: list[str]) -> None:
     page.goto(BASE + "/")
     page.locator(".morebtn").click()
@@ -300,6 +338,7 @@ def main() -> int:
             else:
                 mobile_menu(page, errors)
             ctx.close()
+        guest_hints(browser, tok, errors)
         if os.environ.get("E2E_SMARTDRIFT"):
             smartdrift_control(browser, os.environ["E2E_SMARTDRIFT"].rstrip("/"), errors)
         browser.close()
@@ -308,7 +347,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen), WhatsApp, Sensorausfall, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
     return 0
 
 

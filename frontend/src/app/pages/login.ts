@@ -16,6 +16,7 @@ import { Session } from '../core/session';
       </svg>
       <h1>{{ api.title() }}</h1>
       <form class="card" (ngSubmit)="submit()">
+        @if (expired()) { <p class="notice" role="status">{{ tr('auth.anmeldung_abgelaufen') }}</p> }
         <label for="user">{{ tr('auth.benutzername') }}</label>
         <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
                [(ngModel)]="username" [disabled]="busy()" autofocus />
@@ -38,6 +39,7 @@ import { Session } from '../core/session';
     .btn { margin-top: 8px; }
     .error { margin: 0; color: var(--alarm); font-size: 0.95rem; }
     .guest { text-align: center; color: var(--accent); padding: 8px; }
+    .notice { margin: 0 0 4px; font-size: 0.95rem; color: var(--warn); }
   `,
 })
 export class Login implements OnInit {
@@ -50,8 +52,12 @@ export class Login implements OnInit {
   busy = signal(false);
   error = signal('');
   guest = signal(false);
+  /** Hierher geschickt, weil die gespeicherte Anmeldung nicht mehr galt (einmal anzeigen). */
+  expired = signal(false);
 
   ngOnInit() {
+    this.expired.set(this.session.expired());
+    this.session.expired.set(false);
     this.api.authStatus().subscribe({
       next: (s) => { this.api.title.set(s.title); this.session.apply(s); this.guest.set(s.guest_access); },
       error: () => undefined,

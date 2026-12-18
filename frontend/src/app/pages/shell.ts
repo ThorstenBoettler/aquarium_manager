@@ -3,13 +3,17 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavItem, navActive, splitNav, visibleNav } from '../core/features';
 import { t, I18n } from '../core/i18n';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter } from 'rxjs';
+import { EMPTY, filter, tap } from 'rxjs';
 import { ApiService } from '../core/api';
 import { Connection } from '../core/connection';
 import { ReminderStore } from '../core/reminders';
-import { Session, ThemeService } from '../core/session';
+import { poll } from '../core/poll';
+import { Session, ThemeService, loadAuthStatus } from '../core/session';
 import { UpdateStore } from '../core/updates';
 import { NgTemplateOutlet } from '@angular/common';
+
+/** So oft (und beim Zurückkommen in die App, wenn länger her) wird der Anmeldestatus neu geholt. */
+const AUTH_RECHECK_MS = 60_000;
 
 @Component({
   selector: 'app-shell',
@@ -80,6 +84,13 @@ import { NgTemplateOutlet } from '@angular/common';
         @if (conn.down()) {
           <p class="offline" role="status">{{ tr('shell.keine_verbindung_zum_server') }} <button type="button" (click)="reload()">{{ tr('shell.neu_laden') }}</button></p>
         }
+        @if (session.isGuest()) {
+          <!-- Gastzugang: Ohne diesen Hinweis fehlen Knöpfe scheinbar grundlos (z. B. auf einem Tablet, dessen Anmeldung weg ist) -->
+          <p class="guest" role="status">
+            <span>{{ tr('shell.gast_banner') }}</span>
+            <a routerLink="/login">{{ tr('login.anmelden') }}</a>
+          </p>
+        }
         @if (session.isAdmin() && updates.banner(); as u) {
           <p class="update" role="status">
             <span>{{ tr('update.banner', { v: u.latest, c: u.current }) }}</span>
@@ -118,6 +129,10 @@ import { NgTemplateOutlet } from '@angular/common';
     .tools button:hover { color: var(--text); }
     .offline { margin: 0 0 16px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .offline button { margin-left: 8px; background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px; min-height: 32px; }
+    .guest { margin: 0 0 16px; padding: 10px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--warn);
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; max-width: 820px; }
+    .guest span { flex: 1 1 260px; }
+    .guest a { color: var(--accent); font-weight: 600; padding: 6px 0; }
     .update { margin: 0 0 16px; padding: 10px 12px 10px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--accent);
       display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; max-width: 820px; }
     .update span { flex: 1 1 260px; }
@@ -210,6 +225,15 @@ export class Shell {
 
   constructor() {
     this.reminders.watch(this.destroyRef);
+    // Anmeldestatus nachziehen, solange die App offen ist und sobald sie wieder in den Vordergrund kommt (Handy/Tablet
+    // holen eine Home-Bildschirm-App oft nach Stunden zurück, ohne neu zu laden): Ging die erste Abfrage beim Start ins
+    // Leere, fehlte sonst bis zum Neuladen die Rolle und damit jeder Knopf; eine nicht mehr gültige Anmeldung führt zur
+    // Anmeldeseite, geänderte Rolle oder Funktionsschalter greifen ohne Neuladen.
+    poll(this.destroyRef, AUTH_RECHECK_MS, () => Date.now() - this.session.checkedAt < AUTH_RECHECK_MS / 2 ? EMPTY
+      : loadAuthStatus(this.api, this.session).pipe(tap((s) => {
+        if (s.stale || !s.authenticated) this.router.navigateByUrl('/login');
+        else if (s.user?.must_change_password) this.router.navigateByUrl('/passwort');
+      })));
     effect(() => { if (this.session.isAdmin()) this.updates.loadOnce(); });
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe((e) => {
       this.url.set(e.urlAfterRedirects);

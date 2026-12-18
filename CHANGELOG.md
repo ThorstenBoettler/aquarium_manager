@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.30.1]
+
+### Behoben
+- **Knöpfe fehlten ohne Erklärung, wenn man nicht angemeldet war:** Bei eingeschaltetem Gastzugang zeigt die App
+  ohne Anmeldung alles nur zum Ansehen. Fütterung, Wasserwechsel, Urlaub, Spülen und andere Knöpfe verschwanden dann
+  kommentarlos; nur das kleine Symbol oben rechts verriet, dass man als Gast unterwegs ist. Jetzt steht oben auf jeder
+  Seite **„Nicht angemeldet: Du siehst die App nur als Gast …“** mit dem Link **Anmelden**, und an Stelle der
+  ausgeblendeten Knöpfe steht **„Nur ansehen“** (für Gäste mit Link zur Anmeldung, für die Rolle Viewer mit dem Grund).
+- **Ungültig gewordene Anmeldung führt zur Anmeldeseite:** War die gespeicherte Anmeldung eines Geräts nicht mehr gültig
+  (abgelaufen, unter „Angemeldete Geräte“ abgemeldet, Passwort geändert), fiel die App bei eingeschaltetem Gastzugang
+  still auf „Gast“ zurück. Jetzt kommt die Anmeldeseite mit dem Hinweis, dass die Anmeldung auf diesem Gerät nicht mehr
+  gilt. „Ohne Anmeldung ansehen“ bleibt möglich.
+- **Anmeldestatus wird nachgezogen:** Die App fragt ihn jede Minute und beim Zurückkommen in die App neu ab. Eine auf
+  Handy oder Tablet nach Stunden wieder geöffnete Home-Bildschirm-App merkt so, wenn die Anmeldung inzwischen ungültig
+  ist; ging die erste Abfrage beim Start ins Leere, fehlen die Knöpfe nicht mehr bis zum Neuladen. Geänderte Rollen und
+  Funktionsschalter greifen ohne Neuladen.
+- **Abgelehnte Anmeldungen im Journal:** Der Server schreibt einmal pro Stunde und Gerät, warum er eine Anmeldung nicht
+  angenommen hat (Signatur passt nicht, abgelaufen, Sitzung abgemeldet oder unbekannt, Konto deaktiviert), mit einer
+  kurzen Kennung, nie dem Token selbst: `journalctl -u aquarium | grep "Anmeldung eines Geräts"`.
+
 ## [2.30.0]
 
 ### SmartDrift: Modus, Frequenz und Spülen in der Steuerung
