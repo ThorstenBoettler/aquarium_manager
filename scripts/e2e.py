@@ -2,7 +2,7 @@
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
 im Temperaturverlauf, die Einstellungen öffnen eingeklappt (Pumpe lässt sich auf den SmartDrift-Adapter umstellen), ein
 simulierter Sensorausfall erscheint in der Übersicht, Gäste sehen den Hinweis „Nicht angemeldet“. Mit E2E_SMARTDRIFT (zweite Demo mit SmartDrift-Pumpe): Modus,
-Frequenz und Spülen in der Steuerung.
+Frequenz und Spülen in der Steuerung, Meldung „nicht verbunden“ auf der Übersicht.
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -209,14 +209,55 @@ def pump_settings(page: Page, errors: list[str]) -> None:
     print("  Einstellungen Pumpe: SmartDrift-Adapter wählbar, „Adapter prüfen“ antwortet")
 
 
+def smartdrift_dashboard(page: Page, base: str, errors: list[str]) -> None:
+    """Übersicht mit SmartDrift-Pumpe: verbunden keine Meldung; meldet der Server die Pumpe als nicht verbunden, steht
+    oben die rote Meldung mit Link zur Steuerung und verschwindet wieder, sobald sie verbunden ist. Die Demo-Pumpe ist
+    immer verbunden, deshalb ändert der Browser die Antwort von /api/controls ab."""
+    offline = {"on": False}
+
+    def fake(route) -> None:
+        resp = route.fetch()
+        data = resp.json()
+        if offline["on"] and (data.get("pump") or {}).get("device"):
+            data["pump"]["device"]["connected"] = False
+        route.fulfill(response=resp, json=data)
+
+    page.route("**/api/controls", fake)
+    try:
+        page.goto(base + "/")
+        page.locator("app-device-list").wait_for(timeout=10_000)
+        alert = page.locator("p.alert.pump")
+        if alert.count():
+            errors.append("Übersicht SmartDrift: Pumpen-Meldung, obwohl die Pumpe verbunden ist")
+        offline["on"] = True
+        alert.wait_for(timeout=12_000)  # nächste Abfrage spätestens nach 5 s
+        text = alert.inner_text()
+        if "SmartDrift 7.1 nicht verbunden (SmartDrift-Adapter aquamedic-smartdrift.0)" not in text:
+            errors.append(f"Übersicht SmartDrift: Meldung „nicht verbunden“ falsch: {text!r}")
+        alert.locator("a", has_text="Zur Steuerung").click()
+        page.wait_for_url(re.compile(r"/steuerung$"), timeout=10_000)
+        page.locator("section.card.pump p.note.alarm", has_text="Pumpe nicht verbunden").wait_for(timeout=10_000)
+        offline["on"] = False
+        page.goto(base + "/")
+        page.locator("app-device-list").wait_for(timeout=10_000)
+        alert.wait_for(state="detached", timeout=12_000)
+        print("  Übersicht SmartDrift: Meldung „nicht verbunden“ erscheint mit Link zur Steuerung und verschwindet wieder")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Übersicht SmartDrift: {e}")
+    finally:
+        page.unroute("**/api/controls")
+
+
 def smartdrift_control(browser, base: str, errors: list[str]) -> None:  # noqa: ANN001
-    """Steuerung mit SmartDrift-Pumpe (zweite Demo): Modus Sine wählen, Frequenz per Kurzwahl, Spülen starten (Restzeit,
-    Bedienung gesperrt) und beenden (Modus von vorher wieder da), Eintrag im Schaltprotokoll."""
+    """Steuerung mit SmartDrift-Pumpe (zweite Demo): Meldung auf der Übersicht (siehe smartdrift_dashboard), Modus Sine
+    wählen, Frequenz per Kurzwahl, Spülen starten (Restzeit, Bedienung gesperrt) und beenden (Modus von vorher wieder
+    da), Eintrag im Schaltprotokoll."""
     tok = token(base)
     ctx = browser.new_context(locale="de-DE", viewport={"width": 1280, "height": 900})
     ctx.add_init_script(f"localStorage.setItem('aquarium.token', {json.dumps(tok)})")
     page = ctx.new_page()
     watch(page, errors)
+    smartdrift_dashboard(page, base, errors)
     try:
         page.goto(base + "/steuerung")
         card = page.locator("section.card.pump")
@@ -347,7 +388,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen, Meldung auf der Übersicht), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
     return 0
 
 

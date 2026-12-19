@@ -52,6 +52,7 @@ Die Aquarium-App überwacht und steuert ein Aquarium im Heimnetz. Sie liest Mess
 - **Wassertemperatur** als Gauge mit Sollbereich und Zielwert, Trend (steigend/fallend/stabil), Tief/Mittel/Hoch der letzten 24 Stunden und 24-Stunden-Verlauf.
 - **Status** der Temperatur: *ok* im Bereich, *Warnung* knapp außerhalb (bis `warn_margin`), *Alarm* darüber hinaus; zusätzlich eine Warnung bei veraltetem Messwert.
 - **Aktueller Stromverbrauch** aller Geräte, **fällige Aufgaben** (Messungen, Wasserwechsel, Wartung), Hinweise zu Wasserwerten außerhalb des Sollbereichs, Geräte-Schalter.
+- **Strömungspumpe über den SmartDrift-Adapter** (ab 2.30.2): ist die Pumpe nicht verbunden, die Adapter-Instanz in ioBroker nicht vorhanden oder meldet die Pumpe Fehler, steht oben dieselbe rote Meldung wie in der Steuerung mit Link dorthin (`pumpAlerts` in `core/pump.ts`, aus `GET /api/controls`, alle 5 s). Ist ioBroker selbst nicht erreichbar, bleibt es beim Hinweis in der Gerätekarte.
 
 ### 2.2 Verlauf
 Temperaturverlauf für 6 Std., 24 Std., 7, 30 und 90 Tage oder einen frei wählbaren Zeitraum (maximal 366 Tage). Die Auflösung wird automatisch gewählt (Ziel: etwa 360 Punkte, gerundet auf feste Fensterbreiten von 1 Min. bis 1 Tag).
