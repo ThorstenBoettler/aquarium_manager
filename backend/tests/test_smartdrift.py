@@ -90,6 +90,11 @@ def test_befehle():
     assert c(status(feed=True), 60) == [("control.feed", False)]
     # Eigener Zeitplan: ausschalten und die Leistung immer schreiben (die Pumpe behält sonst die des Zeitplans)
     assert c(status(timer=True, auto_flow=60), 60) == [("control.timer", False), ("control.flow", 60)]
+    # … und Modus/Frequenz so, wie sie gerade aus dem Zeitplan kamen (2.31.0, sonst springen sie auf die manuellen)
+    st = status(timer=True, auto_mode=3, auto_flow=70, auto_frequency=50, mode=1, frequency=40)
+    assert c(st, 50) == [("control.timer", False), ("control.flow", 50), ("control.mode", 2), ("control.frequency", 50)]
+    smartdrift.assume(st, 50)
+    assert (st.timer, st.flow, st.mode, st.frequency) == (False, 50.0, 2, 50.0)
     assert c(status(timer=True, power=True), 0) == [("control.timer", False), ("control.power", False)]
     assert c(status(power=None, flow=None), 40) == [("control.power", True), ("control.flow", 40)]
 

@@ -1,8 +1,10 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { dtf, locale, t, tl } from '../core/i18n';
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiService, PumpProfile, PumpProfileDraft, PumpSchedules, fmt } from '../core/api';
+import { ApiService, Controls, PumpProfile, PumpProfileDraft, PumpSchedules, fmt } from '../core/api';
+import { gapText, prefillFromApp } from '../core/device-schedule';
+import { PumpDeviceSchedule } from './pump-device-schedule';
 import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from './echart';
 import { EMPTY, tap } from 'rxjs';
@@ -16,7 +18,7 @@ interface Draft extends PumpProfileDraft { id?: number }
 /** Pumpenplan: Drehzahl in % zu Uhrzeiten, mit Tageskurve. */
 @Component({
   selector: 'app-pump-schedules',
-  imports: [FormsModule, EChart, NgTemplateOutlet],
+  imports: [FormsModule, EChart, NgTemplateOutlet, PumpDeviceSchedule],
   template: `
     @if (data(); as d) {
       @if (d.configured && d.pump) {
@@ -26,6 +28,31 @@ interface Draft extends PumpProfileDraft { id?: number }
             <span class="status">{{ d.pump.speed === null ? '–' : fmtN(d.pump.speed, 0) + ' %' }}</span>
           </div>
 
+          @if (d.pump.interface === 'smartdrift') {
+            <p class="lbl">{{ tr('pdev.source') }}</p>
+            <div class="seg" role="group" [attr.aria-label]="tr('pdev.source')">
+              <button type="button" [class.on]="src() === 'app'" [attr.aria-pressed]="src() === 'app'" [disabled]="!session.canEdit() || switching()" (click)="setSource('app')">{{ tr('pdev.src_app') }}<small>{{ tr('pdev.src_app_sub') }}</small></button>
+              <button type="button" [class.on]="src() === 'pump'" [attr.aria-pressed]="src() === 'pump'" [disabled]="!session.canEdit() || switching()" (click)="setSource('pump')">{{ tr('pdev.src_pump') }}<small>{{ tr('pdev.src_pump_sub') }}</small></button>
+            </div>
+            <p class="muted small">{{ tr(src() === 'pump' ? 'pdev.src_pump_hint' : 'pdev.src_app_hint') }}</p>
+            @if (confirmGaps(); as g) {
+              <div class="confirm" role="alert">
+                <p>{{ tr('pdev.confirm_gaps', { list: g }) }}</p>
+                <div class="buttons">
+                  <button type="button" class="btn" [disabled]="switching()" (click)="setSource('pump', true)">{{ tr('pdev.confirm_yes') }}</button>
+                  <button type="button" class="btn ghost" (click)="confirmGaps.set(null)">{{ tr('control.abbrechen') }}</button>
+                </div>
+              </div>
+            }
+            @if (srcError()) { <p class="err" role="alert">{{ srcError() }}</p> }
+          }
+
+          @if (src() === 'pump') {
+            <app-pump-device-schedule [data]="d" [active]="true" (changed)="onDevice($event)" />
+            @if (d.profiles.length) {
+              <p class="rest"><b>{{ tr('pdev.app_plans_rest') }}</b><br>@for (p of d.profiles; track p.id) { @if ($index) { · } {{ p.name }} ({{ daysText(p.days) }}) }</p>
+            }
+          } @else {
           <div class="chart-box" role="img" [attr.aria-label]="tr('pump_schedules.geplante_drehzahl_im_tagesverlauf')">
             @if (option(); as opt) { <app-echart [option]="opt" /> } @else { <p class="muted empty">{{ tr('pump_schedules.noch_kein_aktiver_pumpenplan') }}</p> }
           </div>
@@ -71,6 +98,13 @@ interface Draft extends PumpProfileDraft { id?: number }
             <button type="button" class="btn add" (click)="create()">{{ tr('pump_schedules.pumpenplan_hinzufuegen') }}</button>
           } @else if (draft()?.id === undefined) {
             <ng-container *ngTemplateOutlet="editor" />
+          }
+          @if (d.pump.interface === 'smartdrift') {
+            <details class="prep" [open]="prepOpen()" (toggle)="prepOpen.set($any($event.target).open)">
+              <summary>{{ tr('pdev.prep_title') }}</summary>
+              <app-pump-device-schedule [data]="d" [active]="false" (changed)="onDevice($event)" />
+            </details>
+          }
           }
         </section>
       }
@@ -130,6 +164,8 @@ interface Draft extends PumpProfileDraft { id?: number }
     .switch[aria-checked='true'] .knob { transform: translateX(26px); }
     .editor { display: grid; gap: 12px; padding: 4px 0; }
     label { display: grid; gap: 4px; font-size: 0.9rem; color: var(--muted); min-width: 0; }
+    input, select { background: transparent; border: 1px solid var(--card-edge); border-radius: 12px; padding: 10px 12px; color: var(--text); }
+    select option { background: var(--deep); color: var(--text); }
     .days { display: flex; gap: 6px; flex-wrap: wrap; }
     .days button { appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: none; width: clamp(38px, 11.5vw, 46px); aspect-ratio: 1; padding: 0;
       display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1; border-radius: 50%;
@@ -143,6 +179,20 @@ interface Draft extends PumpProfileDraft { id?: number }
     .buttons { display: flex; gap: 10px; }
     .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--card-edge); }
     .add { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+    .lbl { font-size: 0.82rem; color: var(--muted); margin: 0 0 6px; }
+    .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--card-edge); border-radius: 12px; overflow: hidden; margin-bottom: 6px; }
+    .seg button { background: transparent; border: 0; color: var(--muted); padding: 9px 6px; font: inherit; font-size: 0.9rem; line-height: 1.25; min-height: 44px; }
+    .seg button + button { border-left: 1px solid var(--card-edge); }
+    .seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+    .seg button:disabled:not(.on) { opacity: 0.7; }
+    .seg small { display: block; font-size: 0.74rem; opacity: 0.85; font-weight: 400; }
+    .small { font-size: 0.88rem; margin: 0 0 10px; }
+    .confirm { border: 1px solid color-mix(in srgb, var(--alarm) 55%, transparent); background: color-mix(in srgb, var(--alarm) 9%, transparent);
+      border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+    .confirm p { margin: 0 0 8px; }
+    .rest { margin: 14px 0 0; padding-top: 10px; border-top: 1px dashed var(--card-edge); opacity: 0.6; font-size: 0.86rem; }
+    details.prep { margin-top: 14px; border-top: 1px solid var(--card-edge); padding-top: 6px; }
+    details.prep summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
   `,
 })
 export class PumpSchedulesCard implements OnInit {
@@ -159,6 +209,13 @@ export class PumpSchedulesCard implements OnInit {
   formError = signal('');
   dayNames = DAYS;
   fmtN = fmt;
+  // Zeitplan von App oder Pumpe (2.31.0)
+  src = computed(() => this.data()?.source ?? 'app');
+  switching = signal(false);
+  srcError = signal('');
+  confirmGaps = signal<string | null>(null);
+  prepOpen = signal(false);
+  private devPrep = viewChild(PumpDeviceSchedule);
 
   ngOnInit() {
     // Während ein Plan bearbeitet wird, nicht neu laden
@@ -169,6 +226,34 @@ export class PumpSchedulesCard implements OnInit {
 
   private fetch() {
     return this.api.pumpSchedules().pipe(tap({ next: (d) => this.data.set(d), error: () => this.error.set(tl('pump_schedules.der_pumpenplan_konnte_nicht')) }));
+  }
+
+  /** Umschalten zwischen App-Pumpenplan und Zeitplan der SmartDrift */
+  setSource(src: 'app' | 'pump', force = false) {
+    const d = this.data();
+    if (!d || src === this.src()) return;
+    this.srcError.set('');
+    const dev = d.device;
+    if (src === 'pump' && dev?.readable && dev.empty) {
+      // In der Pumpe steht nichts: erst einen Plan anlegen (vorbelegt mit dem App-Plan), danach wird umgeschaltet
+      this.prepOpen.set(true);
+      this.srcError.set(tl('pdev.empty_first'));
+      const open = (c: Controls | null) =>
+        this.devPrep()?.open(prefillFromApp(d.profiles, c?.pump?.device?.mode, c?.pump?.device?.frequency, d.pump?.floor ?? 30), true);
+      this.api.controls().subscribe({ next: (c) => open(c), error: () => open(null) });
+      return;
+    }
+    if (src === 'pump' && !force && dev?.gaps?.length) { this.confirmGaps.set(gapText(dev.gaps)); return; }
+    this.switching.set(true);
+    this.api.pumpScheduleSource(src, force).subscribe({
+      next: (r) => { this.switching.set(false); this.confirmGaps.set(null); this.data.set(r); },
+      error: (e) => { this.switching.set(false); this.confirmGaps.set(null); this.srcError.set(typeof e.error?.detail === 'string' ? e.error.detail : tl('pdev.switch_failed')); },
+    });
+  }
+
+  onDevice(e: { data: PumpSchedules | null; activate: boolean }) {
+    if (e.data) this.data.set(e.data); else this.load();
+    if (e.activate) { this.srcError.set(''); this.setSource('pump'); }
   }
 
   create() {

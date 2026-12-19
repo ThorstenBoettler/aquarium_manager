@@ -1,5 +1,5 @@
 import { locale, tl } from './i18n';
-import type { PumpInfo, PumpMode, SmartDriftInfo, SmartDriftTest } from './api';
+import type { DeviceScheduleBrief, PumpInfo, PumpMode, SmartDriftInfo, SmartDriftTest } from './api';
 
 /** Hinweis zur Strömungspumpe in der Steuerung; alarm = rot umrandet */
 export interface PumpNote { text: string; alarm?: boolean }
@@ -69,7 +69,7 @@ export function remainingClock(endsAt: number, serverNow: number): string {
 }
 
 /** Zustand der SmartDrift, soweit er für die Steuerung wichtig ist (Verbindung, Fehler, eigene Programme der Pumpe). */
-export function pumpNotes(p: PumpInfo): PumpNote[] {
+export function pumpNotes(p: PumpInfo, sched?: DeviceScheduleBrief | null): PumpNote[] {
   const d = p.device;
   if (!d || !d.known) return []; // noch nicht gelesen bzw. ioBroker weg: das meldet die Seite schon
   if (!d.found) return [{ text: tl('pump.n_not_found', { inst: d.instance }), alarm: true }];
@@ -77,7 +77,8 @@ export function pumpNotes(p: PumpInfo): PumpNote[] {
   const out: PumpNote[] = [];
   if (d.faults.length) out.push({ text: tl('pump.n_faults', { list: d.faults.join(', ') }), alarm: true });
   if (d.feed) out.push({ text: tl('pump.n_feed') });
-  if (d.timer) out.push({ text: tl('pump.n_timer') });
+  // Betrieb „Pumpe“ (2.31.0): die Zeile zum Zeitplan der Pumpe steht unten in der Karte
+  if (d.timer && !sched) out.push({ text: tl('pump.n_timer') });
   if (d.program_key === 'rinse') out.push({ text: tl('pump.n_rinse') });
   else if (d.program) out.push({ text: tl('pump.n_program', { p: d.program }) });
   return out;
@@ -87,12 +88,22 @@ export function pumpNotes(p: PumpInfo): PumpNote[] {
  * Rote Meldungen zur SmartDrift für die Übersicht (2.30.2): Instanz fehlt, Pumpe nicht verbunden, Fehler der Pumpe.
  * Wie in der Steuerung sofort und ohne Verzögerung; ist ioBroker weg (known false), meldet das die Übersicht schon.
  */
-export function pumpAlerts(p: PumpInfo | null | undefined): string[] {
+export function pumpAlerts(p: PumpInfo | null | undefined, sched?: DeviceScheduleBrief | null): string[] {
   const d = p?.device;
   if (!p || !d || !d.known) return [];
   if (!d.found) return [tl('pump.d_not_found', { name: p.name, inst: d.instance })];
   if (!d.connected) return [tl('pump.d_offline', { name: p.name, inst: d.instance })];
-  return d.faults.length ? [tl('pump.d_faults', { name: p.name, list: d.faults.join(', ') })] : [];
+  const out = d.faults.length ? [tl('pump.d_faults', { name: p.name, list: d.faults.join(', ') })] : [];
+  const off = deviceScheduleOff(sched);
+  if (off) out.push(tl(off === 'empty' ? 'pdev.d_empty' : 'pdev.d_off', { name: p.name }));
+  return out;
+}
+
+/** Zeitplan der Pumpe gewählt, läuft aber nicht, obwohl nichts ihn übersteuert ('off'), bzw. ist leer ('empty'). */
+export function deviceScheduleOff(s: DeviceScheduleBrief | null | undefined): 'off' | 'empty' | null {
+  if (!s || !s.connected) return null;
+  if (s.empty) return 'empty';
+  return !s.timer && !s.override && !s.hold ? 'off' : null;
 }
 
 /** Ergebnis von „Adapter prüfen“ in den Einstellungen; beginnt mit ✓ bzw. ✗. */
