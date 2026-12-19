@@ -2,6 +2,17 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.30.2]
+
+### Verbessert
+- **Strömungspumpe nicht verbunden: Meldung jetzt auch auf der Übersicht.** Bei Ansteuerung über den
+  SmartDrift-Adapter stand die rote Meldung bisher nur in der Steuerung. Jetzt steht sie zusätzlich oben auf der
+  Startseite, z. B. **„Strömungspumpe nicht verbunden (SmartDrift-Adapter aquamedic-smartdrift.0). Die Leistung lässt
+  sich gerade weder lesen noch setzen.“** mit dem Link **Zur Steuerung**. Genauso erscheinen dort eine in ioBroker
+  nicht gefundene Adapter-Instanz und Fehler, die die Pumpe meldet (z. B. Trockenlauf). Die Meldung kommt und geht wie
+  in der Steuerung ohne Verzögerung (die Übersicht fragt alle 5 Sekunden nach). Ist ioBroker selbst nicht erreichbar,
+  bleibt es beim bekannten Hinweis in der Gerätekarte.
+
 ## [2.30.1]
 
 ### Behoben

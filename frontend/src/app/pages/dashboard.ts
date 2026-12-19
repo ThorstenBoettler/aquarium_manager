@@ -15,6 +15,7 @@ import { HeatingCard } from '../ui/heating-card';
 import { EMPTY, catchError, merge, tap } from 'rxjs';
 import { poll } from '../core/poll';
 import { sensorCauseText } from '../core/sensor';
+import { pumpAlerts } from '../core/pump';
 
 @Component({
   selector: 'app-dashboard',
@@ -31,6 +32,9 @@ import { sensorCauseText } from '../core/sensor';
       }
       @if (c.waterchange?.active) {
         <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">{{ tr('dashboard.wasserwechsel_modus_ist_aktiv', {p0: (longWc(c.waterchange?.since ?? null) ? tr('dashboard.seit_ueber_2_stunden') : '.')}) }} <a routerLink="/wasser/wechsel">{{ tr('dashboard.zum_wasserwechsel') }}</a></p>
+      }
+      @for (a of pumpAlerts(c.pump); track a) {
+        <p class="alert alarm pump" role="alert">{{ a }} <a routerLink="/steuerung">{{ tr('dashboard.zur_steuerung') }}</a></p>
       }
     }
     @for (a of reminders.data()?.alerts ?? []; track a.text) {
@@ -235,6 +239,7 @@ export class Dashboard implements OnInit {
   }
 
   sensorCause = sensorCauseText;
+  pumpAlerts = pumpAlerts;
 
   hm(ms: number) { return dtf({ hour: '2-digit', minute: '2-digit' }).format(ms); }
 

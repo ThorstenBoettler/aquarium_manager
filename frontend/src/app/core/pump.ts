@@ -83,6 +83,18 @@ export function pumpNotes(p: PumpInfo): PumpNote[] {
   return out;
 }
 
+/**
+ * Rote Meldungen zur SmartDrift für die Übersicht (2.30.2): Instanz fehlt, Pumpe nicht verbunden, Fehler der Pumpe.
+ * Wie in der Steuerung sofort und ohne Verzögerung; ist ioBroker weg (known false), meldet das die Übersicht schon.
+ */
+export function pumpAlerts(p: PumpInfo | null | undefined): string[] {
+  const d = p?.device;
+  if (!p || !d || !d.known) return [];
+  if (!d.found) return [tl('pump.d_not_found', { name: p.name, inst: d.instance })];
+  if (!d.connected) return [tl('pump.d_offline', { name: p.name, inst: d.instance })];
+  return d.faults.length ? [tl('pump.d_faults', { name: p.name, list: d.faults.join(', ') })] : [];
+}
+
 /** Ergebnis von „Adapter prüfen“ in den Einstellungen; beginnt mit ✓ bzw. ✗. */
 export function smartDriftTestText(r: SmartDriftTest): string {
   if (!r.ok) return `✗ ${r.error ?? ''}`;

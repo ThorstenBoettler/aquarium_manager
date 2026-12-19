@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lang } from './i18n';
 import type { PumpInfo, SmartDriftInfo } from './api';
-import { PUMP_MODES, modeName, programRunning, pumpNotes, pumpPresets, pumpRuns, remainingClock, rinseBack, rinseInfo, rinsing, smartDriftTestText } from './pump';
+import { PUMP_MODES, modeName, programRunning, pumpAlerts, pumpNotes, pumpPresets, pumpRuns, remainingClock, rinseBack, rinseInfo, rinsing, smartDriftTestText } from './pump';
 
 const device = (d: Partial<SmartDriftInfo> = {}): SmartDriftInfo => ({
   instance: 'aquamedic-smartdrift.0', known: true, found: true, connected: true, power: true,
@@ -37,6 +37,19 @@ describe('Strömungspumpe (SmartDrift)', () => {
     expect(notes.map((n) => !!n.alarm)).toEqual([true, false, false, false]);
     expect(notes[0].text).toBe('Pumpe meldet: Trockenlauf, Rotor blockiert');
     expect(notes[3].text).toContain('Programm „Füttern“');
+  });
+
+  it('Meldungen auf der Übersicht (2.30.2)', () => {
+    expect(pumpAlerts(null)).toEqual([]);
+    expect(pumpAlerts(pump(null))).toEqual([]);                                  // 0–10 V: kein Adapter
+    expect(pumpAlerts(pump({}))).toEqual([]);                                    // verbunden, keine Fehler
+    expect(pumpAlerts(pump({ known: false, connected: false }))).toEqual([]);    // ioBroker weg: eigener Hinweis
+    expect(pumpAlerts(pump({ timer: true, feed: true, program: 'Füttern' }))).toEqual([]); // nur Rotes
+    expect(pumpAlerts(pump({ connected: false, faults: ['Trockenlauf'] })))
+      .toEqual(['Drift nicht verbunden (SmartDrift-Adapter aquamedic-smartdrift.0). Die Leistung lässt sich gerade weder lesen noch setzen.']);
+    expect(pumpAlerts(pump({ found: false, connected: false })))
+      .toEqual(['Drift: Die Adapter-Instanz aquamedic-smartdrift.0 wurde in ioBroker nicht gefunden. Die Pumpe lässt sich nicht steuern.']);
+    expect(pumpAlerts(pump({ faults: ['Trockenlauf', 'Rotor blockiert'] }))).toEqual(['Drift meldet: Trockenlauf, Rotor blockiert']);
   });
 
   it('Ergebnis von „Adapter prüfen“', () => {
