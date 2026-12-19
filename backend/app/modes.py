@@ -223,9 +223,8 @@ async def _release_pending() -> bool:
                 del _state["releasing"][t]  # war vorher schon aus
                 continue
         elif t == "pump":
-            if sched.pump_status is not None:
-                sched.pump_override = False
-                sched.pump_status["override"] = False
+            if sched.pump_planned():  # App-Pumpenplan bzw. Zeitplan der SmartDrift stellt die Pumpe wieder her
+                sched.release_pump()
                 del _state["releasing"][t]
                 plan = True
                 continue

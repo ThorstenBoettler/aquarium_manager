@@ -180,6 +180,9 @@ def device_issues() -> list[str]:
             out.append(_("{name}: Drehzahl unbekannt", name=cfg.pump.name))
         elif ps and not ps.get("override") and not ctl.feed_active and not ctl.wc_active and abs(ctl.pump_speed - ps["desired"]) > 2:
             out.append(_("{name} weicht vom Pumpenplan ab", name=cfg.pump.name))
+        elif sched.device_mode() and ctl.pump_device and not ctl.pump_device.timer and not sched.dev_override \
+                and not sched.pump_hold():
+            out.append(_("{name}: Zeitplan der Pumpe ist aus", name=cfg.pump.name))
     return out
 
 

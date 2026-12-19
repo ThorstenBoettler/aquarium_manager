@@ -12,8 +12,9 @@ import { RouterLink } from '@angular/router';
 
 import { Session } from '../core/session';
 import { modeText } from '../core/modes';
-import { FREQ_MIN, FREQ_PRESETS, PUMP_MODES, endsAtText, programRunning, pumpNotes, pumpPresets, remainingClock, rinseBack, rinseInfo, rinsing } from '../core/pump';
-import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
+import { FREQ_MIN, FREQ_PRESETS, PUMP_MODES, deviceScheduleOff, endsAtText, programRunning, pumpNotes, pumpPresets, remainingClock, rinseBack, rinseInfo, rinsing } from '../core/pump';
+import { entryText } from '../core/device-schedule';
+import type { Controls, DeviceScheduleBrief, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
 @Component({
   selector: 'app-control',
   imports: [DeviceList, RouterLink, VacationCard, HeatingCard, ScenesCard, ViewOnly],
@@ -42,7 +43,7 @@ import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
         @if (c.pump; as p) {
           <section class="card pump" [class.rinsing]="rinsing(p.device)">
             <h2>{{ p.name }}</h2>
-            @for (n of pumpNotes(p); track n.text) { <p class="note" [class.alarm]="n.alarm" [attr.role]="n.alarm ? 'alert' : null">{{ n.text }}</p> }
+            @for (n of pumpNotes(p, c.pump_device_schedule); track n.text) { <p class="note" [class.alarm]="n.alarm" [attr.role]="n.alarm ? 'alert' : null">{{ n.text }}</p> }
             @if (p.device; as d) {
               <p class="lbl">{{ tr('pump.mode') }}</p>
               <div class="seg" role="group" [attr.aria-label]="tr('pump.mode')">
@@ -102,6 +103,22 @@ import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
               </div>
             }
             @if (p.hold) { <p class="muted small plan">{{ tr(p.hold === 'waterchange' ? 'modes.pump_hold_waterchange' : 'modes.pump_hold_feeding') }}</p> }
+            @if (c.pump_device_schedule; as ds) {
+              @if (!rinsing(p.device)) {
+                @if (ds.override) {
+                  <div class="dev-override">
+                    <p class="note">{{ tr('pdev.override_until', { t: timeOf(ds.override_until) }) }}</p>
+                    @if (session.canEdit()) { <button class="btn ghost resume" type="button" [disabled]="store.busy().has('pump')" (click)="store.resumeSchedule()">{{ tr('pdev.resume') }}</button> }
+                  </div>
+                } @else if (deviceOff(ds) === 'off') {
+                  <div class="dev-override">
+                    <p class="note alarm" role="alert">{{ tr('pdev.timer_off') }}</p>
+                    @if (session.canEdit()) { <button class="btn ghost resume" type="button" [disabled]="store.busy().has('pump')" (click)="store.resumeSchedule()">{{ tr('pdev.switch_on') }}</button> }
+                  </div>
+                }
+                <p class="muted small plan">{{ deviceLine(ds) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
+              }
+            }
             @if (c.pump_schedule; as ps) {
               @if (!rinsing(p.device)) {
                 <p class="muted small plan">{{ tr('control.pumpenplan', {p0: (ps.next_change ? ': ' + ps.next_percent + ' % ' + planWhen(ps.next_change) : tr('control.aktiv')), p1: (ps.override ? tr('control.manuell_uebersteuert') : '')}) }} <a routerLink="/zeitplaene">{{ tr('control.zeitplaene') }}</a></p>
@@ -175,6 +192,10 @@ import type { Controls, PumpInfo, PumpMode, SmartDriftInfo } from '../core/api';
     .rhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .rhead h3 { font-size: 1.05rem; }
     .rinse .small { margin-top: 6px; }
+    .dev-override { display: grid; gap: 8px; margin-top: 10px; }
+    .dev-override .note { margin: 0; border-color: color-mix(in srgb, var(--water) 55%, transparent); }
+    .dev-override .note.alarm { border-color: var(--alarm); }
+    .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
   `,
 })
 export class Control implements OnInit {
@@ -244,6 +265,21 @@ export class Control implements OnInit {
     this.fdrag.set(v);
     this.store.setWave({ frequency: v });
     setTimeout(() => this.fdrag.set(null), 1500);
+  }
+
+  /** Zeile zum Zeitplan der SmartDrift (Betrieb „Pumpe“): was jetzt gilt und was als Nächstes kommt */
+  deviceLine(ds: DeviceScheduleBrief) {
+    const now = ds.timer && ds.now ? tl('pdev.line_now', { e: entryText(ds.now) }) : '';
+    const next = ds.next ? tl('pdev.line_next', { t: this.timeOf(ds.next.at), e: entryText(ds.next) }) : '';
+    return tl('pdev.line', { parts: [now, next].filter(Boolean).join(' · ') || tl('control.aktiv') });
+  }
+
+  readonly deviceOff = deviceScheduleOff;
+
+  timeOf(ms: number | null | undefined) {
+    if (!ms) return '–';
+    const t = new Date(ms), tm = t.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    return t.toDateString() === new Date().toDateString() ? tm : tl('pdev.tomorrow', { t: tm });
   }
 
   planWhen(ms: number) {

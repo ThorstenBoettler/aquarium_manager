@@ -33,7 +33,7 @@ import { pumpAlerts } from '../core/pump';
       @if (c.waterchange?.active) {
         <p class="alert" [class.alarm]="longWc(c.waterchange?.since ?? null)" role="status">{{ tr('dashboard.wasserwechsel_modus_ist_aktiv', {p0: (longWc(c.waterchange?.since ?? null) ? tr('dashboard.seit_ueber_2_stunden') : '.')}) }} <a routerLink="/wasser/wechsel">{{ tr('dashboard.zum_wasserwechsel') }}</a></p>
       }
-      @for (a of pumpAlerts(c.pump); track a) {
+      @for (a of pumpAlerts(c.pump, c.pump_device_schedule); track a) {
         <p class="alert alarm pump" role="alert">{{ a }} <a routerLink="/steuerung">{{ tr('dashboard.zur_steuerung') }}</a></p>
       }
     }

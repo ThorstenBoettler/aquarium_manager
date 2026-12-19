@@ -71,7 +71,8 @@ class IoBroker:
         """ack=False: Befehl (ein Adapter/Skript führt ihn aus), ack=True: bestätigter Status."""
         r = await self.client.patch(_path(state_id), json={"val": value, "ack": ack})
         if r.status_code in (404, 405):  # Fallback für ältere Adapter-Versionen
-            params = {"value": str(value).lower()}
+            # Wahrheitswerte klein (true/false); Texte wie JSON (schedule.slots der SmartDrift) unverändert
+            params = {"value": str(value).lower() if isinstance(value, bool) else str(value)}
             if ack:
                 params["ack"] = "true"
             r = await self.client.get(_path(state_id), params=params)
@@ -102,9 +103,12 @@ class DemoIoBroker:
             for sid, val in {"info.connection": True, "control.power": True, "control.flow": 60, "control.mode": 0,
                              "control.frequency": 40, "control.timer": False, "control.feed": False,
                              "schedule.mode": 0, "schedule.flow": 50, "schedule.frequency": 30, "faults.list": "",
-                             "programs.active": "", "programs.endsAt": 0, "programs.rinse": False}.items():
+                             "programs.active": "", "programs.endsAt": 0, "programs.rinse": False,
+                             "schedule.slots": json.dumps(self.SCHEDULE)}.items():
                 self.values[f"{self.sd}.{sid}"] = val
                 self.changed[f"{self.sd}.{sid}"] = now - 3600
+            self._sd_entry: tuple | None = None
+            self._schedule_tick()
         else:
             self.values[self.pump_id] = 60
             self.changed[self.pump_id] = now - 3600
@@ -135,6 +139,8 @@ class DemoIoBroker:
         out: dict[str, State | None] = {}
         if self.sd and self.sd_saved is not None and time.time() * 1000 >= (self.values.get(f"{self.sd}.programs.endsAt") or 0):
             self._program_end()  # Spülzeit vorbei: der Adapter stellt die Werte von vorher wieder her
+        if self.sd:
+            self._schedule_tick()
         feed_script, wc_script = self._script("feeding"), self._script("waterchange")
         for i in ids:
             if feed_script and i in (self.feed.active_id, self.feed.trigger_id):
@@ -198,6 +204,41 @@ class DemoIoBroker:
         self.changed[state_id] = time.time()
 
     RINSE = {"rinseFlow": 75, "rinseMinutes": 15}  # Einstellungen des Spülprogramms der simulierten Instanz
+    # Zeitplan der simulierten Pumpe (wie aus der Aqua-Medic-App bzw. dem Tab „Zeitplan“ des Adapters)
+    SCHEDULE = [
+        {"start": "00:00", "end": "07:00", "mode": "constant", "flow": 30, "frequency": 100, "waveForm": "pulse"},
+        {"start": "07:00", "end": "12:00", "mode": "sine", "flow": 60, "frequency": 40, "waveForm": "pulse"},
+        {"start": "12:00", "end": "12:10", "mode": "feed", "feedTime": 10},
+        {"start": "12:10", "end": "13:00", "mode": "sine", "flow": 60, "frequency": 40, "waveForm": "pulse"},
+        {"start": "13:00", "end": "20:00", "mode": "random", "flow": 70, "frequency": 50, "waveForm": "pulse"},
+        {"start": "20:00", "end": "22:00", "mode": "sine", "flow": 45, "frequency": 20, "waveForm": "pulse"},
+        {"start": "22:00", "end": "23:59", "mode": "constant", "flow": 30, "frequency": 100, "waveForm": "pulse"},
+    ]
+    AUTO = {"off": 0, "classic": 1, "sine": 2, "random": 3, "constant": 4, "feed": 5}  # schedule.mode der Pumpe
+
+    def pump_clock(self):  # noqa: ANN201
+        """Uhr der simulierten Pumpe: Ortszeit (Tests setzen sie fest)."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo(get_config().app.timezone))
+
+    def _schedule_tick(self, force: bool = False) -> None:
+        """Wie die Pumpe: meldet schedule.* neu, sobald ein anderer Eintrag beginnt (bzw. der Plan geschrieben wurde)."""
+        from . import smartdrift_plan
+
+        entries = smartdrift_plan.parse_slots(self.values.get(f"{self.sd}.schedule.slots")) or []
+        lt = self.pump_clock()
+        cur = smartdrift_plan.entry_at(entries, lt.hour * 60 + lt.minute)
+        k = (cur.start, cur.mode, cur.flow, cur.frequency)
+        if k == self._sd_entry and not force:
+            return
+        self._sd_entry = k
+        mode = self.AUTO.get(cur.mode, 0)
+        self._put("schedule.mode", mode)
+        self._put("schedule.flow", 0 if cur.stops else cur.flow)
+        self._put("schedule.frequency", cur.frequency or 0)
+        self._put("schedule.feedTime", cur.minutes if cur.mode == "feed" else 0)
     SAVED = ("control.power", "control.mode", "control.flow", "control.frequency", "control.timer")
 
     def _smartdrift(self, sid: str, value: Any) -> None:
@@ -211,6 +252,19 @@ class DemoIoBroker:
                 self._program_start()
             elif not value and self.sd_saved is not None:
                 self._program_end()
+            return
+        if sid == "schedule.slots":
+            from . import smartdrift_plan
+
+            try:  # wie der Adapter: prüfen, bei Fehlern bleibt der alte Plan
+                data = json.loads(value) if isinstance(value, str) else value
+                entries = [] if data == [] else smartdrift_plan.parse_slots(data)
+            except (ValueError, TypeError):
+                return
+            if entries is None or len(entries) > smartdrift_plan.SLOTS:
+                return
+            self._put("schedule.slots", json.dumps([{"slot": i, **e} for i, e in enumerate(smartdrift_plan.to_slots(entries))]))
+            self._schedule_tick(force=True)
             return
         if sid == "control.flow":
             value = max(SMARTDRIFT_MIN_FLOW, int(value))

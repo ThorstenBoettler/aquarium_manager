@@ -2,7 +2,8 @@
 schalten, das Handy-Menü „Mehr“ funktioniert, der Bestand zeigt Wert und Steckbrief, Wasserwechsel und Alarme stehen
 im Temperaturverlauf, die Einstellungen öffnen eingeklappt (Pumpe lässt sich auf den SmartDrift-Adapter umstellen), ein
 simulierter Sensorausfall erscheint in der Übersicht, Gäste sehen den Hinweis „Nicht angemeldet“. Mit E2E_SMARTDRIFT (zweite Demo mit SmartDrift-Pumpe): Modus,
-Frequenz und Spülen in der Steuerung, Meldung „nicht verbunden“ auf der Übersicht.
+Frequenz und Spülen in der Steuerung, Meldung „nicht verbunden“ auf der Übersicht, Zeitplan der Pumpe (umschalten,
+schreiben, übersteuern, „Zurück zum Zeitplan“).
 Aufruf: python scripts/e2e.py http://127.0.0.1:8765"""
 from __future__ import annotations
 
@@ -281,8 +282,44 @@ def smartdrift_control(browser, base: str, errors: list[str]) -> None:  # noqa: 
         print("  Steuerung SmartDrift: Modus Sine, Frequenz 25 %, Spülen gestartet und beendet, im Protokoll")
     except Exception as e:  # noqa: BLE001
         errors.append(f"Steuerung SmartDrift: {e}")
+    try:
+        smartdrift_device_schedule(page, base, errors)
     finally:
         ctx.close()
+
+
+def smartdrift_device_schedule(page: Page, base: str, errors: list[str]) -> None:
+    """Zeitplan der Pumpe (2.31.0, zweite Demo): auf „Pumpe“ umschalten, Plan im Editor ändern und in die Pumpe
+    schreiben, in der Steuerung von Hand übersteuern und mit „Zurück zum Zeitplan“ zurück, Eintrag im Protokoll,
+    am Ende wieder auf „App“."""
+    try:
+        page.goto(base + "/zeitplaene")
+        dev = page.locator("app-pump-device-schedule")
+        page.locator(".seg button", has_text="Pumpe").first.click()
+        page.locator('.seg button.on[aria-pressed="true"]', has_text="Pumpe").wait_for(timeout=10_000)
+        dev.locator("ul.steps").wait_for(timeout=10_000)
+        if "In der Pumpe: 7 von 48" not in dev.inner_text():
+            errors.append("Zeitplan der Pumpe: Anzahl der Einträge fehlt")
+        dev.locator("button", has_text="Bearbeiten").click()
+        dev.locator(".stp").first.locator('input[type="number"]').first.fill("65")  # Strömung des ersten Schritts
+        dev.locator("p.ok", has_text="Wird zu 7 Einträgen").wait_for(timeout=10_000)
+        dev.locator("button", has_text="In die Pumpe schreiben").click()
+        dev.locator("ul.steps li", has_text="65 % · Frequenz 40 %").wait_for(timeout=15_000)
+        page.goto(base + "/steuerung")
+        card = page.locator("section.card.pump")
+        card.locator("text=Zeitplan der Pumpe:").wait_for(timeout=10_000)
+        card.locator(".presets button", has_text="50 %").first.click()
+        card.locator("text=Manuell übersteuert bis").wait_for(timeout=10_000)
+        card.locator("button", has_text="Zurück zum Zeitplan").click()
+        card.locator("text=Manuell übersteuert bis").wait_for(state="detached", timeout=10_000)
+        page.goto(base + "/protokoll")
+        page.locator("text=Zeitplan der Pumpe").first.wait_for(timeout=10_000)
+        page.goto(base + "/zeitplaene")
+        page.locator(".seg button", has_text="App").first.click()
+        page.locator('.seg button.on[aria-pressed="true"]', has_text="App").wait_for(timeout=10_000)
+        print("  Zeitplan der Pumpe: umgeschaltet, geschrieben, übersteuert und zurück, im Protokoll")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Zeitplan der Pumpe: {e}")
 
 
 def whatsapp_settings(page: Page, errors: list[str]) -> None:
@@ -388,7 +425,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen, Meldung auf der Übersicht), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen, Meldung auf der Übersicht, eigener Zeitplan), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
     return 0
 
 
