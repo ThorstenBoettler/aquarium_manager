@@ -360,9 +360,8 @@ async def _finish(scene_id: int, user: str | None) -> dict:
         if t.startswith("dev:") and t[4:] in sched.last_desired:
             sched.override.discard(t[4:])  # der Zeitplan stellt den Sollzustand gleich wieder her
             continue
-        if t == "pump" and sched.pump_status is not None:
-            sched.pump_override = False
-            sched.pump_status["override"] = False
+        if t == "pump" and sched.pump_planned():  # Pumpenplan bzw. Zeitplan der SmartDrift übernimmt wieder
+            sched.release_pump()
             continue
         if t.startswith("dev:"):
             back.append({"type": "device", "key": t[4:], "on": bool(prev)})

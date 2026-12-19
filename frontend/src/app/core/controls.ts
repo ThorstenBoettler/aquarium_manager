@@ -28,6 +28,8 @@ export class ControlStore {
   setSpeed(percent: number) { this.run('pump', this.api.setPump(percent)); }
   setWave(b: { mode?: number; frequency?: number }) { this.run('pump', this.api.setPumpWave(b)); }
   rinse(start: boolean) { this.run('rinse', this.api.pumpRinse(start)); }
+  /** Zeitplan der SmartDrift sofort wieder einschalten (Übersteuerung beenden) */
+  resumeSchedule() { this.run('pump', this.api.resumeDeviceSchedule()); }
   feed(start: boolean) { this.run('feeding', this.api.feeding(start)); }
   resumeHeating() { this.run('heating', this.api.heatingResume()); }
   waterchange(start: boolean) { this.run('waterchange', this.api.waterchangeMode(start)); }

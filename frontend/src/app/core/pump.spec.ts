@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lang } from './i18n';
-import type { PumpInfo, SmartDriftInfo } from './api';
-import { PUMP_MODES, modeName, programRunning, pumpAlerts, pumpNotes, pumpPresets, pumpRuns, remainingClock, rinseBack, rinseInfo, rinsing, smartDriftTestText } from './pump';
+import type { DeviceScheduleBrief, PumpInfo, SmartDriftInfo } from './api';
+import { PUMP_MODES, deviceScheduleOff, modeName, programRunning, pumpAlerts, pumpNotes, pumpPresets, pumpRuns, remainingClock, rinseBack, rinseInfo, rinsing, smartDriftTestText } from './pump';
 
 const device = (d: Partial<SmartDriftInfo> = {}): SmartDriftInfo => ({
   instance: 'aquamedic-smartdrift.0', known: true, found: true, connected: true, power: true,
@@ -80,5 +80,26 @@ describe('Strömungspumpe (SmartDrift)', () => {
     expect(remainingClock(0, 5_000)).toBe('0:00');
     expect(smartDriftTestText({ ok: true, speed: 60, power: true, mode: 'sine', frequency: 40, rinse: { flow: 75, minutes: 15 } }))
       .toBe('✓ Verbunden: läuft mit 60 %, Modus Sine, Frequenz 40 %, Spülen 75 % für 15 Min.');
+  });
+
+  it('Zeitplan der Pumpe gewählt (2.31.0)', () => {
+    const brief = (d: Partial<DeviceScheduleBrief> = {}): DeviceScheduleBrief => ({
+      timer: true, connected: true, override: false, override_until: null, empty: false, hold: null, ...d,
+    });
+    // Hinweis „eigener Zeitplan aktiv“ entfällt, die Zeile steht dann unten in der Karte
+    expect(pumpNotes(pump({ timer: true }))).toHaveLength(1);
+    expect(pumpNotes(pump({ timer: true }), brief())).toEqual([]);
+    expect(deviceScheduleOff(null)).toBeNull();
+    expect(deviceScheduleOff(brief())).toBeNull();
+    expect(deviceScheduleOff(brief({ connected: false, timer: false }))).toBeNull();   // nicht verbunden: eigene Meldung
+    expect(deviceScheduleOff(brief({ timer: false }))).toBe('off');
+    expect(deviceScheduleOff(brief({ timer: false, override: true, override_until: 1 }))).toBeNull();
+    expect(deviceScheduleOff(brief({ timer: false, hold: 'mode' }))).toBeNull();
+    expect(deviceScheduleOff(brief({ empty: true }))).toBe('empty');
+    expect(pumpAlerts(pump({}), brief({ timer: false })))
+      .toEqual(['Drift: Der Zeitplan der Pumpe ist aus, obwohl er gewählt ist.']);
+    expect(pumpAlerts(pump({}), brief({ empty: true })))
+      .toEqual(['Drift: Im Zeitplan der Pumpe steht nichts, die Pumpe steht.']);
+    expect(pumpAlerts(pump({}), brief())).toEqual([]);
   });
 });

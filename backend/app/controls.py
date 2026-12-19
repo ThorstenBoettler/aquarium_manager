@@ -20,6 +20,7 @@ log = logging.getLogger("aquarium.controls")
 FEEDING = "feeding"
 WATERCHANGE = "waterchange"
 RINSE = "rinse"  # Spülprogramm der SmartDrift (Schaltprotokoll wie Fütterung)
+TIMER = "pump_timer"  # eigener Zeitplan der SmartDrift an/aus (Schaltprotokoll, ab 2.31.0)
 RINSE_READ_S = 600  # Einstellungen des Spülprogramms (Instanz-Objekt) so oft neu lesen
 PROGRAM_END_WAIT_S = 15  # so lange auf das Zurückstellen nach einem beendeten Programm warten
 
@@ -138,6 +139,11 @@ class Controls:
                 if self.pump_device.found:
                     known[RINSE] = self.pump_device.program == smartdrift.RINSE
                     self._note_rinse(known[RINSE])
+                if self.pump_device.found and self.pump_device.connected:
+                    known[TIMER] = self.pump_device.timer
+                    if TIMER not in self._actions and time.time() - self._program_seen < ACTION_WINDOW_S:
+                        # Programm des Adapters schaltet den Zeitplan aus und danach wieder ein
+                        self._actions[TIMER] = (time.time(), "programm", known[TIMER], None, None)
                 await self._read_rinse_settings()
             elif (st := get("pump")) is not None:
                 try:
@@ -218,8 +224,8 @@ class Controls:
 
             for key, on in known.items():
                 self._prev[key] = on
-                if key == RINSE and last.get(key) is None and not on:
-                    continue  # noch nie gespült (z. B. erster Start nach dem Update): kein „Spülen aus“ ins Protokoll
+                if key in (RINSE, TIMER) and last.get(key) is None and not on:
+                    continue  # noch nie gespült bzw. Zeitplan nie an (z. B. erster Start nach dem Update): nichts protokollieren
                 # Geräte mit ioBroker-Log trägt der Abgleich (statelog.backfill) mit dem echten Zeitpunkt nach
                 if last.get(key) != on and not has_state(key):
                     await self._log(key, on, "unbekannt")
@@ -340,6 +346,8 @@ class Controls:
             st = self._smartdrift()
             self._check_program()
             self._pump_action = (time.time(), source, value)
+            if st.timer:  # der eigene Zeitplan der Pumpe geht aus: im Protokoll mit derselben Quelle
+                self._actions[TIMER] = (time.time(), source, False, None, None)
             for sid, val in smartdrift.commands(st, value):
                 await self.io.set(f"{pump.smartdrift_instance}.{sid}", val)
             smartdrift.assume(st, value)
@@ -363,11 +371,79 @@ class Controls:
         flow = next((v for sid, v in cmds if sid == "control.flow"), None)
         if flow is not None:  # Zeitplan der Pumpe aus: deren Leistung bleibt, das ist kein Eingriff von außen
             self._pump_action = (time.time(), "app", flow)
+        timer_off = any(sid == "control.timer" for sid, _v in cmds)
+        if timer_off:
+            self._actions[TIMER] = (time.time(), "app", False, None, None)
         for sid, val in cmds:
             await self.io.set(f"{pump.smartdrift_instance}.{sid}", val)
         smartdrift.assume_wave(st, mode, freq)
         self.pump_speed = st.speed
         self._pump_prev = self.pump_speed
+        if timer_off and self.on_pump_change:  # übersteuert den Zeitplan der Pumpe (Betrieb „Pumpe“)
+            self.on_pump_change(self.pump_speed or 0, "wave")
+
+    async def resume_schedule(self, source: str = "zeitplan", user: str | None = None) -> bool:
+        """SmartDrift: eigenen Zeitplan der Pumpe wieder einschalten (Betrieb „Pumpe“). False, wenn er schon lief."""
+        pump = self.cfg.pump
+        assert pump and pump.interface == "smartdrift"
+        st = self._smartdrift()
+        self._check_program()
+        cmds = smartdrift.resume_commands(st)
+        if not cmds:
+            return False
+        if not st.timer:
+            self._actions[TIMER] = (time.time(), source, True, user, None)
+        for sid, val in cmds:
+            await self.io.set(f"{pump.smartdrift_instance}.{sid}", val)
+        smartdrift.assume_resume(st)
+        self.pump_speed = st.speed
+        self._pump_prev = self.pump_speed
+        await asyncio.sleep(0.5)
+        await self.refresh()  # Schaltprotokoll gleich nachziehen
+        return True
+
+    async def release_schedule(self, user: str | None = None) -> None:
+        """SmartDrift: eigenen Zeitplan der Pumpe ausschalten, die Werte von eben bleiben (Wechsel zum Betrieb „App“)."""
+        pump = self.cfg.pump
+        assert pump and pump.interface == "smartdrift"
+        st = self._smartdrift()
+        self._check_program()
+        cmds = smartdrift.release_commands(st, pump.floor or 0)
+        if not cmds:
+            return
+        self._actions[TIMER] = (time.time(), "app", False, user, None)
+        flow = next((v for sid, v in cmds if sid == "control.flow"), None)
+        if flow is not None:
+            self._pump_action = (time.time(), "app", flow)
+        for sid, val in cmds:
+            await self.io.set(f"{pump.smartdrift_instance}.{sid}", val)
+        smartdrift.assume_release(st, cmds)
+        self.pump_speed = st.speed
+        self._pump_prev = self.pump_speed
+        await asyncio.sleep(0.5)
+        await self.refresh()
+
+    async def write_slots(self, slots: list[dict], timeout: float = 10.0) -> list | None:
+        """SmartDrift: Zeitplan in die Pumpe schreiben und warten, bis der Adapter ihn bestätigt. Gibt die Einträge
+        zurück, wie die Pumpe sie meldet (None = nicht bestätigt)."""
+        import json
+
+        from . import smartdrift_plan
+
+        pump = self.cfg.pump
+        assert pump and pump.interface == "smartdrift"
+        self._smartdrift()
+        want = smartdrift_plan.key(smartdrift_plan.parse_slots(slots))
+        await self.io.set(f"{pump.smartdrift_instance}.schedule.slots", json.dumps(slots))
+        deadline = time.time() + timeout
+        while True:
+            await asyncio.sleep(0.5)
+            await self.refresh()
+            st = self.pump_device
+            if st is not None and smartdrift_plan.key(st.slots) == want:
+                return st.slots
+            if time.time() > deadline:
+                return None
 
     async def rinse(self, start: bool, user: str | None = None, source: str = "app") -> bool:
         """Spülprogramm des SmartDrift-Adapters starten bzw. vorzeitig beenden. False, wenn nichts zu tun war."""
@@ -480,6 +556,7 @@ class Controls:
                      "device": self._pump_view()}
             if cfg.pump else None,
             "pump_schedule": self._pump_sched(),
+            "pump_device_schedule": self._device_sched(),
             "feeding": {"active": self.feed_active, "remaining_s": self.feed_remaining} if cfg.feeding else None,
             "waterchange": {"active": self.wc_active, "since": self.wc_changed} if cfg.waterchange else None,
             "failsafe": self._failsafe(),
@@ -505,6 +582,13 @@ class Controls:
 
         st = get_scheduler().pump_status
         return {"override": st["override"], "next_change": st["next_change"], "next_percent": st["next_percent"]} if st else None
+
+    @staticmethod
+    def _device_sched() -> dict | None:
+        """Zeitplan der SmartDrift im Betrieb „Pumpe“ (kurz, für Steuerung und Übersicht)."""
+        from .schedules import get_scheduler
+
+        return get_scheduler().device_brief()
 
     @staticmethod
     def _scenes() -> list[dict]:
@@ -533,6 +617,7 @@ class Controls:
             n[WATERCHANGE] = _("Wasserwechsel")
         if self.cfg.pump and self.cfg.pump.interface == "smartdrift":
             n[RINSE] = _("Spülen")
+            n[TIMER] = _("Zeitplan der Pumpe")
         return n
 
     async def events(self, start: datetime, stop: datetime, device: str | None, limit: int) -> list[dict]:

@@ -2,6 +2,39 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.31.0]
+
+### Strömungspumpe: Zeitplan wahlweise von der App oder von der SmartDrift
+- **Umschalter „Zeitplan von: App | Pumpe“** auf der Seite Zeitpläne (nur bei Ansteuerung über den SmartDrift-Adapter).
+  **App** ist wie bisher: der Pumpenplan der App regelt nur die Strömung, mit Wochentagen. **Pumpe** heißt: die
+  SmartDrift fährt ihren eigenen Zeitplan mit Modus, Strömung und Frequenz, auch wenn App oder ioBroker nicht laufen.
+  Die App-Pumpenpläne ruhen dann (sie bleiben gespeichert). Standard bleibt „App“, die Wahl gilt sofort ohne Neustart.
+- **Zeitplan der Pumpe ansehen:** Tageskurve in den Farben der Modi, „Jetzt …“ und der nächste Wechsel, darunter die
+  Schritte („ab 07:00 Sine 60 %, Frequenz 40 %“). Unter „In der Pumpe: 7 von 48 Einträgen“ stehen die Einträge so, wie
+  sie in der Pumpe gespeichert sind. Steht die Pumpe zu einer Zeit, weil dort kein Eintrag ist, steht das rot darunter;
+  umschalten geht dann nur nach Rückfrage.
+- **Zeitplan der Pumpe bearbeiten:** ein Plan für alle Tage aus Schritten „ab Uhrzeit gilt …“ (Classic, Sine, Random,
+  Constant, Futterpause mit Dauer, Aus), auch über Mitternacht. Die App macht daraus lückenlose Einträge, prüft sie
+  schon beim Tippen („Wird zu 7 Einträgen in der Pumpe (von 48), ohne Lücken“) und schreibt sie mit **In die Pumpe
+  schreiben**. Das ersetzt den Plan in der Pumpe, auch einen aus der Aqua-Medic-App. Ist der Plan in der Pumpe leer,
+  schlägt die App den heute aktiven App-Pumpenplan mit Modus und Frequenz aus der Steuerung vor. Die App merkt sich den
+  zuletzt geschriebenen Plan und kann ihn zurückschreiben, falls die Pumpe ihn verliert. Vorbereiten geht auch im
+  Betrieb „App“ (aufklappbar „Zeitplan in der Pumpe“).
+- **Von Hand übersteuern und „Zurück zum Zeitplan“:** Strömung, Modus oder Frequenz in der Steuerung verstellen schaltet
+  den Zeitplan der Pumpe bis zu dessen nächstem Eintrag aus, dann schaltet die App ihn von selbst wieder ein. Der Knopf
+  **Zurück zum Zeitplan** in der Pumpenkarte tut das sofort. Fütterung, Wasserwechsel und Szenen mit Dauer schalten
+  ihn nach ihrem Ende wieder ein, eine Szene ohne Dauer wirkt wie von Hand. Ist der Zeitplan der Pumpe aus, obwohl er
+  gewählt ist (z. B. in der Aqua-Medic-App ausgeschaltet), schaltet die App ihn nach spätestens 30 Sekunden wieder ein;
+  ist in den Einstellungen das Übersteuern durch Schalten von außen an, erst ab dem nächsten Eintrag. Ist er leer,
+  meldet das die Übersicht.
+- **Schaltprotokoll:** neuer Eintrag „Zeitplan der Pumpe“ (an/aus) mit Quelle App, Zeitplan, Extern, Fütterung,
+  Wasserwechsel, Szene oder **Programm** (Spülprogramm des Adapters). Der Urlaubsbericht nennt einen ausgeschalteten
+  Zeitplan der Pumpe.
+
+### Verbessert
+- **Strömung von Hand bei laufendem Zeitplan der Pumpe:** Modus und Frequenz sprangen dabei auf die zuletzt von Hand
+  eingestellten Werte. Jetzt bleiben sie so, wie sie gerade aus dem Zeitplan kamen; nur die Strömung ändert sich.
+
 ## [2.30.2]
 
 ### Verbessert

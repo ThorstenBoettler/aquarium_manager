@@ -115,6 +115,8 @@ export interface Controls {
   failsafe: { enabled: boolean; tripped: boolean; reason: string | null; temp: number | null; max: number; release: number; since: number | null; device?: string };
   heating?: HeatingInfo | null;
   pump_schedule: { override: boolean; next_change: number | null; next_percent: number | null } | null;
+  /** 2.31.0: Zeitplan der SmartDrift, nur wenn er gewählt ist (Zeitpläne > „Zeitplan von: Pumpe“) */
+  pump_device_schedule?: DeviceScheduleBrief | null;
   scenes?: RunningScene[];
   iobroker_ok: boolean; log_error: string | null; demo: boolean; server_time: number;
 }
@@ -510,6 +512,15 @@ export class ApiService {
   costsOverview(): Observable<CostsOverview> { return this.http.get<CostsOverview>('/api/costs/overview'); }
   costsRange(start: string, end: string): Observable<CostSummary> { return this.http.get<CostSummary>('/api/costs/range', { params: { start, end } }); }
   pumpSchedules(): Observable<PumpSchedules> { return this.http.get<PumpSchedules>('/api/pump/schedules'); }
+  pumpScheduleSource(source: 'app' | 'pump', force = false): Observable<PumpSchedules> {
+    return this.http.put<PumpSchedules>('/api/pump/schedule-source', { source, force });
+  }
+  checkDeviceSchedule(steps: DeviceStep[]): Observable<DeviceScheduleCheck> {
+    return this.http.post<DeviceScheduleCheck>('/api/pump/device-schedule/check', { steps });
+  }
+  writeDeviceSchedule(steps: DeviceStep[]): Observable<PumpSchedules> { return this.http.put<PumpSchedules>('/api/pump/device-schedule', { steps }); }
+  restoreDeviceSchedule(): Observable<PumpSchedules> { return this.http.post<PumpSchedules>('/api/pump/device-schedule/restore', {}); }
+  resumeDeviceSchedule(): Observable<Controls> { return this.http.post<Controls>('/api/pump/device-schedule/resume', {}); }
   createPumpProfile(b: PumpProfileDraft): Observable<PumpProfile> { return this.http.post<PumpProfile>('/api/pump/schedules', b); }
   updatePumpProfile(id: number, b: PumpProfileDraft): Observable<PumpProfile> { return this.http.put<PumpProfile>(`/api/pump/schedules/${id}`, b); }
   deletePumpProfile(id: number): Observable<void> { return this.http.delete<void>(`/api/pump/schedules/${id}`); }
@@ -607,9 +618,41 @@ export interface PumpStatus {
   desired: number; override: boolean; now_min: number; next_change: number | null; next_percent: number | null; curve: [number, number][];
 }
 export interface PumpSchedules {
-  configured: boolean; pump: { name: string; min: number; max: number; speed: number | null; floor?: number | null } | null;
+  configured: boolean;
+  pump: { name: string; min: number; max: number; speed: number | null; floor?: number | null; interface?: 'analog' | 'smartdrift' } | null;
   profiles: PumpProfile[]; status: PumpStatus | null;
+  /** 2.31.0: Zeitplan von der App (nur Strömung) oder von der SmartDrift selbst */
+  source?: 'app' | 'pump';
+  device?: DeviceSchedule | null;
+  /** Kopie des Pumpen-Zeitplans in der App vorhanden (zum Wiederherstellen) */
+  copy?: boolean;
 }
+
+// ---- Zeitplan der SmartDrift (2.31.0) ----
+export type DeviceMode = PumpMode | 'feed' | 'off';
+/** Schritt „ab Uhrzeit gilt …“; gap = aus einer Lücke im Plan der Pumpe (dort steht sie) */
+export interface DeviceStep {
+  time: string; mode: DeviceMode; flow?: number | null; frequency?: number | null; minutes?: number | null;
+  wave_form?: 'pulse' | 'crossflow' | null; gap?: boolean;
+}
+/** Eintrag bzw. Abschnitt, wie er in der Pumpe steht ('gap' = kein Eintrag) */
+export interface DeviceEntry {
+  start: string; end: string; mode: DeviceMode | 'gap'; flow?: number; frequency?: number; wave_form?: string; minutes?: number;
+}
+export interface DeviceSchedule {
+  mode: 'app' | 'pump'; connected: boolean; timer: boolean; readable: boolean; override: boolean; override_until: number | null;
+  now_min: number; count?: number; slots?: DeviceEntry[]; steps?: DeviceStep[]; gaps?: [number, number][]; empty?: boolean;
+  /** [Startminute, Endminute, Modus, Strömung] */
+  curve?: [number, number, DeviceMode | 'gap', number][];
+  now?: DeviceEntry; next?: (DeviceEntry & { at: number }) | null;
+}
+export interface DeviceScheduleBrief {
+  timer: boolean; connected: boolean; override: boolean; override_until: number | null;
+  now?: DeviceEntry; next?: (DeviceEntry & { at: number }) | null; empty?: boolean; gaps?: [number, number][];
+  /** warum die App die Pumpe gerade nicht nach Plan stellt */
+  hold?: 'program' | 'mode' | 'scene' | null;
+}
+export interface DeviceScheduleCheck { count: number; max: number; slots: DeviceEntry[] }
 
 // ---- Urlaub ----
 export interface VacationReport { date: string; tmin: number | null; tmax: number | null; feedings: number | null; issues: string[]; alarms: number }
