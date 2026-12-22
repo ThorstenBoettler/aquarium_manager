@@ -93,6 +93,7 @@ Zeitleiste und Ereignisliste je Gerät mit Quelle (*App*, *Zeitplan*, *Extern*, 
 ### 2.7 Wasserwerte und Wasserwechsel
 - **Parameter** (pH, GH, KH, Ammonium, Nitrit, Nitrat, Leitwert, Phosphat und eigene) mit Einheit, Nachkommastellen, Zielwert, Sollbereich und Erinnerungsintervall.
 - **Messwerte** erfassen, korrigieren, löschen (in der App-Datenbank, Kopie in der InfluxDB, siehe 6.11); Verläufe über 30 Tage bis alle Daten; Ampel (ok/warn/alarm); Mini-Verlauf und Trendpfeil je Parameter, Trendlinie mit Prognose bis zur Grenze (`trend()` in `water.py`).
+- **LabCom-Cloud** als wählbare zweite Quelle: letzter Messwert je zugeordnetem Parameter, Grenzwerte aus LabCom oder eigene (siehe 6.11a).
 - **Wasserwechsel** mit Menge in Litern oder Prozent, Notiz, Kosten; Erinnerungsintervall.
 - **Wasserwechsel in Diagrammen** (ab 2.25.0): Knopf „Wasserwechsel“ neben „Tagebuch“ (`localStorage` `aq.wcMarkers`, Standard an). Eingetragene Wechsel = durchgezogene Linie mit Tropfen (`markLine`-`id` `wc:<id>`, Klick öffnet `/wasser/wechsel?eintrag=<id>` mit hervorgehobenem Eintrag), im Temperaturverlauf zusätzlich die Zeiträume des Wasserwechsel-Modus als Band über die volle Höhe (`markArea`). Daten: `GET /api/water/markers?start&end[&periods=false]` liefert `changes` (aus `water_changes`), `periods` (Gerät `waterchange` im Schaltprotokoll über `events.build_intervals`, höchstens 400 Tage, läuft der Modus noch, endet der letzte Zeitraum jetzt; ohne erreichbares Protokoll leer) und `mode`. Helfer in `core/wc-markers.ts`; die Wasserwerte zeigen nur Linien ab der ersten Messung im Zeitraum. Die Übersicht zeigt keine Wasserwechsel.
 - **Salzrechner** für KH und GH nach dem Wasserwechsel, mit einem oder zwei Salzen (siehe 6.11).
@@ -195,7 +196,7 @@ Reine Rechenlogik (`pump_plan`, `salt`, `events.build_intervals`, `schedules.is_
 1. `init_db()`: ausstehende Alembic-Migrationen anwenden (vorher Sicherung), Standard-Parameter einspielen.
 2. Gespeicherte Sprache laden.
 3. Hooks verbinden: `Controls.on_change` → `Scheduler.note_change`, `Controls.on_pump_change` → `Scheduler.note_pump_change`.
-4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat, die Heizungsregelung (enthält den Failsafe) und automatische Sicherung, Übernahme der Wasserwerte, WhatsApp-Versand und Lebenszeichen. Vorher setzt `watchdog.reset()` die Zeiten der Hintergrundaufgaben zurück.
+4. Tasks starten: Polling, Scheduler, Schaltprotokoll-Abgleich, Notifier, Vorrat, die Heizungsregelung (enthält den Failsafe) und automatische Sicherung, Übernahme der Wasserwerte, WhatsApp-Versand, LabCom-Abruf und Lebenszeichen. Vorher setzt `watchdog.reset()` die Zeiten der Hintergrundaufgaben zurück.
 5. Frontend-Dateien einhängen (falls ein Build vorhanden ist), sonst läuft nur die API.
 
 Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach die Datenbankverbindungen (`db.close()`).
@@ -213,6 +214,7 @@ Beim Beenden bricht die App die Tasks ab, wartet auf sie und schließt danach di
 | `backup.run` | 60 s | 60 s | Tägliche automatische Sicherung (siehe 2.10b) |
 | `water.import_loop` | sofort | einmalig, bei Fehler alle 10 Min. | Wasserwerte einmalig aus der InfluxDB übernehmen (siehe 6.11) |
 | `whatsapp.Sender.run` | sofort | 2 s (`whatsapp.LOOP_S`) | Warteschlange der WhatsApp-Nachrichten abarbeiten, Status der OpenWA-Sitzung alle 5 Minuten prüfen (nur mit eingerichtetem WhatsApp, siehe 6.12a) |
+| `labcom.Syncer.run` | sofort | 5 s (`labcom.LOOP_S`) | Alle `labcom.interval_min` Minuten die letzten Messwerte aus der LabCom-Cloud holen, nach geänderten Einstellungen sofort (nur mit eingerichtetem LabCom, siehe 6.11a) |
 | `SensorWatch.run` | 3 s | 30 s (`sensor_watch.POLL_S`) | Fühler direkt am Shelly abfragen, Sensorausfall bewerten (nur mit eingerichteter Überwachung, siehe 6.2a) |
 | `watchdog.run` | 30 s | `heartbeat.interval_s` (Standard 60 s) | Lebenszeichen senden, wenn alle Aufgaben laufen (siehe 6.15) |
 
@@ -325,6 +327,9 @@ auth_sessions      login_failures
 #### `water_values` – Wasserwerte
 `parameter` (60, `key` aus `water_parameters`, kein Fremdschlüssel: Werte gelöschter Parameter bleiben wie bisher erhalten), `t` (Millisekunden seit 1970, UTC, Index), `value`. Eindeutig je `parameter` und `t`; ein zweiter Wert zum selben Zeitpunkt ersetzt den ersten (wie in der InfluxDB).
 
+#### `labcom_readings` – zuletzt aus LabCom übernommen
+Eine Zeile je Wasserwert: `parameter` (PK, `key` aus `water_parameters`), `account_id`, `name` (Parameter in LabCom), `measurement_id`, `t` (ms, UTC), `raw` und `unit` (wie geliefert), `value` (umgerechnet, so auch in `water_values`), `ideal_low`, `ideal_high` (Grenzwerte in der LabCom-Einheit), `issue`/`issue_t` (`over`, `under`, `text`, `unit`, `future`, `empty`).
+
 #### `settings` – einfache Schlüssel/Wert-Paare
 | Schlüssel | Inhalt |
 |---|---|
@@ -336,6 +341,7 @@ auth_sessions      login_failures
 | `heating_state` | Laufzeitsperre und Pause der Heizungsregelung (JSON) |
 | `water_values_imported` | Zeitpunkt der Übernahme der Wasserwerte aus der InfluxDB; leer = noch nicht übernommen |
 | `openwa_token`, `openwa_token_host` | API-Token für OpenWA, verschlüsselt (Fernet, Schlüssel per HMAC aus dem Secret Key abgeleitet), und der Server (`host:port`), für den er eingegeben wurde (siehe 6.12a) |
+| `labcom_token` | API-Token für LabCom, verschlüsselt wie `openwa_token` (`vault.fernet`, eigener Schlüssel) |
 
 #### `config_overrides` – Einstellungen aus der App
 `section` (PK), `value` (JSON). Wird von `config.py` direkt per `sqlite3` gelesen und geschrieben (nicht über SQLAlchemy), weil die Konfiguration vor der Datenbank-Initialisierung gebraucht wird.
@@ -398,6 +404,7 @@ Neue Migration (Entwicklung): Modell in `db.py` ändern, dann `cd backend && ale
 | `IOBROKER_USER`, `IOBROKER_PASS` | optional, wenn der REST-Adapter eine Anmeldung verlangt |
 | `AQUARIUM_SECRET_KEY` | Schlüssel zum Signieren der Anmelde-Token (mind. 32 Zeichen). `install.sh` trägt ihn ein, wenn er fehlt; fehlt er trotzdem, erzeugt die App einen und speichert ihn in `secret_key` neben der Datenbank |
 | `AQUARIUM_OPENWA_TOKEN` | optional: API-Token für OpenWA (WhatsApp). Hat Vorrang vor dem in der App gespeicherten Token und gilt für jeden Server |
+| `AQUARIUM_LABCOM_TOKEN` | optional: API-Token für die LabCom-Cloud. Hat Vorrang vor dem in der App gespeicherten Token |
 
 Weitere Umgebungsvariablen für den Betrieb (vor allem für Docker; ohne sie gilt alles wie bisher):
 
@@ -423,6 +430,7 @@ Verbindungsdaten (Influx-URL/Org, ioBroker-URL, Anmeldung) und Geheimnisse sind 
 | `salt`, `salt2` | `salt`, `salt2` | ja |
 | `notifications` | `notifications` | ja |
 | `openwa` | `openwa` | ja (Token über eigene Endpunkte, nicht im Abschnitt) |
+| `labcom` | `labcom` | ja (Token über eigene Endpunkte, nicht im Abschnitt) |
 | `temperature_limits` | `temperature_limits` | ja |
 | `temperature_series` | `influx.temperature` | Neustart |
 | `devices` | `devices` | Neustart |
@@ -464,6 +472,7 @@ Bei sofort wirksamen Abschnitten ersetzt `_apply_hot()` den Wert in der laufende
 | `PriceSourcesCfg` | `electricity_id`, `electricity_unit` (`EUR`/`ct`), `water_id`, `sewage_id` |
 | `NotificationsCfg` | `contact`, Kategorien (`temperature`, `failsafe`, `reminders`, `water_values`, `waterchange_mode`, `connection`, `system`), `reminder_time`, `repeat_hours`, `all_clear`, `connection_after_min`, `hysteresis_c`, `waterchange_temp_pause`, `waterchange_temp_after_min`, `vacation_report_time`, `vacation_repeat_hours`, `vacation_connection_after_min` |
 | `OpenWaCfg` | `enabled`, `url` (http/https, ein angehängtes `/api` wird entfernt), `session_id` (`[A-Za-z0-9-]`, meist UUID), `session_name`, `target` (beim Speichern über `whatsapp.normalize_target` in eine Chat-ID umgewandelt: `…@c.us`, `…@g.us` oder `…@lid`), `target_name`, `send` (`OpenWaSendCfg`: je Kategorie wie in `notifications` plus `vacation` und `all_clear`; Standard Alarme, Urlaub und Entwarnung an, `reminders` und `supplies` aus), `monitor`, `monitor_after_min` (1–1440, Standard 15), `max_per_hour` (1–200, Standard 20). Eingeschaltet nur mit URL, Sitzung und Empfänger. Kein Token: der steht in `settings` bzw. `AQUARIUM_OPENWA_TOKEN` |
+| `LabcomCfg` | `enabled`, `account_id` (Messstelle), `account_name` (nur Anzeige), `interval_min` (5–1440, Standard 15), `parameters`: Schlüssel des Wasserwerts → `{parameter, limits, factor}` (Name in LabCom; Grenzwerte aus LabCom nehmen, Standard an; Umrechnungsfaktor, leer = automatisch). Eingeschaltet nur mit Messstelle und mindestens einer Zuordnung |
 | `AuthCfg` | `mode` (`pin`/`none`), `token_days`, `max_attempts`, `lockout_min`, `trusted_proxies` |
 | `TemperatureSourceCfg` | `fallback_state`: ioBroker-Datenpunkt des Temperatursensors (Ersatzquelle, Grundlage der Vorschläge); Sensorüberwachung (jede Prüfung einzeln, leer = aus): `shelly_url` (Fühler direkt abfragen, `http://` wird ergänzt), `shelly_component` (Standard 100 = erster Add-on-Fühler), `online_state`, `heartbeat_state`, `heartbeat_timeout_min` (1–60, Standard 3), `notify_after_min` (0–60, Standard 1), `on_fault` (`thermostat` Standard / `off`). Shelly-Passwort aus `AQUARIUM_SHELLY_PASS` (Digest, Benutzer `admin`) |
 | `HeartbeatCfg` | `url` (nur http/https, wird per GET aufgerufen), `iobroker_state` (bekommt die Zeit in ms), `interval_s` (30–600, Standard 60) |
@@ -599,6 +608,15 @@ Preisarten `electricity` (€/kWh), `water` und `sewage` (€/m³). Je Art gilt 
 - *Einzelsalz:* Nach dem Wechsel liegt der Wert bei `mix = ((V − Vw)·ist + Vw·Leitung) / V`. Die fehlende Härte ist `V·(Ziel − ist) + Vw·(ist − Leitung)` (nie negativ), die Salzmenge `fehlend · m_ref / (V_ref · Δ_ref)`. Das Ergebnis enthält zusätzlich die Wirkung auf den jeweils anderen Wert (Salz hebt KH und GH gleichzeitig).
 - *Zwei Salze (`_combo`):* gesucht sind Mengen *x* (Salz 1) und *y* (Salz 2) mit `x·a_kh + y·b_kh = ΔKH` und `x·a_gh + y·b_gh = ΔGH` (a, b = °dH je Gramm im ganzen Becken). Das 2×2-System wird per Determinante gelöst. Sind beide Mengen nichtnegativ, ist die Lösung **exakt** (`exact: true`). Sonst, oder bei zu ähnlichen Salzen (Determinante ≈ 0), wird die beste nichtnegative Näherung mit kleinstem quadratischem Fehler in °dH gewählt (`exact: false`). Fehlende Eingaben werden als Liste `missing` gemeldet.
 - Fehlende KH/GH-Vorwerte ergänzt die API aus der letzten Messung.
+
+### 6.11a `labcom.py` – Wasserwerte aus der LabCom-Cloud
+GraphQL per POST an `https://backend.labcom.cloud/graphql`, der Token unverändert im Header `Authorization`, keine Weiterleitungen, höchstens 60 s je Abruf. Eine Abfrage: `CloudAccount { Accounts(id: [n]) { id forename surname Measurements(from: <Unix-Sekunden>) { id parameter unit value ideal_low ideal_high timestamp } } }`, zurück bis `LOOKBACK_DAYS` (1095). Die Schnittstelle ist nicht öffentlich dokumentiert; Felder und Anmeldung folgen den bestehenden Clients für ioBroker und Home Assistant.
+
+- **Auswahl (`judge`):** neueste Messung je Parametername, dazu die neueste mit Zahlenwert (`OVERRANGE`/`UNDERRANGE` haben keinen). Mehr als 5 Minuten in der Zukunft zählt noch nicht.
+- **Abgleich (`apply`):** schreibt über `water.get_store()` (also mit Kopie in die InfluxDB) nur, wenn sich Messungs-ID, Zeitpunkt oder umgerechneter Wert gegenüber `labcom_readings` geändert haben. Bei gleicher ID mit neuem Zeitpunkt oder wenn die übernommene Messung in LabCom fehlt und eine ältere die letzte ist, wird der alte Eintrag gelöscht, sofern er in der App noch unverändert ist (`_holds`).
+- **Einheiten (`auto_factor`):** Art und Faktor je Einheit; Masse ↔ Härte über 17,848 mg/l CaCO₃ je °dH. `None` = nicht umrechenbar, dann nur mit `factor` aus der Zuordnung.
+- **Grenzwerte (`limits`):** `ideal_low`/`ideal_high` der neuesten Messung, umgerechnet; leer, 0–0 oder verdreht zählt als nicht gepflegt. Alle Auswertungen in `api_water.py` nehmen `labcom.limits(p)`; `/water/parameters` liefert die geltenden als `target_*`, die eigenen als `own` und `limits_source` (`app`/`labcom`).
+- **Fehler:** `LabcomError` mit `kind`; der letzte Stand und die Grenzwerte bleiben stehen, nächster Versuch nach dem Intervall, bei 429 nach `Retry-After`.
 
 ### 6.12 `notifier.py` und `push.py` – Benachrichtigungen
 **Notifier (jede Minute):** `gather()` ermittelt die aktuellen Meldungen mit Kategorie, Titel, Text und Ziel-Seite:
@@ -742,6 +760,8 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI) unter `/api/docs` und Open
 | DELETE | `/water/changes/{id}` | löschen |
 | PUT | `/water/settings` | Intervall der Wasserwechsel-Erinnerung |
 | GET | `/water/reminders` | Fälligkeiten (Messung, Wasserwechsel, Wartung) und Hinweise |
+| GET | `/water/labcom` | LabCom: an/aus, letzter Abruf, Fehler |
+| POST | `/water/labcom/refresh` | jetzt abrufen (fragt LabCom höchstens alle 15 s) |
 | POST | `/water/salt-calc` | Salzrechner; Eingabe Liter, optional KH/GH vorher und Ziele |
 
 ### Wartung
@@ -787,6 +807,9 @@ Basis: `/api`. Interaktive Dokumentation (Swagger UI) unter `/api/docs` und Open
 | POST | `/settings/openwa/sessions` | Sitzungen in OpenWA (`{value: openwa, token?}`; ohne `token` der gespeicherte für diesen Server) |
 | POST | `/settings/openwa/groups` | Gruppen der Sitzung zur Auswahl als Empfänger |
 | POST | `/settings/openwa/test` | Server, Token, Sitzung und Empfänger prüfen, Testnachricht senden → `{ok, steps}` |
+| GET | `/settings/labcom` | Abschnitt `labcom`, Token-Status, Zustand, Wasserwerte zum Zuordnen |
+| PUT / DELETE | `/settings/labcom/token` | LabCom-Token verschlüsselt speichern (Antwort ohne Token) / löschen |
+| POST | `/settings/labcom/probe` | Messstellen mit Parametern, letztem Messwert, Grenzwerten, Umrechnung und Vorschlag für die Zuordnung (`{token?}`, speichert nichts) |
 | POST | `/settings/simulate-sensor` | nur Demo: Ausfall simulieren (`{cause: offline\|read\|silent}`, 5 Minuten) oder beenden (`null`) |
 | POST | `/system/restart` | Dienst beenden, systemd bzw. Docker startet ihn neu |
 | GET | `/system/backups` | Sicherungen (Name, Größe, Zeit, Art), Ordner, Datenbankgröße; `auto` (Ergebnis der letzten automatischen Sicherung) |
@@ -873,7 +896,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 - **Zielumgebung:** Heimnetz. Die App ist nicht für die direkte Veröffentlichung im Internet gedacht; für Fernzugriff ein VPN oder einen Reverse Proxy mit HTTPS verwenden.
 - **Anmeldung (`auth.py`, `users.py`):** Benutzerkonten mit Passwort (mind. 8 Zeichen). Gespeichert wird nur der scrypt-Hash (`N=2^14, r=8, p=1`, zufälliges Salz); Vergleich mit `hmac.compare_digest`, bei unbekanntem Namen wird ein Pseudo-Hash geprüft (gleiche Antwortzeit). Nach erfolgreicher Anmeldung erhält der Client ein **Token** der Form `<Sitzungs-ID>.<Ablauf>.<HMAC-SHA256>` (Standardgültigkeit 90 Tage), signiert mit einem Schlüssel aus `AQUARIUM_SECRET_KEY`: ein neuer Secret Key macht nach dem Neustart alle Token ungültig. Ein Token gilt nur für ein aktives, nicht gelöschtes Konto. **Rollen** prüft `auth.guard` als Router-Abhängigkeit: GET braucht die Lese-, alles andere die Schreibrolle des Routers, einzelne Endpunkte weichen per `@auth.min_role` ab. So ist jeder neue schreibende Endpunkt automatisch mindestens auf User beschränkt; `tests/test_users.py` prüft jede Route für jede Rolle. Gültig ist ein Token nur, solange seine Sitzung in `auth_sessions` steht; Abmelden (Knopf in der Navigation) und „Angemeldete Geräte“ in den Einstellungen löschen sie (**Widerruf**). Token im alten Format (bis 1.7.3) gelten nicht mehr, nach dem Update ist eine neue Anmeldung nötig.
 - **Sperre:** nach `max_attempts` Fehlversuchen von einer IP innerhalb von `lockout_min` Minuten antwortet der Server mit 429 und der Restzeit. Die Fehlversuche stehen in der Datenbank (`login_failures`) und überstehen einen Neustart; verfallene Einträge räumt die App bei jedem Anmeldeversuch auf. Gezählt wird je Geräte-IP (`auth.client_key`): Normalerweise ist das die IP der Verbindung. Kommt die Verbindung von einem Proxy aus `auth.trusted_proxies`, liest die App `X-Forwarded-For` von rechts und nimmt den ersten Eintrag, der kein vertrauenswürdiger Proxy ist; weiter links stehende (vom Gerät fälschbare) Einträge werden nie verwendet. Ein Proxy im selben LXC auf `127.0.0.1` braucht keinen Eintrag, weil uvicorn `X-Forwarded-For` von localhost schon selbst auswertet (Standard `--forwarded-allow-ips 127.0.0.1`).
-- **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API. Ausnahme ist der OpenWA-Token, den ein Admin in der App eingeben kann: Er liegt verschlüsselt in `settings`, ist an den Server gebunden, für den er eingegeben wurde, und verlässt den Server nur im Header `X-API-Key` an genau diesen (6.12a). Wer ihn lieber in der Datei hat, setzt `AQUARIUM_OPENWA_TOKEN`.
+- **Geheimnisse** (Influx-Token, ioBroker-Zugang, Secret Key) stehen nur in `aquarium.env` (Rechte beschränken), nie in der Datenbank oder der API. Ausnahmen sind der LabCom-Token (verschlüsselt in `settings`, geht nur an `backend.labcom.cloud`, 6.11a) und der OpenWA-Token, die ein Admin in der App eingeben kann. Der OpenWA-Token liegt verschlüsselt in `settings`, ist an den Server gebunden, für den er eingegeben wurde, und verlässt den Server nur im Header `X-API-Key` an genau diesen (6.12a). Wer ihn lieber in der Datei hat, setzt `AQUARIUM_OPENWA_TOKEN`.
 - **Eingabevalidierung:** Pydantic-Modelle mit Grenzen für alle Schreib-Endpunkte; Flux-Abfragen maskieren Zeichenketten aus Konfiguration und Eingaben (`influx.esc`, auch Bucket, Gerät und Parameter). Gerätenamen und Parameter-Schlüssel aus der URL prüft der Server vorher gegen die Konfiguration bzw. das Muster `[a-z0-9_]` (sonst 404).
 - **Push:** Abonnements nur zu bekannten Push-Diensten über https, damit der Server keine beliebigen Adressen im Netz anspricht.
 - **Lebenszeichen und Sicherung:** `/api/health` ist öffentlich und verrät nur, welche Hintergrundaufgaben laufen. Die Lebenszeichen-Adresse (`heartbeat.url`, nur http/https) und der Zielordner der Sicherung (`backup.copy_to`, nur absolute Pfade) kann nur ein Admin setzen. Die Adresse steht in der Datenbank wie andere Einstellungen; ein Ping-Link von healthchecks.io o. Ä. erlaubt nur das Melden, ist also kein Geheimnis wie die Zugangsdaten in `aquarium.env`. Der Dienst läuft mit `ProtectHome=true` und `ProtectSystem=full`: Ein Sicherungsziel unter `/home` ist für ihn nicht sichtbar, unter `/mnt` oder `/media` muss der Benutzer `aquarium` schreiben dürfen.
@@ -900,6 +923,7 @@ Namen, die der Benutzer vergibt (Geräte, Parameter, Zeitpläne, Wartungsaufgabe
 | Strom | `power.DemoProvider` |
 | Wasserwerte, Preise | `MemoryWaterStore`, `MemoryPriceStore`, dynamischer Strompreis `demo.price.electricity` |
 | WhatsApp | Ohne eigenen Abschnitt `openwa`: vorbelegt (aus), simuliertes OpenWA mit Sitzung „aquarium“ und Gruppe „Aquarium-Alarm“; Verbindungstest und Versand laufen ohne Netz durch |
+| LabCom | Ohne eigenen Abschnitt `labcom`: vorbelegt (aus), simulierte Cloud mit den Messstellen „Aquarium Wohnzimmer“ und „Pool Garten“, eine Messung über dem Messbereich |
 | Temperatursensor | Ohne eigenen Abschnitt `temperature_source`: Datenpunkt `demo.temp` mit `.online` und `.uptime` (Zeitstempel alle 15 s), simulierter Shelly `http://demo-shelly.local`; Sensorausfall vor zwei Tagen im Verlauf; Knöpfe zum Simulieren in den Einstellungen |
 
 Die Demo-Daten sind deutsch beschriftet (Gerätenamen, Parameter, Zeitplan) und werden nicht übersetzt. Nach einem Neustart sind alle Änderungen weg.

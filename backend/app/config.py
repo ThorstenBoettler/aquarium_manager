@@ -372,6 +372,31 @@ class OpenWaCfg(BaseModel):
         return self
 
 
+class LabcomParamCfg(BaseModel):
+    """Zuordnung eines Wasserwerts zu einem Parameter in LabCom."""
+    parameter: str = Field(min_length=1, max_length=120)  # Name in LabCom, z. B. "PL pH"
+    limits: bool = True  # Grenzwerte aus LabCom nehmen, wenn dort welche stehen (sonst die eigenen)
+    factor: float | None = Field(None, gt=0, le=100_000)  # Umrechnung von Hand, leer = automatisch nach Einheit
+
+
+class LabcomCfg(BaseModel):
+    """Wasserwerte aus der LabCom-Cloud (Photometer PoolLab/PrimeLab, app/labcom.py): je zugeordnetem Parameter holt die
+    App den letzten Messwert. `account_id`: Messstelle (Account) in LabCom. `parameters`: Schlüssel des Wasserwerts
+    (z. B. ph) -> Parameter in LabCom. Der API-Token steht nicht hier, sondern verschlüsselt in der Datenbank oder in
+    AQUARIUM_LABCOM_TOKEN."""
+    enabled: bool = False
+    account_id: int | None = Field(None, ge=0)
+    account_name: str | None = Field(None, max_length=200)  # nur Anzeige
+    interval_min: int = Field(15, ge=5, le=1440)
+    parameters: dict[str, LabcomParamCfg] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _complete(self) -> LabcomCfg:
+        if self.enabled and (self.account_id is None or not self.parameters):
+            raise ValueError(_("Für LabCom bitte eine Messstelle auswählen und mindestens einen Wasserwert zuordnen."))
+        return self
+
+
 class DisplayCfg(BaseModel):
     """Anzeige: Temperatureinheit. Gespeichert und gerechnet wird immer in °C, umgerechnet wird nur für die Anzeige."""
     temperature_unit: str = Field("C", pattern="^(C|F)$")
@@ -524,6 +549,7 @@ class Config(BaseModel):
     salt2: SaltCfg = SaltCfg(name="Mineralsalz 2")  # optional zweites Salz, kombinierbar mit dem ersten
     notifications: NotificationsCfg = NotificationsCfg()
     openwa: OpenWaCfg = OpenWaCfg()
+    labcom: LabcomCfg = LabcomCfg()
     temperature_limits: TemperatureLimits = TemperatureLimits()
     auth: AuthCfg = AuthCfg()
     updates: UpdatesCfg = UpdatesCfg()
@@ -551,6 +577,7 @@ class Secrets(BaseModel):
     github_token: str = ""  # optional: Lesezugriff für den Update-Hinweis bei privatem Repository
     shelly_pass: str = ""   # optional: Passwort des Shellys für die Direktabfrage (nur bei eingeschaltetem Shelly-Login)
     openwa_token: str = ""  # optional: API-Token für OpenWA (WhatsApp); sonst in der App eingegeben (verschlüsselt in der DB)
+    labcom_token: str = ""  # optional: API-Token für die LabCom-Cloud (Wasserwerte); sonst wie bei OpenWA in der App
 
 
 # ---------------------------------------------------------------------------
@@ -568,6 +595,7 @@ SECTIONS: dict[str, tuple[tuple[str, ...], bool]] = {
     "salt2": (("salt2",), True),
     "notifications": (("notifications",), True),
     "openwa": (("openwa",), True),
+    "labcom": (("labcom",), True),
     "temperature_limits": (("temperature_limits",), True),
     "temperature_series": (("influx", "temperature"), False),
     "devices": (("devices",), False),
@@ -697,6 +725,10 @@ def _finish(cfg: Config, data: dict) -> Config:
             from .whatsapp import DEMO_SESSION, DEMO_URL
 
             cfg.openwa = OpenWaCfg(url=DEMO_URL, session_id=DEMO_SESSION, session_name="aquarium", target="491711234567@c.us")
+        if "labcom" not in data:  # Demo: simulierte LabCom-Cloud (app/labcom.py), zum Ausprobieren nur einschalten
+            from .labcom import demo_config
+
+            cfg.labcom = demo_config()
     return cfg
 
 
@@ -760,4 +792,5 @@ def get_secrets() -> Secrets:
         github_token=os.environ.get("AQUARIUM_GITHUB_TOKEN", "").strip(),
         shelly_pass=os.environ.get("AQUARIUM_SHELLY_PASS", ""),
         openwa_token=os.environ.get("AQUARIUM_OPENWA_TOKEN", "").strip(),
+        labcom_token=os.environ.get("AQUARIUM_LABCOM_TOKEN", "").strip(),
     )

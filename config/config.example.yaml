@@ -222,6 +222,18 @@ notifications:
 #    reminders: false
 #    supplies: false
 
+# Optional: Wasserwerte (letzter Messwert) aus der LabCom-Cloud, Photometer PoolLab/PrimeLab (https://labcom.cloud).
+# Am einfachsten unter Einstellungen → Wasserwerte aus LabCom einrichten (dort auch der API-Token, verschlüsselt in der
+# DB). Token alternativ als AQUARIUM_LABCOM_TOKEN in aquarium.env. Anleitung: docs/EINRICHTUNG.md
+#labcom:
+#  enabled: true
+#  account_id: 12345                      # Messstelle (Account) in LabCom
+#  interval_min: 15
+#  parameters:                            # Schlüssel des Wasserwerts in der App: Parameter in LabCom
+#    ph: {parameter: "PL pH"}
+#    kh: {parameter: "PL T-Alka", limits: false}   # Grenzwerte aus LabCom nicht verwenden
+#    nitrat: {parameter: "...", factor: 4.43}      # eigene Umrechnung (LabCom-Wert mal Faktor)
+
 # Hinweis auf neue Versionen (fragt höchstens alle interval_h Stunden die Releases auf GitHub ab, nur Admins
 # sehen ihn). Bei privatem Repository AQUARIUM_GITHUB_TOKEN in aquarium.env setzen oder enabled: false.
 # Anzeige: Temperatureinheit C oder F (gespeichert wird immer in °C, der Sensor muss °C liefern)

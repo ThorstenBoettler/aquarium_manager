@@ -20,9 +20,6 @@ verlässt den Server nur in Richtung OpenWA und steht in keiner Antwort und kein
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
-import hmac
 import json
 import logging
 import re
@@ -36,7 +33,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from . import i18n, watchdog
+from . import i18n, vault, watchdog
 from .config import OpenWaCfg, get_config, get_secrets
 from .i18n import _
 
@@ -132,12 +129,7 @@ def _host(url: str | None) -> str:
 
 
 def _fernet():  # noqa: ANN202
-    from cryptography.fernet import Fernet
-
-    from .auth import signing_secret
-
-    digest = hmac.new(signing_secret().encode(), b"aquarium:openwa-token", hashlib.sha256).digest()
-    return Fernet(base64.urlsafe_b64encode(digest))
+    return vault.fernet("openwa-token")
 
 
 def _stored() -> tuple[str | None, str | None, bool]:

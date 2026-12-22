@@ -15,6 +15,7 @@ import { Session } from '../core/session';
 import { UpdateStore } from '../core/updates';
 import { APP_VERSION } from '../core/version';
 import { ExportButton } from '../ui/export-button';
+import { LabcomSettingsCard } from '../ui/labcom-settings';
 
 interface DevRow {
   key: string; isNew: boolean; name: string; switch_id: string; confirm_off: boolean; schedulable: boolean;
@@ -47,7 +48,7 @@ const WA_SEND_DEFAULT: Record<string, boolean> = {
 
 @Component({
   selector: 'app-settings',
-  imports: [ExportButton, FormsModule, NgTemplateOutlet, RouterLink],
+  imports: [ExportButton, FormsModule, LabcomSettingsCard, NgTemplateOutlet, RouterLink],
   template: `
     <h1>{{ tr('control.einstellungen') }}</h1>
     @if (loadError()) { <p class="alert" role="alert">{{ loadError() }}</p> }
@@ -720,6 +721,12 @@ const WA_SEND_DEFAULT: Record<string, boolean> = {
           <label class="check"><input type="checkbox" name="so" [(ngModel)]="sched.external_overrides" /> {{ tr('settings.schalten_von_aussen_shelly') }}</label>
           <ng-container *ngTemplateOutlet="actions; context: { save: 'saveSched', secs: ['scheduler'] }" />
         }
+      </section>
+
+      <!-- ------------------------------------------------------ Wasserwerte aus LabCom -->
+      <section class="card">
+        <button type="button" class="head" (click)="toggle('labcom')" [attr.aria-expanded]="open() === 'labcom'"><h2>{{ tr('lab.title') }}</h2><span class="sub">{{ tr('lab.sub') }}</span></button>
+        @if (open() === 'labcom') { <app-labcom-settings /> }
       </section>
 
       <!-- ------------------------------------------------------ Leitungswasser & Salz -->

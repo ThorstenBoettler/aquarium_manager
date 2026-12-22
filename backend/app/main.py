@@ -50,7 +50,7 @@ async def lifespan(_: FastAPI):
 
     scenes.refresh_cache()  # laufende Szenen (mit Dauer) überstehen einen Neustart
     ctl.on_pump_change = sched.note_pump_change
-    from . import backup, statelog, water, watchdog, whatsapp
+    from . import backup, labcom, statelog, water, watchdog, whatsapp
 
     watchdog.reset()
     tasks = [asyncio.create_task(ctl.poll_loop()), asyncio.create_task(sched.run()), asyncio.create_task(statelog.run()), asyncio.create_task(get_notifier().run()),
@@ -58,6 +58,7 @@ async def lifespan(_: FastAPI):
              asyncio.create_task(get_heating().run()),  # Heizungsregelung und Sicherheitsabschaltung
              asyncio.create_task(get_watch().run()),    # Sensorüberwachung (Direktabfrage am Shelly)
              asyncio.create_task(whatsapp.get_sender().run()),  # WhatsApp-Versand über OpenWA (Warteschlange)
+             asyncio.create_task(labcom.get_syncer().run()),    # Wasserwerte aus der LabCom-Cloud
              asyncio.create_task(backup.run()),         # tägliche Sicherung
              asyncio.create_task(water.import_loop()),  # Wasserwerte einmalig aus der InfluxDB übernehmen
              asyncio.create_task(watchdog.run())]       # Lebenszeichen nach außen

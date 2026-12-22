@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from . import auth, features
+from . import auth, features, labcom
 from .config import get_config
 from .db import WaterChange, WaterParameter, get_setting, session, set_setting
 from .costs import water_price_per_m3
@@ -71,13 +71,18 @@ SPARK_DAYS = 90  # Verlauf in der Übersicht und Grundlage für den Trend
 
 def _param_out(p: WaterParameter, last: tuple[int, float] | None, hist: list[tuple[int, float]] | None = None) -> dict:
     hist = hist or []
+    lim = labcom.limits(p)
     return {
-        "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value,
-        "target_min": p.target_min, "target_max": p.target_max, "interval_days": p.interval_days, "enabled": p.enabled,
+        # target_*: Grenzwerte, die gelten (aus LabCom, wenn dort welche stehen); own: die im Aquarien Manager gepflegten
+        "id": p.id, "key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": lim.target,
+        "target_min": lim.min, "target_max": lim.max, "limits_source": lim.source,
+        "own": {"target_value": p.target_value, "target_min": p.target_min, "target_max": p.target_max},
+        "labcom": labcom.param_view(p, last[0] if last else None),
+        "interval_days": p.interval_days, "enabled": p.enabled,
         "last": {"t": last[0], "value": last[1]} if last else None,
-        "status": value_status(last[1], p.target_min, p.target_max) if last else "none",
+        "status": value_status(last[1], lim.min, lim.max) if last else "none",
         "reminder": reminder(last[0] if last else None, p.interval_days) if p.enabled else None,
-        "trend": trend(hist, p.target_min, p.target_max, p.target_value, p.decimals),
+        "trend": trend(hist, lim.min, lim.max, lim.target, p.decimals),
         "spark": [[t, v] for t, v in hist],
     }
 
@@ -210,8 +215,9 @@ async def values(key: str, range: str = "90d"):
     pts = await _store(get_store().series, key, now - RANGES[range], now)
     vals = [v for _, v in pts]
     p = params[key]
+    lim = labcom.limits(p)
     return {
-        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": p.target_value, "target_min": p.target_min, "target_max": p.target_max,
+        "key": key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "target_value": lim.target, "target_min": lim.min, "target_max": lim.max,
         "points": [[t, v] for t, v in pts],
         "stats": {"min": min(vals), "max": max(vals), "avg": sum(vals) / len(vals)} if vals else None,
     }
@@ -222,6 +228,20 @@ async def entries(key: str | None = None, limit: int = Query(10, ge=1, le=200)):
     rows = await _store(get_store().entries, limit, _check_key(key or None))
     names = {p.key: p.name for p in await asyncio.to_thread(_load_params)}
     return [{**r, "name": names.get(r["key"], r["key"])} for r in rows]
+
+
+# ------------------------------------------------------------- LabCom
+@router.get("/labcom")
+def labcom_status():
+    """Wasserwerte aus der LabCom-Cloud: an/aus, letzter Abruf, Fehler."""
+    return labcom.status_view()
+
+
+@router.post("/labcom/refresh")
+async def labcom_refresh():
+    """Jetzt bei LabCom nach neuen Messwerten sehen (höchstens alle 15 Sekunden)."""
+    await labcom.get_syncer().step(force=True)
+    return labcom.status_view()
 
 
 # ------------------------------------------------------- Wasserwechsel
@@ -405,9 +425,10 @@ async def reminders():
             items.append({"kind": "measure", "key": p.key, "name": p.name, "last": last[0] if last else None,
                           "interval_days": p.interval_days, **r})
         if last and now_ms - last[0] <= 14 * 86_400_000:  # nur aktuelle Werte (sonst meldet die Fälligkeit sich)
-            st = value_status(last[1], p.target_min, p.target_max)
+            lim = labcom.limits(p)
+            st = value_status(last[1], lim.min, lim.max)
             if st in ("warn", "alarm"):
-                lo, hi, d = p.target_min, p.target_max, p.decimals
+                lo, hi, d = lim.min, lim.max, p.decimals
                 rng = (f"{_fmt(lo, d)}–{_fmt(hi, d)}" if lo is not None and hi is not None and hi > lo
                        else _("bis {v}", v=_fmt(hi, d)) if hi is not None else _("ab {v}", v=_fmt(lo, d)))  # type: ignore[arg-type]
                 alerts.append({"key": f"{p.key}:{last[0]}", "level": st, "text": _("{what} liegt außerhalb des Sollbereichs ({rng}).", what=f"{p.name} {_fmt(last[1], d)} {p.unit}".strip(), rng=rng)})

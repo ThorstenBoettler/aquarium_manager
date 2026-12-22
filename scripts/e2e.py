@@ -345,6 +345,36 @@ def whatsapp_settings(page: Page, errors: list[str]) -> None:
     print("  Einstellungen WhatsApp: Felder, Spalte WhatsApp, Testnachricht über simuliertes OpenWA")
 
 
+def labcom_values(page: Page, errors: list[str]) -> None:
+    """Einstellungen > Wasserwerte aus LabCom gegen die simulierte Cloud der Demo: einschalten, Messstellen laden,
+    speichern; danach stehen Wert, Herkunft und Grenzwerte aus LabCom auf der Seite Wasserwerte."""
+    try:
+        page.goto(BASE + "/einstellungen")
+        page.wait_for_load_state("networkidle")
+        page.locator("section.card > button.head", has_text="Wasserwerte aus LabCom").click()
+        page.locator('input[name="labOn"]').check()
+        page.locator("button", has_text="Messstellen laden").click()
+        page.locator(".res", has_text="Messstellen gefunden: 2").wait_for(timeout=8000)
+        page.locator(".map li", has_text="171 mg/l CaCO3 = 9,6 °dH").wait_for(timeout=5000)
+        page.locator('select[name="lab_nitrit"]').select_option("")  # bleibt „nicht aus LabCom“
+        page.locator("app-labcom-settings button", has_text="Speichern").click()
+        page.locator("app-labcom-settings .okbox", has_text="Gespeichert").wait_for(timeout=10_000)
+        page.goto(BASE + "/wasser")
+        page.locator("p.lab", has_text="LabCom (Aquarium Wohnzimmer): zuletzt abgerufen").wait_for(timeout=8000)
+        ph = page.locator("button.tile", has_text="pH").first.inner_text()
+        if "8,14" not in ph or "LabCom" not in ph or "7,90–8,50" not in ph:
+            errors.append(f"LabCom: Kachel pH zeigt nicht Wert, Herkunft und Grenzwerte aus LabCom: {ph!r}")
+        page.locator("button.tile", has_text="Phosphat").locator("text=über dem Messbereich").wait_for(timeout=5000)
+        page.goto(BASE + "/wasser/parameter")
+        page.locator("li", has_text="LabCom: PL pH · Grenzwerte aus LabCom").locator("button").click()
+        if page.locator('input[name="max"]').input_value() != "8,6":
+            errors.append("LabCom: Im Formular stehen nicht die eigenen Grenzwerte")
+        page.locator("p", has_text="Zurzeit gelten die Grenzwerte aus LabCom").wait_for(timeout=5000)
+        print("  LabCom: eingerichtet, Werte übernommen, Grenzwerte aus LabCom, eigene bleiben bearbeitbar")
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"LabCom: {e}")
+
+
 def guest_hints(browser, tok: str, errors: list[str]) -> None:  # noqa: ANN001
     """Gastzugang an: Ohne Anmeldung steht oben „Nicht angemeldet“ und an Stelle der Knöpfe „Nur ansehen“; ein nicht
     mehr gültiges Token führt zur Anmeldeseite mit Hinweis, statt still als Gast weiterzumachen (2.30.1)."""
@@ -413,6 +443,7 @@ def main() -> int:
                 pump_settings(page, errors)
                 whatsapp_settings(page, errors)
                 sensor_outage(page, tok, errors)
+                labcom_values(page, errors)
             else:
                 mobile_menu(page, errors)
             ctx.close()
@@ -425,7 +456,7 @@ def main() -> int:
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen, Meldung auf der Übersicht, eigener Zeitplan), WhatsApp, Sensorausfall, Gast-Hinweise, Handy-Menü.")
+    print(f"\nKlicktest bestanden: {len(PAGES)} Seiten je Desktop und Handy, Bestand, Gerät geschaltet, Wasserwechsel und Alarme im Verlauf, Einstellungen eingeklappt, Pumpe SmartDrift (Einstellungen, Modus, Frequenz, Spülen, Meldung auf der Übersicht, eigener Zeitplan), WhatsApp, Wasserwerte aus LabCom, Sensorausfall, Gast-Hinweise, Handy-Menü.")
     return 0
 
 

@@ -61,6 +61,8 @@ Eine Zahl an einem Menüpunkt zählt, was dort fällig ist.
   Luft hängt. Die Übersicht zeigt das mit „Temperaturalarm pausiert“ an.
   Der Salzrechner zeigt, wie viel Salz in das neue Wasser gehört.
 - **Wasserwerte:** Wasser → „Werte eintragen“. Die Farbe zeigt, ob der Wert im Sollbereich liegt.
+  Kommen Werte aus LabCom, steht „LabCom“ auf der Kachel; „Jetzt abrufen“ holt eine neue Messung sofort, sobald die
+  LabCom-App auf dem Handy synchronisiert hat.
 - **Wartung erledigt:** Wartung → bei der Aufgabe „Erledigt“.
 - **Vorrat gekauft:** Vorrat → beim Artikel „Nachfüllen“.
 - **Tagebuch:** Tagebuch → „Neuer Eintrag“, auf dem Handy direkt mit Foto aus der Kamera.
