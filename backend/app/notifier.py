@@ -52,7 +52,7 @@ def temp_alarm_pause(now: float | None = None) -> dict | None:
 def task_name(key: str) -> str:
     names = {"polling": _("Gerätestatus"), "scheduler": _("Zeitpläne und Szenen"), "heating": _("Heizungsregelung"),
              "notifier": _("Benachrichtigungen"), "supplies": _("Vorrat"), "backup": _("Sicherung"),
-             "sensor": _("Sensorüberwachung"), "whatsapp": _("WhatsApp-Versand")}
+             "sensor": _("Sensorüberwachung"), "whatsapp": _("WhatsApp-Versand"), "labcom": _("LabCom-Abruf")}
     return names.get(key, key)
 
 

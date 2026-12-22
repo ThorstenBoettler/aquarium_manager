@@ -26,6 +26,7 @@ import { Session } from '../core/session';
             <div class="txt">
               <strong>{{ p.name }}{{ p.unit ? ' (' + p.unit + ')' : '' }}</strong>
               <span class="muted">{{ summary(p) }}</span>
+              @if (labNote(p); as n) { <span class="muted">{{ n }}</span> }
             </div>
             @if (session.canEdit()) { <button type="button" class="link" (click)="edit(p)">{{ tr('schedules.bearbeiten') }}</button> }
           }
@@ -52,6 +53,7 @@ import { Session } from '../core/session';
             <label>{{ tr('water_params.akzeptabel_bis') }} <input name="max" inputmode="decimal" [(ngModel)]="f.max" /></label>
             <label>{{ tr('water_params.messen_alle_tage') }} <input name="iv" inputmode="numeric" [(ngModel)]="f.interval" [placeholder]="tr('water_params.leer_keine_erinnerung')" /></label>
           </div>
+          @if (labLimits(f.key); as n) { <p class="muted small">{{ n }}</p> }
           <label class="check"><input type="checkbox" name="en" [(ngModel)]="f.enabled" /> {{ tr('water_params.aktiv_in_der_uebersicht') }}</label>
           @if (formError()) { <p class="err" role="alert">{{ formError() }}</p> }
           <div class="buttons">
@@ -119,6 +121,20 @@ export class WaterParams implements OnInit {
     return `${t} · ${p.interval_days ? tl('wp.every', { n: p.interval_days }) : tl('wp.noremind')}${p.enabled ? '' : tl('wp.hidden')}`;
   }
 
+  /** Zweite Zeile, wenn der Wert aus LabCom kommt: Name dort und woher die Grenzwerte stammen. */
+  labNote(p: WaterParam) {
+    if (!p.labcom) return '';
+    const own = targetText({ ...p, ...(p.own ?? {}) });
+    return tl('lab.param_from', { n: p.labcom.name }) + (p.limits_source === 'labcom'
+      ? ` · ${tl('lab.limits_labcom')}${own ? ` (${tl('lab.limits_own', { v: own })})` : ''}` : ` · ${tl('lab.limits_app')}`);
+  }
+
+  /** Hinweis im Formular: Die eigenen Grenzwerte ruhen, solange LabCom welche liefert. */
+  labLimits(key: string | undefined) {
+    const p = this.params().find((x) => x.key === key);
+    return p?.limits_source === 'labcom' ? tl('lab.limits_hint', { v: targetText({ ...p, target_value: null }) }) : '';
+  }
+
   create() {
     this.formError.set(''); this.confirmDelete.set(false);
     this.form.set({ name: '', unit: '', decimals: '1', target: '', min: '', max: '', interval: '14', enabled: true });
@@ -126,7 +142,8 @@ export class WaterParams implements OnInit {
 
   edit(p: WaterParam) {
     this.formError.set(''); this.confirmDelete.set(false);
-    this.form.set({ key: p.key, name: p.name, unit: p.unit, decimals: String(p.decimals), target: str(p.target_value), min: str(p.target_min), max: str(p.target_max),
+    const own = p.own ?? p;  // eigene Grenzwerte, auch wenn gerade die aus LabCom gelten
+    this.form.set({ key: p.key, name: p.name, unit: p.unit, decimals: String(p.decimals), target: str(own.target_value), min: str(own.target_min), max: str(own.target_max),
       interval: p.interval_days ? String(p.interval_days) : '', enabled: p.enabled });
   }
 

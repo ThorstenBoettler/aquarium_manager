@@ -11,6 +11,7 @@ die Bedienung für alle anderen in der [Anleitung](ANLEITUNG.md), Hinweise zu de
 - [Funktionsweise im Detail](#funktionsweise-im-detail)
 - [Benachrichtigungen (Browser-Push)](#benachrichtigungen-browser-push)
 - [WhatsApp über OpenWA (optional)](#whatsapp-über-openwa-optional)
+- [Wasserwerte aus LabCom (optional)](#wasserwerte-aus-labcom-optional)
 - [HTTPS und Zugriff](#https-und-zugriff)
 - [Sicherung](#sicherung)
 - [Sicherheit](#sicherheit)
@@ -181,6 +182,40 @@ Wie es arbeitet:
   OpenWA auf einem anderen Rechner, geht der Token per `http://` unverschlüsselt durchs Heimnetz; mit HTTPS vor OpenWA
   (Reverse Proxy) ist er geschützt.
 
+## Wasserwerte aus LabCom (optional)
+
+Wer mit einem PoolLab oder PrimeLab misst, kann die Werte aus der [LabCom-Cloud](https://labcom.cloud/) übernehmen statt
+sie einzutippen. Die App liest dort nur und holt je Wasserwert den **letzten Messwert**.
+
+**Einrichten** (Admin, Einstellungen → Wasserwerte aus LabCom):
+1. In LabCom in den [Benutzereinstellungen unter GraphQL-API](https://labcom.cloud/pages/user-setting/graphql-api)
+   einen API-Token anlegen und kopieren.
+2. In der App „Wasserwerte aus der LabCom-Cloud abrufen“ einschalten, den Token einfügen und **Messstellen laden**.
+3. Die Messstelle des Aquariums auswählen (gibt es nur eine, ist sie schon gewählt).
+4. **Zuordnung** prüfen: Jeder Wasserwert der App bekommt einen Parameter aus LabCom oder „nicht aus LabCom“. Darunter
+   stehen der letzte Messwert, umgerechnet in die Einheit der App, und die Grenzwerte aus LabCom.
+5. Speichern. Die App ruft die Werte sofort ab, danach alle 15 Minuten (einstellbar).
+
+Wie es arbeitet:
+
+- **Letzter Messwert:** Die neueste Messung kommt mit ihrem Zeitpunkt zu den eigenen Wasserwerten. Ältere Messungen aus
+  LabCom übernimmt die App nicht, der Verlauf wächst ab der Einrichtung. Von Hand eintragen geht weiter; es zählt der
+  neueste Wert, egal woher.
+- **Jede Messung einmal:** Wer einen übernommenen Wert in der App ändert oder löscht, bekommt ihn nicht wieder. Wird die
+  letzte Messung in LabCom berichtigt oder gelöscht, ändert die App den übernommenen Wert mit.
+- **Grenzwerte:** Hat LabCom für den Parameter einen
+  [Idealbereich](https://labcom.cloud/pages/user-setting/ideal-ranges), gilt er für Ampel, Diagramm und Alarme, sonst gelten
+  die Grenzwerte unter Wasser → Parameter. Dort bleiben die eigenen immer änderbar. Passt der Bereich aus LabCom nicht
+  zum Aquarium (z. B. Vorgaben für Pools), in der Zuordnung den Haken „Grenzwerte aus LabCom nehmen“ entfernen. Der
+  Zielwert kommt immer aus der App; liegt er außerhalb des Bereichs aus LabCom, zählt er nicht.
+- **Einheiten:** mg/l und ppm gelten als gleich, Alkalinität und Härte in mg/l CaCO₃ rechnet die App in °dH um
+  (17,848 mg/l = 1 °dH), µg/l in mg/l, mS/cm in µS/cm. Alles andere braucht einen **Umrechnungsfaktor** („Umrechnung
+  ändern“), auch wenn LabCom z. B. Nitrat-Stickstoff misst und die App Nitrat zeigen soll (Faktor 4,43).
+- **Außerhalb des Messbereichs:** Liefert das Photometer keinen Zahlenwert, bleibt der letzte Zahlenwert stehen und die
+  Kachel weist darauf hin.
+- **Token:** liegt verschlüsselt in der Datenbank und geht nur an `backend.labcom.cloud`. Alternativ
+  `AQUARIUM_LABCOM_TOKEN` in `aquarium.env` setzen; er hat Vorrang. Der Server braucht dafür Zugang zum Internet.
+
 ## HTTPS und Zugriff
 
 Am einfachsten mit einem Reverse Proxy im selben LXC, z. B. Caddy:
@@ -327,6 +362,10 @@ Log: `journalctl -u aquarium -f` (Docker: `docker compose logs -f`). Was bei ein
 | WhatsApp: „Die WhatsApp-Sitzung ist nicht verbunden“ | Handy der Zweitnummer war lange offline oder die Verknüpfung wurde gelöst. Im OpenWA-Dashboard neu koppeln (QR-Code) |
 | WhatsApp: Testnachricht „angenommen“, kommt aber nicht an | Einmal vom Handy an die Zweitnummer schreiben und sie als Kontakt speichern. Bei Gruppen muss die Zweitnummer Mitglied sein |
 | WhatsApp: „Das ist die Nummer der OpenWA-Sitzung selbst“ | Als Empfänger ist die Zweitnummer eingetragen. Die eigene Nummer oder eine Gruppe eintragen |
+| LabCom: „LabCom lehnt den API-Token ab“ | Token in LabCom gelöscht oder unvollständig kopiert. In LabCom unter Benutzereinstellungen einen neuen anlegen und eintragen |
+| LabCom: „LabCom nicht erreichbar“ | Der Server kommt nicht ins Internet oder erreicht `backend.labcom.cloud` nicht (Firewall, DNS). Die bisherigen Werte bleiben stehen |
+| LabCom: neue Messung fehlt | Die LabCom-App auf dem Handy muss erst synchronisieren. Danach auf der Seite Wasser „Jetzt abrufen“. Sonst die Zuordnung prüfen |
+| LabCom: „Messung liegt in der Zukunft“ | Uhr am Photometer stellen. Die Messung zählt, sobald ihr Zeitpunkt erreicht ist |
 | „Schaltprotokoll kann nicht gespeichert werden“ | Bucket `aquarium` fehlt oder der Token hat kein Schreibrecht |
 | Stromverbrauch um Faktor 1000 falsch | `unit` (`Wh`/`kWh`) beim Energiezähler stimmt nicht |
 | Push-Schalter nicht verfügbar | Seite läuft über HTTP statt HTTPS |

@@ -5,10 +5,11 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { JournalMarkers, markerSeries, markerTooltip, markersNear } from '../core/journal';
 import { MarkerToggle } from '../ui/marker-toggle';
-import { ApiService, JournalMarker, WaterEntry, WaterParam, WaterSeries, WaterTrend, WcMarker, fmt } from '../core/api';
+import { ApiService, JournalMarker, LabcomStatus, WaterEntry, WaterParam, WaterSeries, WaterTrend, WcMarker, fmt } from '../core/api';
 import { WaterChangeMarkers, wcNear, wcSeries, wcTooltip } from '../core/wc-markers';
 import { TREND_ARROW, ago, crossText, parseNum, remText, targetText, toLocalInput, trendLabel, trendRate } from '../core/format';
 import { ReminderStore } from '../core/reminders';
+import { labIssueText, labStatusText } from '../core/labcom';
 import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
 import { Sparkline } from '../ui/sparkline';
@@ -22,6 +23,11 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
   imports: [ExportButton, FormsModule, EChart, Sparkline, MarkerToggle],
   template: `
     @if (error()) { <p class="alert" role="alert">{{ error() }}</p> }
+
+    @if (labLine(); as line) {
+      <p class="lab" [class.bad]="line.bad" role="status"><span>{{ line.text }}</span>
+        @if (session.canEdit()) { <button type="button" class="link" [disabled]="labBusy()" (click)="labRefresh()">{{ tr('lab.refresh') }}</button> }</p>
+    }
 
     @if (session.canEdit()) {
     <div class="bar">
@@ -52,7 +58,8 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
         <button type="button" class="card tile" [class.sel]="selected() === p.key" [attr.data-status]="p.status" (click)="select(p.key)">
           <span class="name">{{ p.name }}</span>
           <strong>{{ p.last ? fmtN(p.last.value, p.decimals) : '–' }}<small>{{ p.unit ? ' ' + p.unit : '' }}</small></strong>
-          <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}</span>
+          <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}{{ p.labcom?.current ? ' · LabCom' : '' }}</span>
+          @if (labIssue(p); as n) { <span class="sub issue">{{ n }}</span> }
           @if (target(p); as t) { <span class="muted sub">{{ t }}</span> }
           @if (p.trend; as td) {
             <span class="trend" [attr.data-rating]="td.rating"><span class="arrow" aria-hidden="true">{{ arrow(td) }}</span> {{ tLabel(td) }}</span>
@@ -135,6 +142,9 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
     h2 { font-size: 1.1rem; margin-bottom: 12px; }
     .alert { padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--alarm); }
     .bar { margin-bottom: 14px; }
+    .lab { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; margin: 0 0 10px; color: var(--muted); font-size: 0.9rem; }
+    .lab.bad span, .tile .issue { color: var(--warn); }
+    .lab .link:disabled { opacity: 0.4; }
     .card { margin-bottom: 18px; }
     .form { display: grid; gap: 12px; max-width: 760px; }
     .form h2 { margin: 0; }
@@ -232,7 +242,24 @@ export class WaterValues implements OnInit {
   active = computed(() => this.params().filter((p) => p.enabled));
   sel = computed(() => this.params().find((p) => p.key === this.selected()) ?? null);
 
-  ngOnInit() { this.load(true); }
+  // Wasserwerte aus LabCom (2.32.0)
+  lab = signal<LabcomStatus | null>(null);
+  labBusy = signal(false);
+  labLine = computed(() => { const s = this.lab(); return s ? labStatusText(s) : null; });
+  labIssue = (p: WaterParam) => labIssueText(p.labcom, ago);
+
+  ngOnInit() {
+    this.load(true);
+    this.api.labcomStatus().subscribe({ next: (s) => this.lab.set(s), error: () => this.lab.set(null) });
+  }
+
+  labRefresh() {
+    this.labBusy.set(true);
+    this.api.labcomRefresh().subscribe({
+      next: (s) => { this.labBusy.set(false); this.lab.set(s); this.load(); },
+      error: () => { this.labBusy.set(false); this.error.set(tl('settings.server_nicht_erreichbar')); },
+    });
+  }
 
   private load(first = false) {
     this.reminderStore.load();

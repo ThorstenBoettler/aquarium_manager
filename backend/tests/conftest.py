@@ -11,9 +11,10 @@ import yaml
 
 # Module mit Caches (lru_cache) oder globalen Singletons, die zwischen Tests zurückgesetzt werden
 _MODULES = ("config", "db", "water", "temperature", "power", "influx", "controls", "schedules", "failsafe", "prices",
-            "notifier", "costs", "auth", "heating", "sensor_watch", "whatsapp")
+            "notifier", "costs", "auth", "heating", "sensor_watch", "whatsapp", "labcom")
 _SINGLETONS = {"controls": "_controls", "schedules": "_scheduler", "failsafe": "_failsafe", "prices": "_book",
-               "notifier": "_notifier", "heating": "_heating", "sensor_watch": "_watch", "whatsapp": "_sender"}
+               "notifier": "_notifier", "heating": "_heating", "sensor_watch": "_watch", "whatsapp": "_sender",
+               "labcom": "_syncer"}
 
 
 def reset_state() -> None:
@@ -35,9 +36,11 @@ def reset_state() -> None:
     from app import backup, config, costs, i18n, main, mode_runner, modes, scenes, sensor_watch, updates, watchdog
 
     sensor_watch._sim = None
-    from app import whatsapp
+    from app import labcom, whatsapp
 
     whatsapp._transport = None
+    labcom._transport = None
+    labcom._readings = None
 
     modes.reset()
     mode_runner.reset()
@@ -75,7 +78,8 @@ def make_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
         path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
         monkeypatch.setenv("AQUARIUM_CONFIG", str(path))
         for var in ("AQUARIUM_PIN_HASH", "AQUARIUM_SECRET_KEY", "INFLUX_TOKEN", "IOBROKER_USER", "IOBROKER_PASS",
-                    "AQUARIUM_GITHUB_TOKEN", "INVOCATION_ID", "AQUARIUM_SUPERVISED", "AQUARIUM_OPENWA_TOKEN"):
+                    "AQUARIUM_GITHUB_TOKEN", "INVOCATION_ID", "AQUARIUM_SUPERVISED", "AQUARIUM_OPENWA_TOKEN",
+                    "AQUARIUM_LABCOM_TOKEN"):
             monkeypatch.delenv(var, raising=False)
         for k, v in env.items():
             monkeypatch.setenv(k, v)

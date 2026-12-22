@@ -178,13 +178,42 @@ export interface Reminder { due: number | null; state: 'ok' | 'soon' | 'overdue'
 export type WaterStatus = 'ok' | 'warn' | 'alarm' | 'none';
 export interface WaterParam {
   id: number; key: string; name: string; unit: string; decimals: number;
+  /** Grenzwerte, die gelten: aus LabCom, wenn dort welche stehen (limits_source), sonst die eigenen. */
   target_value: number | null; target_min: number | null; target_max: number | null; interval_days: number | null; enabled: boolean;
+  limits_source?: 'app' | 'labcom';
+  /** Die im Aquarien Manager gepflegten Grenzwerte (zum Bearbeiten). */
+  own?: { target_value: number | null; target_min: number | null; target_max: number | null };
+  /** Kommt der Wert aus LabCom (2.32.0)? */
+  labcom?: LabcomValue | null;
   last: { t: number; value: number } | null; status: WaterStatus; reminder: Reminder | null;
   /** Trend der letzten Messungen (null = zu wenige Messungen). */
   trend?: WaterTrend | null;
   /** Messwerte der letzten 90 Tage [ms, Wert] für den Mini-Verlauf. */
   spark?: [number, number][];
 }
+/** LabCom-Angaben zu einem Wasserwert; current = der letzte Wert stammt aus LabCom. */
+export interface LabcomValue { name: string; current: boolean; issue: LabcomIssue | null; issue_t: number | null; unit: string | null }
+export type LabcomIssue = 'over' | 'under' | 'text' | 'unit' | 'future' | 'empty';
+export interface LabcomStatus {
+  enabled: boolean; account_name: string | null; interval_min: number; ok: boolean | null; error: string | null;
+  checked: number | null; success: number | null;
+}
+export interface LabcomMapping { parameter: string; limits: boolean; factor: number | null }
+export interface LabcomConfig {
+  enabled: boolean; account_id: number | null; account_name: string | null; interval_min: number; parameters: Record<string, LabcomMapping>;
+}
+export interface LabcomToken { set: boolean; source: 'env' | 'app' | null; hint: string | null; unreadable: boolean }
+export interface LabcomSettings {
+  config: LabcomConfig; token: LabcomToken; status: LabcomStatus; overridden: boolean;
+  params: { key: string; name: string; unit: string; decimals: number; enabled: boolean }[];
+}
+/** Parameter einer Messstelle in LabCom mit letztem Messwert; factors = Umrechnung in die Einheit je Wasserwert. */
+export interface LabcomParameter {
+  name: string; unit: string; value: number | null; t: number | null; issue: LabcomIssue | null; min: number | null; max: number | null;
+  factors: Record<string, number | null>;
+}
+export interface LabcomAccount { id: number; name: string; parameters: LabcomParameter[]; suggest: Record<string, string> }
+export interface LabcomProbe { ok: boolean; error: string | null; accounts: LabcomAccount[] }
 export interface WaterTrend {
   direction: 'up' | 'down' | 'stable'; rating: 'good' | 'bad' | 'neutral'; per_week: number; n: number; since: number;
   line: [[number, number], [number, number]]; cross: { t: number; bound: number } | null;
@@ -486,6 +515,13 @@ export class ApiService {
   waSessions(value: unknown, token: string | null): Observable<WaSessions> { return this.http.post<WaSessions>('/api/settings/openwa/sessions', { value, token }); }
   waGroups(value: unknown, token: string | null): Observable<WaGroups> { return this.http.post<WaGroups>('/api/settings/openwa/groups', { value, token }); }
   waTest(value: unknown, token: string | null): Observable<WaTestResult> { return this.http.post<WaTestResult>('/api/settings/openwa/test', { value, token }); }
+  // ---- Wasserwerte aus LabCom (2.32.0)
+  labcomStatus(): Observable<LabcomStatus> { return this.http.get<LabcomStatus>('/api/water/labcom'); }
+  labcomRefresh(): Observable<LabcomStatus> { return this.http.post<LabcomStatus>('/api/water/labcom/refresh', {}); }
+  labcomSettings(): Observable<LabcomSettings> { return this.http.get<LabcomSettings>('/api/settings/labcom'); }
+  labcomSetToken(token: string): Observable<LabcomToken> { return this.http.put<LabcomToken>('/api/settings/labcom/token', { token }); }
+  labcomClearToken(): Observable<LabcomToken> { return this.http.delete<LabcomToken>('/api/settings/labcom/token'); }
+  labcomProbe(token: string | null): Observable<LabcomProbe> { return this.http.post<LabcomProbe>('/api/settings/labcom/probe', { token }); }
   simulateSensor(cause: 'offline' | 'read' | 'silent' | null): Observable<{ ok: boolean; sensor: SensorStatus | null }> {
     return this.http.post<{ ok: boolean; sensor: SensorStatus | null }>('/api/settings/simulate-sensor', { cause });
   }

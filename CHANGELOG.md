@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.32.0]
+
+### Wasserwerte wahlweise aus der LabCom-Cloud
+- **Neue Quelle LabCom** (Photometer PoolLab und PrimeLab, [labcom.cloud](https://labcom.cloud/)): Unter Einstellungen →
+  **Wasserwerte aus LabCom** den API-Token eintragen, Messstelle auswählen und die Wasserwerte zuordnen (passende
+  Namen schlägt die App vor). Standardmäßig aus. Von Hand eintragen geht weiterhin, auch für zugeordnete Werte.
+- **Immer der letzte Messwert:** Die App fragt LabCom alle 15 Minuten ab (einstellbar) und übernimmt je Wasserwert die
+  neueste Messung mit ihrem Zeitpunkt. Ampel, Trend, Diagramm, Erinnerung, Alarme, Salzrechner und Export arbeiten
+  damit wie mit einem eingetragenen Wert. **Jetzt abrufen** auf der Seite Wasser fragt sofort. Wird die letzte
+  Messung in LabCom berichtigt oder gelöscht, zieht die App nach; in der App geänderte oder gelöschte Werte bleiben so.
+- **Grenzwerte:** Stehen in LabCom welche, gelten sie, sonst die aus dem Aquarien Manager. Je Wasserwert abwählbar.
+  Die eigenen bleiben gespeichert und unter Wasser → Parameter änderbar.
+- **Einheiten** rechnet die App um, z. B. Alkalinität von mg/l CaCO₃ in °dH. Passt eine Einheit nicht zusammen, wird
+  der Wert erst mit eingetragenem Umrechnungsfaktor übernommen. Lag die letzte Messung außerhalb des Messbereichs,
+  steht das auf der Kachel.
+
+### Behoben
+- **Einstellungen → System:** Bei „Sensorüberwachung“ und „WhatsApp-Versand“ stand statt des Namens der interne
+  Textschlüssel.
+
 ## [2.31.0]
 
 ### Strömungspumpe: Zeitplan wahlweise von der App oder von der SmartDrift

@@ -387,6 +387,24 @@ class WaterValue(Base):
     value: Mapped[float]
 
 
+class LabcomReading(Base):
+    """Zuletzt aus LabCom übernommener Messwert je Wasserwert (2.32.0, app/labcom.py), dazu die Grenzwerte aus LabCom.
+    `t`/`value` stehen so auch in water_values; `raw`, `unit`, `ideal_low`, `ideal_high` sind wie von LabCom geliefert."""
+    __tablename__ = "labcom_readings"
+    parameter: Mapped[str] = mapped_column(String(60), primary_key=True)  # Schlüssel aus water_parameters
+    account_id: Mapped[int] = mapped_column(BigInteger)
+    name: Mapped[str] = mapped_column(String(120))  # Parameter in LabCom
+    measurement_id: Mapped[str | None] = mapped_column(String(40), default=None)
+    t: Mapped[int | None] = mapped_column(BigInteger, default=None)  # Zeitpunkt der Messung in ms (UTC)
+    raw: Mapped[str | None] = mapped_column(String(40), default=None)
+    unit: Mapped[str] = mapped_column(String(40), default="")
+    value: Mapped[float | None] = mapped_column(default=None)  # umgerechnet in die Einheit der App
+    ideal_low: Mapped[float | None] = mapped_column(default=None)
+    ideal_high: Mapped[float | None] = mapped_column(default=None)
+    issue: Mapped[str | None] = mapped_column(String(12), default=None)  # over, under, text, unit, future, empty
+    issue_t: Mapped[int | None] = mapped_column(BigInteger, default=None)
+
+
 class AlarmPeriod(Base):
     """Alarm-Historie (2.26.0): ein Abschnitt je Alarm und Stufe, für die Bänder im Temperaturverlauf. Zeiten in UTC
     ohne Zeitzone; `end` leer = läuft noch. Geschrieben vom Benachrichtigungsdienst (alarm_log.record)."""

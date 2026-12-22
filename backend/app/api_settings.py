@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import auth, backup, features, units, updates, watchdog, whatsapp
+from . import auth, backup, features, labcom, units, updates, watchdog, whatsapp
 from . import config
 from .config import (
     SECTIONS, MeterCfg, build_config, get_config, read_overrides, section_value, valid_overrides, write_override,
@@ -73,6 +73,8 @@ def _check(section: str, value: dict | None) -> object:
         other = whatsapp.token_info(wa.url)["other_host"]
         raise HTTPException(422, _("WhatsApp: Für diese Server-Adresse ist noch kein API-Token gespeichert. Bitte den Token eingeben.")
                             if other else _("WhatsApp: Bitte den API-Token eingeben."))
+    if section == "labcom" and cand.labcom.enabled and not labcom.get_token():
+        raise HTTPException(422, _("LabCom: Bitte den API-Token eingeben."))
     return cand
 
 
@@ -419,6 +421,59 @@ async def openwa_test(body: WaProbe, request: Request):
     """Erreichbarkeit, Token, Sitzung und Empfänger prüfen, dann eine Testnachricht senden."""
     c = _wa_cfg(body.value, ("url", "session_id", "target"))
     return await whatsapp.run_test(c, _wa_token(c, body.token), auth.user_of(request).username)
+
+
+# ------------------------------------------------------------------ Wasserwerte aus LabCom (2.32.0)
+class LabcomTokenIn(BaseModel):
+    token: str = Field(max_length=2000)
+
+
+class LabcomProbe(BaseModel):
+    token: str | None = Field(None, max_length=2000)  # gerade eingegeben; leer = gespeicherter Token
+
+
+def _water_params():  # noqa: ANN202
+    from .api_water import _load_params
+
+    return _load_params()
+
+
+@router.get("/settings/labcom")
+def get_labcom():
+    """Einstellungen für LabCom, Token (nur ob gesetzt), Zustand und die Wasserwerte zum Zuordnen."""
+    return {"config": get_config().labcom.model_dump(), "token": labcom.token_info(), "status": labcom.status_view(),
+            "overridden": "labcom" in read_overrides(),
+            "params": [{"key": p.key, "name": p.name, "unit": p.unit, "decimals": p.decimals, "enabled": p.enabled}
+                       for p in _water_params()]}
+
+
+@router.put("/settings/labcom/token")
+def put_labcom_token(body: LabcomTokenIn):
+    """Token speichern (verschlüsselt). Die Antwort enthält ihn nicht."""
+    try:
+        labcom.set_token(body.token)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return labcom.token_info()
+
+
+@router.delete("/settings/labcom/token")
+def delete_labcom_token():
+    labcom.clear_token()
+    return labcom.token_info()
+
+
+@router.post("/settings/labcom/probe")
+async def labcom_probe(body: LabcomProbe):
+    """Token prüfen und Messstellen mit ihren Parametern laden (nichts wird gespeichert)."""
+    typed = (body.token or "").strip()
+    try:
+        token = labcom.clean_token(typed) if typed else await asyncio.to_thread(labcom.get_token)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if not token:
+        raise HTTPException(422, _("LabCom: Bitte den API-Token eingeben."))
+    return await labcom.probe(token, await asyncio.to_thread(_water_params))
 
 
 def _schedule_exit() -> None:
