@@ -188,8 +188,8 @@ Wer mit einem PoolLab oder PrimeLab misst, kann die Werte aus der [LabCom-Cloud]
 sie einzutippen. Die App liest dort nur und holt je Wasserwert den **letzten Messwert**.
 
 **Einrichten** (Admin, Einstellungen → Wasserwerte aus LabCom):
-1. In LabCom unter [Benutzereinstellungen](https://labcom.cloud/pages/user-setting) einen API-Token anlegen und
-   kopieren.
+1. In LabCom in den [Benutzereinstellungen unter GraphQL-API](https://labcom.cloud/pages/user-setting/graphql-api)
+   einen API-Token anlegen und kopieren.
 2. In der App „Wasserwerte aus der LabCom-Cloud abrufen“ einschalten, den Token einfügen und **Messstellen laden**.
 3. Die Messstelle des Aquariums auswählen (gibt es nur eine, ist sie schon gewählt).
 4. **Zuordnung** prüfen: Jeder Wasserwert der App bekommt einen Parameter aus LabCom oder „nicht aus LabCom“. Darunter
@@ -203,7 +203,8 @@ Wie es arbeitet:
   neueste Wert, egal woher.
 - **Jede Messung einmal:** Wer einen übernommenen Wert in der App ändert oder löscht, bekommt ihn nicht wieder. Wird die
   letzte Messung in LabCom berichtigt oder gelöscht, ändert die App den übernommenen Wert mit.
-- **Grenzwerte:** Hat LabCom für den Parameter einen Idealbereich, gilt er für Ampel, Diagramm und Alarme, sonst gelten
+- **Grenzwerte:** Hat LabCom für den Parameter einen
+  [Idealbereich](https://labcom.cloud/pages/user-setting/ideal-ranges), gilt er für Ampel, Diagramm und Alarme, sonst gelten
   die Grenzwerte unter Wasser → Parameter. Dort bleiben die eigenen immer änderbar. Passt der Bereich aus LabCom nicht
   zum Aquarium (z. B. Vorgaben für Pools), in der Zuordnung den Haken „Grenzwerte aus LabCom nehmen“ entfernen. Der
   Zielwert kommt immer aus der App; liegt er außerhalb des Bereichs aus LabCom, zählt er nicht.

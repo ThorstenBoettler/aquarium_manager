@@ -26,7 +26,7 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
         @else if (d.token.set && d.token.source === 'app') {
           <p class="muted hint">{{ tr('lab.token_saved', { h: d.token.hint ?? '' }) }} <button type="button" class="link" (click)="clearToken()">{{ tr('lab.token_remove') }}</button></p>
         } @else if (d.token.source !== 'env') {
-          <p class="muted hint">{{ tr('lab.token_where') }} <a href="https://labcom.cloud/pages/user-setting" target="_blank" rel="noopener noreferrer">labcom.cloud</a></p>
+          <p class="muted hint">{{ tr('lab.token_where') }} <a href="https://labcom.cloud/pages/user-setting/graphql-api" target="_blank" rel="noopener noreferrer">labcom.cloud</a></p>
         }
         <div class="row">
           <button type="button" class="btn ghost" [disabled]="busy()" (click)="load()">{{ busy() ? tr('lab.loading') : accounts() ? tr('lab.reload') : tr('lab.load') }}</button>
