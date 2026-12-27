@@ -398,7 +398,9 @@ class LabcomReading(Base):
     t: Mapped[int | None] = mapped_column(BigInteger, default=None)  # Zeitpunkt der Messung in ms (UTC)
     raw: Mapped[str | None] = mapped_column(String(40), default=None)
     unit: Mapped[str] = mapped_column(String(40), default="")
-    value: Mapped[float | None] = mapped_column(default=None)  # umgerechnet in die Einheit der App
+    value: Mapped[float | None] = mapped_column(default=None)  # umgerechnet in die Einheit der App, mal scale
+    # Skalierungsfaktor, mit dem dieser Messwert übernommen wurde (2.33.0)
+    scale: Mapped[float] = mapped_column(default=1.0, server_default="1")
     ideal_low: Mapped[float | None] = mapped_column(default=None)
     ideal_high: Mapped[float | None] = mapped_column(default=None)
     issue: Mapped[str | None] = mapped_column(String(12), default=None)  # over, under, text, unit, future, empty

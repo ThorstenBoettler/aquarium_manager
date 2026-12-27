@@ -1,5 +1,5 @@
 import { LabcomMapping, LabcomParameter, LabcomStatus, LabcomValue, fmt } from './api';
-import { dtf, tl } from './i18n';
+import { dtf, lang, tl } from './i18n';
 
 /** Wasserwerte aus der LabCom-Cloud (2.32.0): Texte für die Seite Wasserwerte und die Einstellungen. */
 
@@ -24,6 +24,19 @@ export function labIssueText(v: LabcomValue | null | undefined, ago: (ms: number
   if (!v?.issue || v.issue === 'empty') return '';
   if (v.issue === 'unit') return tl('lab.issue_unit', { u: v.unit });
   return tl('lab.issue_' + v.issue, { d: v.issue_t ? ago(v.issue_t) : '' });
+}
+
+/** Beispiel zum Skalierungsfaktor mit dem letzten Messwert, z. B. „aus 5,2 werden 10,4 °dH“; '' = nichts zu zeigen. */
+export function labScaleExample(p: LabcomParameter, m: LabcomMapping, target: { key: string; unit: string; decimals: number }): string {
+  const f = m.factor ?? p.factors[target.key] ?? null;
+  if (p.value === null || f === null || !(m.scale > 0) || m.scale === 1) return '';
+  const v = p.value * f;
+  return tl('lab.scale_example', { a: fmt(v, target.decimals), b: fmt(v * m.scale, target.decimals) + (target.unit ? ' ' + target.unit : '') });
+}
+
+/** Zahl für ein Eingabefeld in der Schreibweise der Sprache, ohne Runden. */
+export function plainNum(v: number): string {
+  return lang() === 'de' ? String(v).replace('.', ',') : String(v);
 }
 
 export type LabPreview = { value: string; range: string; needsFactor: boolean };

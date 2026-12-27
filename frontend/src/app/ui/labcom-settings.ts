@@ -4,9 +4,9 @@ import { firstValueFrom } from 'rxjs';
 import { ApiService, LabcomAccount, LabcomConfig, LabcomMapping, LabcomSettings } from '../core/api';
 import { ago, parseNum } from '../core/format';
 import { t, tl } from '../core/i18n';
-import { labPreview, labStatusText } from '../core/labcom';
+import { labPreview, labScaleExample, labStatusText, plainNum } from '../core/labcom';
 
-interface Row { key: string; name: string; unit: string; decimals: number; parameter: string; limits: boolean; factor: string; showFactor: boolean }
+interface Row { key: string; name: string; unit: string; decimals: number; parameter: string; limits: boolean; factor: string; showFactor: boolean; scale: string }
 
 /** Einstellungen → Wasserwerte aus LabCom: Token, Messstelle und Zuordnung der Wasserwerte (2.32.0, nur Admin). */
 @Component({
@@ -47,11 +47,12 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
         @if (accountId !== null) {
           <h3>{{ tr('lab.mapping') }}</h3>
           <p class="muted hint">{{ tr('lab.mapping_hint') }}</p>
+          <p class="muted hint">{{ tr('lab.scale_hint') }}</p>
           <ul class="map">
             @for (r of rows; track r.key) {
               <li>
                 <label class="pair"><b>{{ r.name }}{{ r.unit ? ' (' + r.unit + ')' : '' }}</b>
-                  <select [name]="'lab_' + r.key" [attr.name]="'lab_' + r.key" [(ngModel)]="r.parameter" (ngModelChange)="r.factor = ''; r.showFactor = false">
+                  <select [name]="'lab_' + r.key" [attr.name]="'lab_' + r.key" [(ngModel)]="r.parameter" (ngModelChange)="r.factor = ''; r.showFactor = false; r.scale = ''">
                     <option value="">{{ tr('lab.manual') }}</option>
                     @if (r.parameter && !param(r)) { <option [value]="r.parameter">{{ r.parameter }}</option> }
                     @for (x of account()?.parameters ?? []; track x.name) { <option [value]="x.name">{{ x.name }}</option> }
@@ -67,6 +68,12 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
                     @if (v.needsFactor || r.showFactor || r.factor) {
                       <label class="factor">{{ tr('lab.factor') }} <input inputmode="decimal" [name]="'labf_' + r.key" [attr.name]="'labf_' + r.key" [(ngModel)]="r.factor" [placeholder]="tr('lab.factor_auto')" /></label>
                     } @else { <button type="button" class="link" (click)="r.showFactor = true">{{ tr('lab.factor_show') }}</button> }
+                  </div>
+                }
+                @if (r.parameter) {
+                  <div class="info">
+                    <label class="scale">{{ tr('lab.scale') }} <input inputmode="decimal" [name]="'labs_' + r.key" [attr.name]="'labs_' + r.key" [(ngModel)]="r.scale" placeholder="1" /></label>
+                    @if (scaleExample(r); as x) { <span class="muted">{{ x }}</span> }
                   </div>
                 }
               </li>
@@ -109,6 +116,8 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
     .info .check { font-size: 0.88rem; margin: 4px 0; }
     .info .bad { color: var(--warn); }
     .factor { width: 100%; max-width: 240px; margin-top: 6px; }
+    .scale { display: flex; align-items: center; gap: 10px; }
+    .scale input { width: 96px; }
     @media (min-width: 620px) { .info { margin-left: calc(40% + 7px); } }
     .link { background: none; border: 0; padding: 4px 0; color: var(--accent); min-height: 32px; }
     .warnbox, .okbox { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--warn); font-size: 0.92rem; }
@@ -157,14 +166,15 @@ export class LabcomSettingsCard implements OnInit {
     if (!this.intervals.includes(c.interval_min)) { this.intervals.push(c.interval_min); this.intervals.sort((a, b) => a - b); }
     this.rows = (this.data()?.params ?? []).filter((p) => p.enabled || c.parameters[p.key]).map((p) => {
       const m = c.parameters[p.key];
-      return { ...p, parameter: m?.parameter ?? '', limits: m?.limits ?? true, factor: m?.factor ? String(m.factor).replace('.', ',') : '', showFactor: false };
+      return { ...p, parameter: m?.parameter ?? '', limits: m?.limits ?? true, factor: m?.factor ? plainNum(m.factor) : '', showFactor: false, scale: m && m.scale !== 1 ? plainNum(m.scale) : '' };
     });
   }
 
   account() { return this.accounts()?.find((a) => a.id === this.accountId) ?? null; }
   param(r: Row) { return this.account()?.parameters.find((p) => p.name === r.parameter) ?? null; }
   preview(r: Row) { const p = this.param(r); return p ? labPreview(p, this.mapping(r), r, ago) : null; }
-  private mapping(r: Row): LabcomMapping { return { parameter: r.parameter, limits: r.limits, factor: parseNum(r.factor) }; }
+  scaleExample(r: Row) { const p = this.param(r); return p ? labScaleExample(p, this.mapping(r), r) : ''; }
+  private mapping(r: Row): LabcomMapping { return { parameter: r.parameter, limits: r.limits, factor: parseNum(r.factor), scale: parseNum(r.scale) ?? 1 }; }
 
   /** Messstellen laden: prüft den Token, wählt eine einzige Messstelle gleich aus und schlägt Zuordnungen vor. */
   load() {
@@ -187,7 +197,7 @@ export class LabcomSettingsCard implements OnInit {
     if (!a) return;
     this.accountName = a.name;
     for (const r of this.rows) {  // Zuordnungen, die es in dieser Messstelle nicht gibt, durch den Vorschlag ersetzen
-      if (!this.param(r)) { r.parameter = a.suggest[r.key] ?? ''; r.factor = ''; r.limits = true; }
+      if (!this.param(r)) { r.parameter = a.suggest[r.key] ?? ''; r.factor = ''; r.limits = true; r.scale = ''; }
     }
   }
 
@@ -202,6 +212,8 @@ export class LabcomSettingsCard implements OnInit {
     try {
       const bad = this.rows.find((r) => r.parameter && r.factor.trim() && !((parseNum(r.factor) ?? 0) > 0));
       if (this.enabled && bad) { this.err.set([tl('lab.factor_invalid', { n: bad.name })]); return; }
+      const badScale = this.rows.find((r) => r.parameter && r.scale.trim() && !((parseNum(r.scale) ?? 0) > 0));
+      if (this.enabled && badScale) { this.err.set([tl('lab.scale_invalid', { n: badScale.name })]); return; }
       if (this.enabled && this.token.trim()) await firstValueFrom(this.api.labcomSetToken(this.token.trim()));
       const parameters = Object.fromEntries(this.rows.filter((r) => r.parameter).map((r) => [r.key, this.mapping(r)]));
       const name = this.account()?.name ?? this.accountName;
