@@ -191,15 +191,17 @@ export interface WaterParam {
   /** Messwerte der letzten 90 Tage [ms, Wert] für den Mini-Verlauf. */
   spark?: [number, number][];
 }
-/** LabCom-Angaben zu einem Wasserwert; current = der letzte Wert stammt aus LabCom. */
-export interface LabcomValue { name: string; current: boolean; issue: LabcomIssue | null; issue_t: number | null; unit: string | null; scale: number }
+/** LabCom-Angaben zu einem Wasserwert; current = der letzte Wert stammt aus LabCom, under = als 0 übernommen, weil er
+    unter dem Messbereich lag (2.34.0). */
+export interface LabcomValue { name: string; current: boolean; issue: LabcomIssue | null; issue_t: number | null; unit: string | null; scale: number; under: boolean }
 export type LabcomIssue = 'over' | 'under' | 'text' | 'unit' | 'future' | 'empty';
 export interface LabcomStatus {
   enabled: boolean; account_name: string | null; interval_min: number; ok: boolean | null; error: string | null;
   checked: number | null; success: number | null;
 }
-/** factor = Umrechnung der Einheit (null = automatisch); scale = Skalierungsfaktor für neue Messwerte (2.33.0). */
-export interface LabcomMapping { parameter: string; limits: boolean; factor: number | null; scale: number }
+/** factor = Umrechnung der Einheit (null = automatisch); scale = Skalierungsfaktor für neue Messwerte (2.33.0);
+    under_zero = Messung unter dem Messbereich als 0 übernehmen (2.34.0). */
+export interface LabcomMapping { parameter: string; limits: boolean; factor: number | null; scale: number; under_zero: boolean }
 export interface LabcomConfig {
   enabled: boolean; account_id: number | null; account_name: string | null; interval_min: number; parameters: Record<string, LabcomMapping>;
 }

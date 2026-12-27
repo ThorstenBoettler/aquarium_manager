@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LabcomParameter, LabcomStatus } from './api';
 import { lang } from './i18n';
-import { clock, labIssueText, labPreview, labScaleExample, labStatusText } from './labcom';
+import { clock, labIssueText, labPreview, labScaleExample, labSource, labStatusText } from './labcom';
 
 describe('Wasserwerte aus LabCom', () => {
   const before = lang();
@@ -10,7 +10,7 @@ describe('Wasserwerte aus LabCom', () => {
   const noon = new Date(2026, 11, 22, 12, 5).getTime();
   const st: LabcomStatus = { enabled: true, account_name: 'Aquarium', interval_min: 15, ok: true, error: null, checked: Date.now(), success: Date.now() };
   const kh: LabcomParameter = { name: 'PL T-Alka', unit: 'mg/l CaCO3', value: 178.48, t: 1, issue: null, min: 142.784, max: 214.176, factors: { kh: 1 / 17.848, x: null } };
-  const own = { parameter: 'PL T-Alka', limits: true, factor: null, scale: 1 };
+  const own = { parameter: 'PL T-Alka', limits: true, factor: null, scale: 1, under_zero: false };
 
   it('zeigt Uhrzeit, an anderen Tagen mit Datum', () => {
     expect(clock(noon, noon + 3_600_000)).toBe('12:05');
@@ -46,9 +46,12 @@ describe('Wasserwerte aus LabCom', () => {
   });
 
   it('erklärt Messungen ohne brauchbaren Wert', () => {
-    const v = { name: 'PL Nitrate', current: false, issue: 'over' as const, issue_t: 1, unit: 'mg/l', scale: 1 };
+    const v = { name: 'PL Nitrate', current: false, issue: 'over' as const, issue_t: 1, unit: 'mg/l', scale: 1, under: false };
     expect(labIssueText(v, () => 'heute')).toBe('Letzte Messung über dem Messbereich (heute)');
     expect(labIssueText({ ...v, issue: 'empty' }, () => '')).toBe('');
     expect(labIssueText(null, () => '')).toBe('');
+    expect(labSource(v)).toBe('');
+    expect(labSource({ ...v, current: true })).toBe(' · LabCom');
+    expect(labSource({ ...v, current: true, under: true })).toBe(' · LabCom, unter dem Messbereich');
   });
 });

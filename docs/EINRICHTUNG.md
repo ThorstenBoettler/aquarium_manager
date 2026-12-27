@@ -215,7 +215,9 @@ Wie es arbeitet:
   Beispiel: Probe 1:1 mit destilliertem Wasser verdünnt, Faktor 2, aus 5,2 werden 10,4 °dH. Der Faktor gilt nur für
   Messungen, die danach dazukommen. Schon übernommene Werte und die Grenzwerte aus LabCom ändert er nicht.
 - **Außerhalb des Messbereichs (OverRange/UnderRange):** Solche Messungen ignoriert die App, auch wenn LabCom dafür eine
-  riesige Zahl liefert. Der letzte brauchbare Wert bleibt stehen und die Kachel weist darauf hin.
+  riesige Zahl liefert. Der letzte brauchbare Wert bleibt stehen und die Kachel weist darauf hin, bis ein neuerer Wert
+  da ist (aus LabCom oder von Hand). Bei Werten wie Nitrit oder Phosphat heißt UnderRange meist „praktisch nichts drin“;
+  mit **UnderRange als 0 speichern** in der Zuordnung zählt die Messung dort als 0.
 - **Token:** liegt verschlüsselt in der Datenbank und geht nur an `backend.labcom.cloud`. Alternativ
   `AQUARIUM_LABCOM_TOKEN` in `aquarium.env` setzen; er hat Vorrang. Der Server braucht dafür Zugang zum Internet.
 

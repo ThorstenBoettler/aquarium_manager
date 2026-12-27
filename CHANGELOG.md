@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.34.0]
+
+### Wasserwerte aus LabCom: UnderRange als 0
+- **„UnderRange als 0 speichern“** je Wasserwert unter Einstellungen → Wasserwerte aus LabCom (Standard aus, nicht beim
+  pH-Wert): Lag die Messung unter dem Messbereich, speichert die App 0 mit dem Zeitpunkt der Messung, statt sie zu
+  ignorieren. Sinnvoll z. B. bei Nitrit, Ammonium und Phosphat. Damit zählt sie auch als Messung für die Erinnerung. Die
+  Kachel zeigt dazu „LabCom, unter dem Messbereich“.
+
+### Behoben
+- **Hinweis zum Messbereich nach Eingabe von Hand:** „Letzte Messung über dem Messbereich“ blieb auf der Kachel stehen,
+  auch wenn danach ein Wert von Hand eingetragen war. Der Hinweis verschwindet jetzt, sobald ein neuerer Wert da ist.
+
 ## [2.33.0]
 
 ### Wasserwerte aus LabCom: eigener Skalierungsfaktor

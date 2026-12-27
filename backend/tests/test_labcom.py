@@ -266,6 +266,91 @@ def test_uebernommener_overrange_auch_wenn_in_labcom_geloescht(lab):  # noqa: AN
     assert lab.values() == {("kh", 5.2)}
 
 
+def _hinweis(lab, key: str) -> str | None:  # noqa: ANN001
+    """Hinweis auf der Kachel zum aktuellen Stand des Speichers."""
+    last = lab.store.latest().get(key)
+    return lab.l.param_view(param(key), last[0] if last else None)["issue"]
+
+
+@pytest.mark.parametrize("raw, issue", [("OVERRANGE", "over"), ("56028.5", "over"), ("UNDERRANGE", "under"), ("-56028.5", "under"), ("Fehler", "text")])
+def test_hinweis_verschwindet_mit_neuerem_wert_von_hand(lab, raw, issue):  # noqa: ANN001
+    from datetime import datetime, timedelta, timezone
+
+    lab.fake.add(1, "PL T-Alka", "5.2", 30, "°dH")
+    row = lab.fake.add(2, "PL T-Alka", raw, 2, "°dH")
+    lab.sync()
+    assert _hinweis(lab, "kh") == issue
+    at = datetime.fromtimestamp(row["timestamp"], timezone.utc)
+    lab.store.write({"kh": 7.0}, at - timedelta(hours=1))  # älter als die Messung: Hinweis bleibt
+    assert _hinweis(lab, "kh") == issue
+    lab.store.write({"kh": 7.5}, at.replace(second=0))  # gleiche Minute, Formular ohne Sekunden
+    for _ in range(2):
+        assert _hinweis(lab, "kh") is None
+        assert lab.l.param_view(param("kh"), lab.store.latest()["kh"][0])["current"] is False
+        lab.sync()
+    lab.fake.add(3, "PL T-Alka", raw, 1, "°dH")  # neue Messung außerhalb: wieder ein Hinweis
+    lab.sync()
+    assert _hinweis(lab, "kh") == issue and lab.store.latest()["kh"][1] == 7.5
+
+
+# ------------------------------------------------------------------ UnderRange als 0
+@pytest.mark.parametrize("raw, unit", [("UNDERRANGE", "mg/l"), ("-1000000", "mg/l"), ("-56028.5", "°dH"), ("<0.05", "mg/l")])
+def test_underrange_ignorieren_oder_als_null(lab, raw, unit):  # noqa: ANN001
+    from app.config import get_config
+
+    cfg = get_config().labcom.parameters["nitrat"]
+    lab.fake.add(1, "PL Nitrate", "5", 30, "mg/l")
+    row = lab.fake.add(2, "PL Nitrate", raw, 2, unit)
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0)} and _hinweis(lab, "nitrat") == "under"  # Standard: ignorieren
+
+    cfg.under_zero, cfg.scale = True, 2  # noch nicht übernommen: kommt jetzt
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0), ("nitrat", 0.0)}
+    t = row["timestamp"] * 1000
+    assert lab.store.latest()["nitrat"] == (t, 0.0)
+    view = lab.l.param_view(param("nitrat"), t)
+    assert (view["issue"], view["current"], view["under"]) == (None, True, True)
+
+    lab.store.delete("nitrat", t)  # in der App gelöscht: kommt nicht wieder
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0)}
+
+
+def test_underrange_als_null_bleibt_und_folgt_labcom(lab):  # noqa: ANN001
+    from app.config import get_config
+
+    cfg = get_config().labcom.parameters["nitrat"]
+    cfg.under_zero = True
+    lab.fake.add(1, "PL Nitrate", "5", 30, "mg/l")
+    lab.sync()
+    row = lab.fake.add(2, "PL Nitrate", "UNDERRANGE", 2, "?")
+    lab.sync()
+    cfg.under_zero = False  # abgewählt: übernommene Werte bleiben
+    for _ in range(2):
+        lab.sync()
+        assert lab.values() == {("nitrat", 5.0), ("nitrat", 0.0)}
+    cfg.under_zero = True
+    row.update(value="0.4", unit="mg/l")  # in LabCom berichtigt
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0), ("nitrat", 0.4)}
+    row.update(value="UNDERRANGE")
+    lab.sync()
+    lab.fake.rows.remove(row)  # in LabCom gelöscht
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0)}
+
+
+def test_overrange_bleibt_auch_mit_underrange_als_null_ignoriert(lab):  # noqa: ANN001
+    from app.config import get_config
+
+    get_config().labcom.parameters["nitrat"].under_zero = True
+    lab.fake.add(1, "PL Nitrate", "5", 30, "mg/l")
+    lab.fake.add(2, "PL Nitrate", "1000000", 2, "mg/l")
+    lab.sync()
+    assert lab.values() == {("nitrat", 5.0)} and _hinweis(lab, "nitrat") == "over"
+
+
 # ------------------------------------------------------------------ Skalierungsfaktor
 def test_skalierungsfaktor_nur_fuer_neue_messungen(lab):  # noqa: ANN001
     from app.config import get_config

@@ -6,7 +6,7 @@ import { ago, parseNum } from '../core/format';
 import { t, tl } from '../core/i18n';
 import { labPreview, labScaleExample, labStatusText, plainNum } from '../core/labcom';
 
-interface Row { key: string; name: string; unit: string; decimals: number; parameter: string; limits: boolean; factor: string; showFactor: boolean; scale: string }
+interface Row { key: string; name: string; unit: string; decimals: number; parameter: string; limits: boolean; factor: string; showFactor: boolean; scale: string; underZero: boolean }
 
 /** Einstellungen → Wasserwerte aus LabCom: Token, Messstelle und Zuordnung der Wasserwerte (2.32.0, nur Admin). */
 @Component({
@@ -48,11 +48,12 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
           <h3>{{ tr('lab.mapping') }}</h3>
           <p class="muted hint">{{ tr('lab.mapping_hint') }}</p>
           <p class="muted hint">{{ tr('lab.scale_hint') }}</p>
+          <p class="muted hint">{{ tr('lab.under_zero_hint') }}</p>
           <ul class="map">
             @for (r of rows; track r.key) {
               <li>
                 <label class="pair"><b>{{ r.name }}{{ r.unit ? ' (' + r.unit + ')' : '' }}</b>
-                  <select [name]="'lab_' + r.key" [attr.name]="'lab_' + r.key" [(ngModel)]="r.parameter" (ngModelChange)="r.factor = ''; r.showFactor = false; r.scale = ''">
+                  <select [name]="'lab_' + r.key" [attr.name]="'lab_' + r.key" [(ngModel)]="r.parameter" (ngModelChange)="r.factor = ''; r.showFactor = false; r.scale = ''; r.underZero = false">
                     <option value="">{{ tr('lab.manual') }}</option>
                     @if (r.parameter && !param(r)) { <option [value]="r.parameter">{{ r.parameter }}</option> }
                     @for (x of account()?.parameters ?? []; track x.name) { <option [value]="x.name">{{ x.name }}</option> }
@@ -74,6 +75,9 @@ interface Row { key: string; name: string; unit: string; decimals: number; param
                   <div class="info">
                     <label class="scale">{{ tr('lab.scale') }} <input inputmode="decimal" [name]="'labs_' + r.key" [attr.name]="'labs_' + r.key" [(ngModel)]="r.scale" placeholder="1" /></label>
                     @if (scaleExample(r); as x) { <span class="muted">{{ x }}</span> }
+                    @if (!isPh(r)) {
+                      <label class="check"><input type="checkbox" [name]="'labz_' + r.key" [attr.name]="'labz_' + r.key" [(ngModel)]="r.underZero" /> {{ tr('lab.under_zero') }}</label>
+                    }
                   </div>
                 }
               </li>
@@ -166,15 +170,17 @@ export class LabcomSettingsCard implements OnInit {
     if (!this.intervals.includes(c.interval_min)) { this.intervals.push(c.interval_min); this.intervals.sort((a, b) => a - b); }
     this.rows = (this.data()?.params ?? []).filter((p) => p.enabled || c.parameters[p.key]).map((p) => {
       const m = c.parameters[p.key];
-      return { ...p, parameter: m?.parameter ?? '', limits: m?.limits ?? true, factor: m?.factor ? plainNum(m.factor) : '', showFactor: false, scale: m && m.scale !== 1 ? plainNum(m.scale) : '' };
+      return { ...p, parameter: m?.parameter ?? '', limits: m?.limits ?? true, factor: m?.factor ? plainNum(m.factor) : '', showFactor: false, scale: m && m.scale !== 1 ? plainNum(m.scale) : '', underZero: m?.under_zero ?? false };
     });
   }
 
   account() { return this.accounts()?.find((a) => a.id === this.accountId) ?? null; }
   param(r: Row) { return this.account()?.parameters.find((p) => p.name === r.parameter) ?? null; }
   preview(r: Row) { const p = this.param(r); return p ? labPreview(p, this.mapping(r), r, ago) : null; }
+  /** Beim pH-Wert wäre 0 falsch, dort gibt es die Auswahl nicht. */
+  isPh(r: Row) { return r.key === 'ph' || /^ph\b/i.test(r.name); }
   scaleExample(r: Row) { const p = this.param(r); return p ? labScaleExample(p, this.mapping(r), r) : ''; }
-  private mapping(r: Row): LabcomMapping { return { parameter: r.parameter, limits: r.limits, factor: parseNum(r.factor), scale: parseNum(r.scale) ?? 1 }; }
+  private mapping(r: Row): LabcomMapping { return { parameter: r.parameter, limits: r.limits, factor: parseNum(r.factor), scale: parseNum(r.scale) ?? 1, under_zero: r.underZero && !this.isPh(r) }; }
 
   /** Messstellen laden: prüft den Token, wählt eine einzige Messstelle gleich aus und schlägt Zuordnungen vor. */
   load() {
@@ -197,7 +203,7 @@ export class LabcomSettingsCard implements OnInit {
     if (!a) return;
     this.accountName = a.name;
     for (const r of this.rows) {  // Zuordnungen, die es in dieser Messstelle nicht gibt, durch den Vorschlag ersetzen
-      if (!this.param(r)) { r.parameter = a.suggest[r.key] ?? ''; r.factor = ''; r.limits = true; r.scale = ''; }
+      if (!this.param(r)) { r.parameter = a.suggest[r.key] ?? ''; r.factor = ''; r.limits = true; r.scale = ''; r.underZero = false; }
     }
   }
 
