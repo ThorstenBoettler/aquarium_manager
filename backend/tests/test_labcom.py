@@ -200,6 +200,117 @@ def test_ausserhalb_messbereich_und_uhr_falsch(lab):  # noqa: ANN001
     assert lab.l.param_view(param("gh"), None) is None  # nicht zugeordnet
 
 
+@pytest.mark.parametrize("raw, unit, issue", [
+    ("1000000", "mg/l", "over"), ("-1000000.0", "mg/l", "under"), ("1000000", "pH", "over"), ("1000000", "", "over"),
+    ("56028.5", "°dH", "over"), ("100000", "°fH", "over"), ("9991.3", "mmol/l", "over"), ("1000", "g/l", "over"),
+    ("1000000", "µg/l", "over"), ("1000000000", "µg/l", "over"), ("-56028,5", "°dH", "under"), ("OVERRANGE", "mg/l", "over"),
+    ("UNDERRANGE", "mg/l", "under"), (">500", "mg/l", "over"), ("inf", "mg/l", "over"),
+    ("5.2", "°dH", None), ("500", "mg/l CaCO3", None), ("1350", "mg/l", None), ("53000", "µS/cm", None), ("35000", "ppm", None),
+    ("8.1", "pH", None), ("0", "mg/l", None), ("-120", "mV", None), ("", "mg/l", None), ("nan", "mg/l", None), ("kaputt", "", None),
+])
+def test_ausserhalb_messbereich_erkennen(raw, unit, issue):  # noqa: ANN001
+    from app.labcom import Measurement, range_issue
+
+    assert range_issue(raw, unit) == issue
+    if issue:
+        assert Measurement("PL x", 1, raw, unit).value is None
+
+
+def test_overrange_als_zahl_wird_ignoriert(lab):  # noqa: ANN001
+    lab.fake.add(1, "PL T-Alka", "5.2", 30, "°dH")
+    lab.sync()
+    lab.fake.add(2, "PL T-Alka", "56028.5", 2, "°dH")
+    lab.sync()
+    assert lab.values() == {("kh", 5.2)}
+    assert lab.l.param_view(param("kh"), None)["issue"] == "over"
+
+
+def _uebernommen_wie_2_32(lab, key: str, row: dict, value: float) -> None:  # noqa: ANN001
+    """Stand nach 2.32.0: Die Messung `row` ist als `value` übernommen."""
+    from datetime import datetime, timezone
+
+    from app.db import LabcomReading, session
+
+    lab.store.write({key: value}, datetime.fromtimestamp(row["timestamp"], timezone.utc))
+    with session() as s:
+        s.merge(LabcomReading(parameter=key, account_id=7, name=row["parameter"], measurement_id=str(row["id"]), t=row["timestamp"] * 1000,
+                              raw=str(row["value"]), unit=row["unit"], value=value))
+    lab.l._readings = None
+
+
+def test_uebernommener_overrange_verschwindet(lab):  # noqa: ANN001
+    from datetime import datetime, timezone
+
+    first = lab.fake.add(1, "PL T-Alka", "5.2", 30, "°dH")
+    _uebernommen_wie_2_32(lab, "kh", first, 5.2)
+    lab.store.write({"kh": 5.4}, datetime.fromtimestamp(first["timestamp"], timezone.utc))  # in der App berichtigt
+    for i, h in ((2, 20), (3, 2)):
+        _uebernommen_wie_2_32(lab, "kh", lab.fake.add(i, "PL T-Alka", "56028.5", h, "°dH"), 56028.5)
+    ph = lab.fake.add(4, "PL pH", "1000000", 2, "pH")
+    _uebernommen_wie_2_32(lab, "ph", ph, 1_000_000.0)
+    by_hand = lab.fake.add(5, "PL Nitrate", "1000000", 2, "mg/l")
+    _uebernommen_wie_2_32(lab, "nitrat", by_hand, 1_000_000.0)
+    lab.store.write({"nitrat": 60.0}, datetime.fromtimestamp(by_hand["timestamp"], timezone.utc))
+    for _ in range(2):
+        lab.sync()
+        assert lab.values() == {("kh", 5.4), ("nitrat", 60.0)}
+    assert lab.l.param_view(param("ph"), None)["issue"] == "over"
+
+
+def test_uebernommener_overrange_auch_wenn_in_labcom_geloescht(lab):  # noqa: ANN001
+    row = lab.fake.add(2, "PL T-Alka", "56028.5", 2, "°dH")
+    _uebernommen_wie_2_32(lab, "kh", row, 56028.5)
+    lab.fake.rows.clear()
+    lab.fake.add(1, "PL T-Alka", "5.2", 30, "°dH")
+    lab.sync()
+    assert lab.values() == {("kh", 5.2)}
+
+
+# ------------------------------------------------------------------ Skalierungsfaktor
+def test_skalierungsfaktor_nur_fuer_neue_messungen(lab):  # noqa: ANN001
+    from app.config import get_config
+
+    lab.fake.add(1, "PL T-Alka", "5.0", 50, "°dH", 6, 10)
+    lab.sync()
+    get_config().labcom.parameters["kh"].scale = 2
+    lab.sync()
+    assert lab.values() == {("kh", 5.0)}  # schon übernommen, bleibt
+    row = lab.fake.add(2, "PL T-Alka", "5.2", 2, "°dH", 6, 10)
+    lab.sync()
+    assert lab.values() == {("kh", 5.0), ("kh", 10.4)}
+    lim = lab.l.limits(param("kh"))
+    assert (lim.min, lim.max) == (6, 10)  # Grenzwerte gelten für den echten Wert, ohne Faktor
+    assert lab.l.param_view(param("kh"), None)["scale"] == 2
+
+    get_config().labcom.parameters["kh"].scale = 3
+    lab.sync()
+    assert ("kh", 10.4) in lab.values()
+    row["value"] = "5.3"  # in LabCom berichtigt: gleiche Messung, gleicher Faktor
+    lab.sync()
+    assert lab.values() == {("kh", 5.0), ("kh", 10.6)}
+    lab.fake.rows.remove(row)  # gelöscht: Der ältere Wert bleibt, wie er übernommen wurde
+    for _ in range(2):
+        lab.sync()
+        assert lab.values() == {("kh", 5.0)}
+
+
+def test_skalierungsfaktor_zusaetzlich_zur_umrechnung(lab):  # noqa: ANN001
+    from app.config import LabcomParamCfg, get_config
+
+    p = get_config().labcom.parameters
+    p["kh"].scale, p["nitrat"].factor, p["nitrat"].scale = 2, 4.43, 2
+    lab.fake.add(1, "PL T-Alka", "89.24", 2, "mg/l CaCO3")
+    lab.fake.add(2, "PL Nitrate", "1.5", 2, "mg/l")
+    lab.sync()
+    assert lab.values() == {("kh", 10.0), ("nitrat", 13.29)}
+    p["nitrat"].factor = 4  # Umrechnung der Einheit berichtigt: gilt auch für den letzten Wert
+    lab.sync()
+    assert lab.values() == {("kh", 10.0), ("nitrat", 12.0)}
+    for bad in (0, -1, 1e9):
+        with pytest.raises(ValueError):
+            LabcomParamCfg(parameter="PL pH", scale=bad)
+
+
 def test_fremde_einheit_braucht_faktor(lab):  # noqa: ANN001
     from app.config import get_config
 

@@ -209,10 +209,13 @@ Wie es arbeitet:
   zum Aquarium (z. B. Vorgaben für Pools), in der Zuordnung den Haken „Grenzwerte aus LabCom nehmen“ entfernen. Der
   Zielwert kommt immer aus der App; liegt er außerhalb des Bereichs aus LabCom, zählt er nicht.
 - **Einheiten:** mg/l und ppm gelten als gleich, Alkalinität und Härte in mg/l CaCO₃ rechnet die App in °dH um
-  (17,848 mg/l = 1 °dH), µg/l in mg/l, mS/cm in µS/cm. Alles andere braucht einen **Umrechnungsfaktor** („Umrechnung
-  ändern“), auch wenn LabCom z. B. Nitrat-Stickstoff misst und die App Nitrat zeigen soll (Faktor 4,43).
-- **Außerhalb des Messbereichs:** Liefert das Photometer keinen Zahlenwert, bleibt der letzte Zahlenwert stehen und die
-  Kachel weist darauf hin.
+  (17,848 mg/l = 1 °dH), µg/l in mg/l, mS/cm in µS/cm. Alles andere braucht einen **Umrechnungsfaktor** („Einheit
+  anders umrechnen“), auch wenn LabCom z. B. Nitrat-Stickstoff misst und die App Nitrat zeigen soll (Faktor 4,43).
+- **Skalierungsfaktor:** Je Wasserwert multipliziert die App neue Messwerte damit, zusätzlich zur Umrechnung der Einheit.
+  Beispiel: Probe 1:1 mit destilliertem Wasser verdünnt, Faktor 2, aus 5,2 werden 10,4 °dH. Der Faktor gilt nur für
+  Messungen, die danach dazukommen. Schon übernommene Werte und die Grenzwerte aus LabCom ändert er nicht.
+- **Außerhalb des Messbereichs (OverRange/UnderRange):** Solche Messungen ignoriert die App, auch wenn LabCom dafür eine
+  riesige Zahl liefert. Der letzte brauchbare Wert bleibt stehen und die Kachel weist darauf hin.
 - **Token:** liegt verschlüsselt in der Datenbank und geht nur an `backend.labcom.cloud`. Alternativ
   `AQUARIUM_LABCOM_TOKEN` in `aquarium.env` setzen; er hat Vorrang. Der Server braucht dafür Zugang zum Internet.
 

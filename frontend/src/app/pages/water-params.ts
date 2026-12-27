@@ -4,6 +4,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, ParamDraft, WaterParam } from '../core/api';
 import { parseNum, targetText } from '../core/format';
+import { plainNum } from '../core/labcom';
 import { ReminderStore } from '../core/reminders';
 
 interface Form { key?: string; name: string; unit: string; decimals: string; target: string; min: string; max: string; interval: string; enabled: boolean }
@@ -125,7 +126,7 @@ export class WaterParams implements OnInit {
   labNote(p: WaterParam) {
     if (!p.labcom) return '';
     const own = targetText({ ...p, ...(p.own ?? {}) });
-    return tl('lab.param_from', { n: p.labcom.name }) + (p.limits_source === 'labcom'
+    return tl('lab.param_from', { n: p.labcom.name }) + (p.labcom.scale !== 1 ? ` × ${plainNum(p.labcom.scale)}` : '') + (p.limits_source === 'labcom'
       ? ` · ${tl('lab.limits_labcom')}${own ? ` (${tl('lab.limits_own', { v: own })})` : ''}` : ` · ${tl('lab.limits_app')}`);
   }
 

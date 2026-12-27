@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen am Aquarien Manager. Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [2.33.0]
+
+### Wasserwerte aus LabCom: eigener Skalierungsfaktor
+- **Skalierungsfaktor je Wasserwert** unter Einstellungen → Wasserwerte aus LabCom: Die App multipliziert damit jeden
+  neuen Messwert, z. B. macht Faktor 2 aus einer KH von 5,2 den Wert 10,4 (etwa bei 1:1 verdünnter Probe). Schon
+  übernommene Werte bleiben, wie sie sind, ebenso die Grenzwerte aus LabCom. Unter Wasser → Parameter steht der Faktor
+  neben dem Namen aus LabCom.
+- Der bisherige Faktor für unpassende Einheiten heißt jetzt „Umrechnung der Einheit“.
+
+### Behoben
+- **Messung über dem Messbereich (OverRange):** LabCom liefert dafür teils eine riesige Zahl statt eines Textes (bei KH
+  rund 56028 °dH). Die App hat sie als Messwert übernommen. Jetzt ignoriert sie solche Messungen, die Kachel zeigt den
+  letzten brauchbaren Wert mit dem Hinweis „über dem Messbereich“. Bereits übernommene OverRange-Werte entfernt sie beim
+  ersten Abruf nach dem Update.
+
 ## [2.32.0]
 
 ### Wasserwerte wahlweise aus der LabCom-Cloud

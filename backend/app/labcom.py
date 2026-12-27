@@ -5,7 +5,8 @@ letzten Messwert und legt ihn mit dem Zeitpunkt der Messung bei den eigenen Wass
 Erinnerung, Alarme, Salzrechner und Export arbeiten damit wie mit einem selbst eingetragenen Wert.
 
 Schnittstelle: GraphQL per POST an API_URL, der Token steht unverändert im Header `Authorization`. Die App liest nur.
-Zeiten kommen als Unix-Sekunden, Messwerte als Text ("7.2", außerhalb des Messbereichs "OVERRANGE"/"UNDERRANGE").
+Zeiten kommen als Unix-Sekunden, Messwerte als Text ("7.2", außerhalb des Messbereichs "OVERRANGE"/"UNDERRANGE" oder eine
+unmöglich große Zahl, siehe range_issue).
 
 Grenzwerte: Stehen in LabCom welche (ideal_low/ideal_high der neuesten Messung) und ist das für den Wert nicht
 abgewählt, gelten sie; sonst gelten die aus dem Aquarien Manager. Die eigenen bleiben immer gespeichert.
@@ -47,6 +48,11 @@ MIN_GAP_S = 15                  # „Jetzt abrufen“ fragt LabCom höchstens so
 FUTURE_MS = 5 * 60_000          # Messungen, die weiter in der Zukunft liegen, zählen noch nicht
 MAX_VALUE = 1_000_000
 MG_CACO3_PER_DH = 17.848        # 1 °dH = 17,848 mg/l CaCO₃
+# Außerhalb des Messbereichs schreibt das Photometer 1000000 bzw. -1000000 statt eines Messwerts. LabCom rechnet auch
+# diese Zahl in die gewählte Einheit um (KH in °dH: rund 56028), deshalb zählt ab hier alles als „außerhalb“, je Art der
+# Einheit in deren Grundeinheit (_unit). Echte Messwerte liegen weit darunter.
+OUT_OF_RANGE_RAW = 900_000
+OUT_OF_RANGE = {"mass": 100_000, "none": 100_000, "hardness": 100_000 / MG_CACO3_PER_DH, "conductivity": 500_000, "molar": 1000}
 _transport: httpx.AsyncBaseTransport | None = None  # Tests: httpx.MockTransport statt Netz
 
 
@@ -127,8 +133,13 @@ class Measurement:
     ideal_high: float | None = None
 
     @property
+    def range_issue(self) -> str | None:
+        return range_issue(self.raw, self.unit)
+
+    @property
     def value(self) -> float | None:
-        return number(self.raw)
+        """Messwert oder None (kein Zahlenwert, außerhalb des Messbereichs)."""
+        return None if self.range_issue else number(self.raw)
 
 
 @dataclass
@@ -147,6 +158,26 @@ def number(v: object) -> float | None:
     except ValueError:
         return None
     return n if math.isfinite(n) and abs(n) <= MAX_VALUE else None
+
+
+def range_issue(raw: str, unit: str) -> str | None:
+    """"over"/"under", wenn das Photometer über bzw. unter seinem Messbereich war, sonst None. LabCom liefert dann einen
+    Text ("OVERRANGE", "<0.05") oder die Kennzahl des Photometers (siehe OUT_OF_RANGE)."""
+    s = raw.strip().upper()
+    if "OVER" in s or s.startswith(">"):
+        return "over"
+    if "UNDER" in s or s.startswith("<"):
+        return "under"
+    try:
+        v = float(s.replace(",", "."))
+    except ValueError:
+        return None
+    if math.isnan(v):
+        return None
+    art, factor = ("molar", 1.0) if re.search(r"mol|eq/l|val/l", unit.lower()) else _unit(unit)
+    if abs(v) < OUT_OF_RANGE_RAW and abs(v * factor) < OUT_OF_RANGE.get(art, OUT_OF_RANGE_RAW):
+        return None
+    return "over" if v > 0 else "under"
 
 
 def _time_ms(v: object) -> int | None:
@@ -374,7 +405,7 @@ def param_view(p: WaterParameter, last_ms: int | None) -> dict | None:
         return None
     r = readings().get(p.key)
     return {"name": m.parameter, "current": bool(r and r.t is not None and r.t == last_ms),
-            "issue": r.issue if r else None, "issue_t": r.issue_t if r else None, "unit": r.unit if r else None}
+            "issue": r.issue if r else None, "issue_t": r.issue_t if r else None, "unit": r.unit if r else None, "scale": m.scale}
 
 
 # ------------------------------------------------------------------ Abgleich
@@ -387,24 +418,44 @@ def judge(rows: list[Measurement], now_ms: int) -> tuple[Measurement | None, Mea
     newest = past[0]
     numeric = next((m for m in past if m.value is not None), None)
     if newest.value is None:
-        raw = newest.raw.upper()
-        code = "over" if "OVER" in raw or raw.startswith(">") else "under" if "UNDER" in raw or raw.startswith("<") else "text"
-        return newest, numeric, code, newest.t
+        return newest, numeric, newest.range_issue or "text", newest.t
     return newest, numeric, "future" if ahead else None, ahead[0].t if ahead else None
+
+
+def _stored_at(store, key: str, t: int) -> float | None:  # noqa: ANN001
+    """Wert, der in der App zu diesem Zeitpunkt steht."""
+    at = datetime.fromtimestamp(t / 1000, timezone.utc)
+    end = datetime.fromtimestamp((t + 1) / 1000, timezone.utc)
+    return next((v for pt, v in store.series(key, at, end) if pt == t), None)
 
 
 def _holds(store, key: str, t: int, value: float) -> bool:  # noqa: ANN001
     """Steht in der App zu diesem Zeitpunkt noch genau der übernommene Wert?"""
-    at = datetime.fromtimestamp(t / 1000, timezone.utc)
-    end = datetime.fromtimestamp((t + 1) / 1000, timezone.utc)
-    return any(pt == t and math.isclose(v, value, abs_tol=1e-9) for pt, v in store.series(key, at, end))
+    v = _stored_at(store, key, t)
+    return v is not None and math.isclose(v, value, abs_tol=1e-9)
+
+
+def _drop_out_of_range(store, key: str, unit: str, times: set[int]) -> int:  # noqa: ANN001
+    """Werte entfernen, die 2.32.0 aus Messungen außerhalb des Messbereichs übernommen hat. Von Hand berichtigte Werte
+    zum selben Zeitpunkt bleiben."""
+    n = 0
+    for t in sorted(times):
+        v = _stored_at(store, key, t)
+        if v is not None and range_issue(str(v), unit):
+            store.delete(key, t)
+            log.info("LabCom: %s %s entfernt (Messung außerhalb des Messbereichs)", key, v)
+            n += 1
+    return n
 
 
 def apply(cfg: LabcomCfg, account: Account, now_ms: int) -> int:
     """Letzte Messwerte einer Messstelle übernehmen. Liefert die Zahl der neuen oder geänderten Werte.
 
     Jede Messung wird genau einmal übernommen: Wer den Wert danach in der App ändert oder löscht, bekommt ihn nicht
-    wieder. Wird die Messung in LabCom geändert oder gelöscht, zieht die App den übernommenen Wert nach."""
+    wieder. Wird die Messung in LabCom geändert oder gelöscht, zieht die App den übernommenen Wert nach.
+
+    Der Skalierungsfaktor (`scale`) gilt nur für neue Messungen: Eine übernommene Messung behält den Faktor, mit dem sie
+    übernommen wurde. Eine geänderte Umrechnung der Einheit (`factor`) gilt dagegen auch für den letzten Wert."""
     global _readings
     from sqlalchemy import select
 
@@ -426,16 +477,24 @@ def apply(cfg: LabcomCfg, account: Account, now_ms: int) -> int:
         old = prev.get(key)
         if old and (old.name != m.parameter or old.account_id != account.id):
             old = None
-        out = LabcomReading(parameter=key, account_id=account.id, name=m.parameter, unit="", issue=issue, issue_t=issue_t)
+        last_t = old.t if old else None  # Zeitpunkt der zuletzt übernommenen Messung
+        invalid = {r.t for r in rows if r.range_issue}
+        if old and old.t is not None and range_issue(old.raw or "", old.unit):
+            invalid.add(old.t)
+            old = None  # war nie ein Messwert: Es zählt die letzte brauchbare Messung davor
+        changed += _drop_out_of_range(store, key, unit, invalid)
+        out = LabcomReading(parameter=key, account_id=account.id, name=m.parameter, unit="", issue=issue, issue_t=issue_t, scale=m.scale)
         if old:  # übernommene Messung merken, auch wenn gerade nichts Brauchbares kommt
-            out.measurement_id, out.t, out.raw, out.value = old.measurement_id, old.t, old.raw, old.value
+            out.measurement_id, out.t, out.raw, out.value, out.scale = old.measurement_id, old.t, old.raw, old.value, old.scale
         if newest:
             out.unit, out.ideal_low, out.ideal_high = newest.unit, newest.ideal_low, newest.ideal_high
         factor = m.factor or (auto_factor(numeric.unit, unit) if numeric else None)
         if numeric and factor is None:
             out.issue, out.issue_t, out.unit = "unit", numeric.t, numeric.unit
         elif numeric and factor is not None:
-            value = _round(numeric.value * factor, decimals)  # type: ignore[operator]
+            known = old is not None and (old.measurement_id == numeric.id if numeric.id else old.t == numeric.t)
+            scale = old.scale if old and known else m.scale
+            value = _round(numeric.value * factor * scale, decimals)  # type: ignore[operator]
             same = bool(old and old.measurement_id == numeric.id and old.t == numeric.t and old.value == value)
             if not same:
                 if old and old.t is not None and old.value is not None and old.t != numeric.t:
@@ -443,9 +502,11 @@ def apply(cfg: LabcomCfg, account: Account, now_ms: int) -> int:
                     gone = numeric.t < old.t and all(r.id != old.measurement_id for r in rows)
                     if (edited or gone) and _holds(store, key, old.t, old.value):
                         store.delete(key, old.t)
-                store.write({key: value}, datetime.fromtimestamp(numeric.t / 1000, timezone.utc))
-                changed += 1
-            out.measurement_id, out.t, out.raw, out.value = numeric.id, numeric.t, numeric.raw, value
+                # Zurück zu einer älteren Messung: Steht sie schon in der App, bleibt sie, wie sie dort ist
+                if known or last_t is None or numeric.t >= last_t or _stored_at(store, key, numeric.t) is None:
+                    store.write({key: value}, datetime.fromtimestamp(numeric.t / 1000, timezone.utc))
+                    changed += 1
+            out.measurement_id, out.t, out.raw, out.value, out.scale = numeric.id, numeric.t, numeric.raw, value, scale
         with session() as s:
             s.merge(out)
         _readings = None
@@ -593,7 +654,7 @@ def _demo(request: httpx.Request) -> httpx.Response:
     aquarium = {"id": DEMO_ACCOUNT, "forename": "Aquarium", "surname": "Wohnzimmer", "Measurements": [
         m("PL pH", "pH", 3, "8.14", 7.9, 8.5), m("PL pH", "pH", 171, "8.02", 7.9, 8.5),
         m("PL T-Alka", "mg/l CaCO3", 3, "171", 150, 215), m("PL Nitrate", "mg/l", 3, "17.5"), m("PL Nitrate", "mg/l", 171, "15"),
-        m("PL Phosphate", "mg/l", 3, "OVERRANGE"), m("PL Phosphate", "mg/l", 171, "0.16"), m("PL Iron LR", "mg/l", 171, "0.05")]}
+        m("PL Phosphate", "mg/l", 3, "1000000"), m("PL Phosphate", "mg/l", 171, "0.16"), m("PL Iron LR", "mg/l", 171, "0.05")]}
     pool = {"id": 4712, "forename": "Pool", "surname": "Garten", "Measurements": [
         m("PL pH", "pH", 2000, "7.21", 7.0, 7.4), m("PL Chlorine Free", "mg/l", 2000, "0.62", 0.3, 1.5)]}
     only = re.search(r"Accounts\(id: \[(\d+)\]\)", query)

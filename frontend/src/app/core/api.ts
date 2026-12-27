@@ -192,13 +192,14 @@ export interface WaterParam {
   spark?: [number, number][];
 }
 /** LabCom-Angaben zu einem Wasserwert; current = der letzte Wert stammt aus LabCom. */
-export interface LabcomValue { name: string; current: boolean; issue: LabcomIssue | null; issue_t: number | null; unit: string | null }
+export interface LabcomValue { name: string; current: boolean; issue: LabcomIssue | null; issue_t: number | null; unit: string | null; scale: number }
 export type LabcomIssue = 'over' | 'under' | 'text' | 'unit' | 'future' | 'empty';
 export interface LabcomStatus {
   enabled: boolean; account_name: string | null; interval_min: number; ok: boolean | null; error: string | null;
   checked: number | null; success: number | null;
 }
-export interface LabcomMapping { parameter: string; limits: boolean; factor: number | null }
+/** factor = Umrechnung der Einheit (null = automatisch); scale = Skalierungsfaktor für neue Messwerte (2.33.0). */
+export interface LabcomMapping { parameter: string; limits: boolean; factor: number | null; scale: number }
 export interface LabcomConfig {
   enabled: boolean; account_id: number | null; account_name: string | null; interval_min: number; parameters: Record<string, LabcomMapping>;
 }

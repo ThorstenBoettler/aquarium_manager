@@ -357,6 +357,8 @@ def labcom_values(page: Page, errors: list[str]) -> None:
         page.locator(".res", has_text="Messstellen gefunden: 2").wait_for(timeout=8000)
         page.locator(".map li", has_text="171 mg/l CaCO3 = 9,6 °dH").wait_for(timeout=5000)
         page.locator('select[name="lab_nitrit"]').select_option("")  # bleibt „nicht aus LabCom“
+        page.locator('input[name="labs_kh"]').fill("2")
+        page.locator(".map li", has_text="aus 9,6 werden 19,2 °dH").wait_for(timeout=5000)
         page.locator("app-labcom-settings button", has_text="Speichern").click()
         page.locator("app-labcom-settings .okbox", has_text="Gespeichert").wait_for(timeout=10_000)
         page.goto(BASE + "/wasser")
@@ -365,7 +367,11 @@ def labcom_values(page: Page, errors: list[str]) -> None:
         if "8,14" not in ph or "LabCom" not in ph or "7,90–8,50" not in ph:
             errors.append(f"LabCom: Kachel pH zeigt nicht Wert, Herkunft und Grenzwerte aus LabCom: {ph!r}")
         page.locator("button.tile", has_text="Phosphat").locator("text=über dem Messbereich").wait_for(timeout=5000)
+        kh = page.locator("button.tile", has_text="KH").first.inner_text()
+        if "19,2" not in kh:
+            errors.append(f"LabCom: Kachel KH ohne Skalierungsfaktor 2: {kh!r}")
         page.goto(BASE + "/wasser/parameter")
+        page.locator("li", has_text="LabCom: PL T-Alka × 2").wait_for(timeout=5000)
         page.locator("li", has_text="LabCom: PL pH · Grenzwerte aus LabCom").locator("button").click()
         if page.locator('input[name="max"]').input_value() != "8,6":
             errors.append("LabCom: Im Formular stehen nicht die eigenen Grenzwerte")

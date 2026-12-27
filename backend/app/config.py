@@ -377,6 +377,9 @@ class LabcomParamCfg(BaseModel):
     parameter: str = Field(min_length=1, max_length=120)  # Name in LabCom, z. B. "PL pH"
     limits: bool = True  # Grenzwerte aus LabCom nehmen, wenn dort welche stehen (sonst die eigenen)
     factor: float | None = Field(None, gt=0, le=100_000)  # Umrechnung von Hand, leer = automatisch nach Einheit
+    # Skalierungsfaktor für den Messwert (2.33.0), zusätzlich zur Umrechnung, z. B. 2 bei 1:1 verdünnter Probe. Gilt nur
+    # für neue Messungen und nicht für die Grenzwerte aus LabCom
+    scale: float = Field(1.0, gt=0, le=100_000)
 
 
 class LabcomCfg(BaseModel):
