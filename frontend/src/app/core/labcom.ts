@@ -19,6 +19,12 @@ export function labStatusText(s: LabcomStatus): { text: string; bad: boolean } |
   return { text: `${n}: ${s.error ?? ''}${last}`, bad: true };
 }
 
+/** Zusatz hinter dem Alter eines Werts: „ · LabCom“, bei UnderRange als 0 mit Hinweis; '' = nicht aus LabCom. */
+export function labSource(v: LabcomValue | null | undefined): string {
+  if (!v?.current) return '';
+  return ' · LabCom' + (v.under ? `, ${tl('lab.below_range')}` : '');
+}
+
 /** Hinweis auf der Kachel, wenn die neueste LabCom-Messung keinen brauchbaren Wert hat. */
 export function labIssueText(v: LabcomValue | null | undefined, ago: (ms: number) => string): string {
   if (!v?.issue || v.issue === 'empty') return '';

@@ -380,6 +380,8 @@ class LabcomParamCfg(BaseModel):
     # Skalierungsfaktor für den Messwert (2.33.0), zusätzlich zur Umrechnung, z. B. 2 bei 1:1 verdünnter Probe. Gilt nur
     # für neue Messungen und nicht für die Grenzwerte aus LabCom
     scale: float = Field(1.0, gt=0, le=100_000)
+    # Messung unter dem Messbereich (UnderRange) als 0 übernehmen statt ignorieren (2.34.0), z. B. bei Nitrit
+    under_zero: bool = False
 
 
 class LabcomCfg(BaseModel):

@@ -141,6 +141,10 @@ class Measurement:
         """Messwert oder None (kein Zahlenwert, außerhalb des Messbereichs)."""
         return None if self.range_issue else number(self.raw)
 
+    def usable(self, under_zero: bool) -> float | None:
+        """Wert, den die App übernimmt: der Messwert, bei `under_zero` für „unter dem Messbereich“ 0, sonst None."""
+        return 0.0 if under_zero and self.range_issue == "under" else self.value
+
 
 @dataclass
 class Account:
@@ -404,20 +408,28 @@ def param_view(p: WaterParameter, last_ms: int | None) -> dict | None:
     if m is None:
         return None
     r = readings().get(p.key)
-    return {"name": m.parameter, "current": bool(r and r.t is not None and r.t == last_ms),
-            "issue": r.issue if r else None, "issue_t": r.issue_t if r else None, "unit": r.unit if r else None, "scale": m.scale}
+    current = bool(r and r.t is not None and r.t == last_ms)
+    issue, issue_t = (r.issue, r.issue_t) if r else (None, None)
+    # Ein neuerer Wert (z. B. von Hand eingetragen) überholt die unbrauchbare Messung. Auf die Minute genau, weil das
+    # Formular keine Sekunden hat. Falsche Einheit und Uhrzeit bleiben sichtbar, sie treffen auch die nächste Messung.
+    if issue in ("over", "under", "text") and last_ms is not None and issue_t is not None and last_ms // 60_000 >= issue_t // 60_000:
+        issue = issue_t = None
+    return {"name": m.parameter, "current": current, "under": bool(current and r and range_issue(r.raw or "", r.unit) == "under"),
+            "issue": issue, "issue_t": issue_t, "unit": r.unit if r else None, "scale": m.scale}
 
 
 # ------------------------------------------------------------------ Abgleich
-def judge(rows: list[Measurement], now_ms: int) -> tuple[Measurement | None, Measurement | None, str | None, int | None]:
-    """(neueste Messung, neueste mit Zahlenwert, Hinweis, Zeitpunkt dazu) aus den Messungen eines Parameters."""
+def judge(rows: list[Measurement], now_ms: int, under_zero: bool = False,
+          ) -> tuple[Measurement | None, Measurement | None, str | None, int | None]:
+    """(neueste Messung, neueste brauchbare, Hinweis, Zeitpunkt dazu) aus den Messungen eines Parameters. Brauchbar ist
+    ein Zahlenwert, bei `under_zero` auch eine Messung unter dem Messbereich."""
     ahead = [m for m in rows if m.t > now_ms + FUTURE_MS]
     past = [m for m in rows if m.t <= now_ms + FUTURE_MS]
     if not past:
         return None, None, "future" if ahead else "empty", ahead[0].t if ahead else None
     newest = past[0]
-    numeric = next((m for m in past if m.value is not None), None)
-    if newest.value is None:
+    numeric = next((m for m in past if m.usable(under_zero) is not None), None)
+    if newest.usable(under_zero) is None:
         return newest, numeric, newest.range_issue or "text", newest.t
     return newest, numeric, "future" if ahead else None, ahead[0].t if ahead else None
 
@@ -473,13 +485,15 @@ def apply(cfg: LabcomCfg, account: Account, now_ms: int) -> int:
             continue
         unit, decimals = params[key]
         rows = [r for r in account.rows if r.parameter == m.parameter]
-        newest, numeric, issue, issue_t = judge(rows, now_ms)
+        newest, numeric, issue, issue_t = judge(rows, now_ms, m.under_zero)
+        measured = numeric.usable(m.under_zero) if numeric else None
         old = prev.get(key)
         if old and (old.name != m.parameter or old.account_id != account.id):
             old = None
         last_t = old.t if old else None  # Zeitpunkt der zuletzt übernommenen Messung
         invalid = {r.t for r in rows if r.range_issue}
-        if old and old.t is not None and range_issue(old.raw or "", old.unit):
+        # Übernommene Messung außerhalb des Messbereichs: bei „unter“ als 0 gewollt (under_zero), sonst von 2.32.0
+        if old and old.t is not None and old.value != 0 and range_issue(old.raw or "", old.unit):
             invalid.add(old.t)
             old = None  # war nie ein Messwert: Es zählt die letzte brauchbare Messung davor
         changed += _drop_out_of_range(store, key, unit, invalid)
@@ -488,13 +502,13 @@ def apply(cfg: LabcomCfg, account: Account, now_ms: int) -> int:
             out.measurement_id, out.t, out.raw, out.value, out.scale = old.measurement_id, old.t, old.raw, old.value, old.scale
         if newest:
             out.unit, out.ideal_low, out.ideal_high = newest.unit, newest.ideal_low, newest.ideal_high
-        factor = m.factor or (auto_factor(numeric.unit, unit) if numeric else None)
+        factor = m.factor or (auto_factor(numeric.unit, unit) if numeric else None) or (1.0 if measured == 0 else None)
         if numeric and factor is None:
             out.issue, out.issue_t, out.unit = "unit", numeric.t, numeric.unit
-        elif numeric and factor is not None:
+        elif numeric and measured is not None and factor is not None:
             known = old is not None and (old.measurement_id == numeric.id if numeric.id else old.t == numeric.t)
             scale = old.scale if old and known else m.scale
-            value = _round(numeric.value * factor * scale, decimals)  # type: ignore[operator]
+            value = _round(measured * factor * scale, decimals)
             same = bool(old and old.measurement_id == numeric.id and old.t == numeric.t and old.value == value)
             if not same:
                 if old and old.t is not None and old.value is not None and old.t != numeric.t:
@@ -654,7 +668,7 @@ def _demo(request: httpx.Request) -> httpx.Response:
     aquarium = {"id": DEMO_ACCOUNT, "forename": "Aquarium", "surname": "Wohnzimmer", "Measurements": [
         m("PL pH", "pH", 3, "8.14", 7.9, 8.5), m("PL pH", "pH", 171, "8.02", 7.9, 8.5),
         m("PL T-Alka", "mg/l CaCO3", 3, "171", 150, 215), m("PL Nitrate", "mg/l", 3, "17.5"), m("PL Nitrate", "mg/l", 171, "15"),
-        m("PL Phosphate", "mg/l", 3, "1000000"), m("PL Phosphate", "mg/l", 171, "0.16"), m("PL Iron LR", "mg/l", 171, "0.05")]}
+        m("PL Nitrite", "mg/l", 3, "-1000000"), m("PL Phosphate", "mg/l", 3, "1000000"), m("PL Phosphate", "mg/l", 171, "0.16"), m("PL Iron LR", "mg/l", 171, "0.05")]}
     pool = {"id": 4712, "forename": "Pool", "surname": "Garten", "Measurements": [
         m("PL pH", "pH", 2000, "7.21", 7.0, 7.4), m("PL Chlorine Free", "mg/l", 2000, "0.62", 0.3, 1.5)]}
     only = re.search(r"Accounts\(id: \[(\d+)\]\)", query)

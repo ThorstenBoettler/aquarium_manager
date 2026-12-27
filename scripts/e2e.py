@@ -356,7 +356,10 @@ def labcom_values(page: Page, errors: list[str]) -> None:
         page.locator("button", has_text="Messstellen laden").click()
         page.locator(".res", has_text="Messstellen gefunden: 2").wait_for(timeout=8000)
         page.locator(".map li", has_text="171 mg/l CaCO3 = 9,6 °dH").wait_for(timeout=5000)
-        page.locator('select[name="lab_nitrit"]').select_option("")  # bleibt „nicht aus LabCom“
+        page.locator('select[name="lab_nitrit"]').select_option("PL Nitrite")
+        page.locator('input[name="labz_nitrit"]').check()
+        if page.locator('input[name="labz_ph"]').count():
+            errors.append("LabCom: „UnderRange als 0“ wird beim pH-Wert angeboten")
         page.locator('input[name="labs_kh"]').fill("2")
         page.locator(".map li", has_text="aus 9,6 werden 19,2 °dH").wait_for(timeout=5000)
         page.locator("app-labcom-settings button", has_text="Speichern").click()
@@ -366,7 +369,15 @@ def labcom_values(page: Page, errors: list[str]) -> None:
         ph = page.locator("button.tile", has_text="pH").first.inner_text()
         if "8,14" not in ph or "LabCom" not in ph or "7,90–8,50" not in ph:
             errors.append(f"LabCom: Kachel pH zeigt nicht Wert, Herkunft und Grenzwerte aus LabCom: {ph!r}")
-        page.locator("button.tile", has_text="Phosphat").locator("text=über dem Messbereich").wait_for(timeout=5000)
+        page.locator("button.tile", has_text="Nitrit").locator("text=LabCom, unter dem Messbereich").wait_for(timeout=5000)
+        hint = page.locator("button.tile", has_text="Phosphat").locator("text=über dem Messbereich")
+        hint.wait_for(timeout=5000)
+        page.locator("button", has_text="Werte eintragen").click()
+        page.locator("form.form label", has_text="Phosphat").locator("input").fill("0,31")
+        page.locator("form.form button[type=submit]").click()
+        page.locator("button.tile", has_text="Phosphat").locator("text=0,31").wait_for(timeout=5000)
+        if hint.count():
+            errors.append("LabCom: Hinweis zum Messbereich steht noch da, obwohl ein neuerer Wert von Hand eingetragen ist")
         kh = page.locator("button.tile", has_text="KH").first.inner_text()
         if "19,2" not in kh:
             errors.append(f"LabCom: Kachel KH ohne Skalierungsfaktor 2: {kh!r}")
@@ -376,7 +387,7 @@ def labcom_values(page: Page, errors: list[str]) -> None:
         if page.locator('input[name="max"]').input_value() != "8,6":
             errors.append("LabCom: Im Formular stehen nicht die eigenen Grenzwerte")
         page.locator("p", has_text="Zurzeit gelten die Grenzwerte aus LabCom").wait_for(timeout=5000)
-        print("  LabCom: eingerichtet, Werte übernommen, Grenzwerte aus LabCom, eigene bleiben bearbeitbar")
+        print("  LabCom: eingerichtet, Werte übernommen, Grenzwerte aus LabCom, eigene bleiben bearbeitbar, UnderRange als 0, Hinweis nach Eingabe von Hand weg")
     except Exception as e:  # noqa: BLE001
         errors.append(f"LabCom: {e}")
 

@@ -9,7 +9,7 @@ import { ApiService, JournalMarker, LabcomStatus, WaterEntry, WaterParam, WaterS
 import { WaterChangeMarkers, wcNear, wcSeries, wcTooltip } from '../core/wc-markers';
 import { TREND_ARROW, ago, crossText, parseNum, remText, targetText, toLocalInput, trendLabel, trendRate } from '../core/format';
 import { ReminderStore } from '../core/reminders';
-import { labIssueText, labStatusText } from '../core/labcom';
+import { labIssueText, labSource, labStatusText } from '../core/labcom';
 import { ThemeService, Session } from '../core/session';
 import { EChart, chartColors } from '../ui/echart';
 import { Sparkline } from '../ui/sparkline';
@@ -58,7 +58,7 @@ const dayFmt: { format(d: Date | number): string } = { format: (d) => dtf({ day:
         <button type="button" class="card tile" [class.sel]="selected() === p.key" [attr.data-status]="p.status" (click)="select(p.key)">
           <span class="name">{{ p.name }}</span>
           <strong>{{ p.last ? fmtN(p.last.value, p.decimals) : '–' }}<small>{{ p.unit ? ' ' + p.unit : '' }}</small></strong>
-          <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}{{ p.labcom?.current ? ' · LabCom' : '' }}</span>
+          <span class="muted sub">{{ p.last ? ago(p.last.t) : tr('water_values.noch_kein_wert') }}{{ labSource(p.labcom) }}</span>
           @if (labIssue(p); as n) { <span class="sub issue">{{ n }}</span> }
           @if (target(p); as t) { <span class="muted sub">{{ t }}</span> }
           @if (p.trend; as td) {
@@ -247,6 +247,7 @@ export class WaterValues implements OnInit {
   labBusy = signal(false);
   labLine = computed(() => { const s = this.lab(); return s ? labStatusText(s) : null; });
   labIssue = (p: WaterParam) => labIssueText(p.labcom, ago);
+  labSource = labSource;
 
   ngOnInit() {
     this.load(true);
